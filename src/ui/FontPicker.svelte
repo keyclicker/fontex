@@ -43,7 +43,7 @@ search field; Escape closes.
 
   interface Props {
     fonts: Fonts;
-    /** Names the picker for screen readers, e.g. `Font of layer B`. */
+    /** Names the picker for screen readers, e.g. `Font of layer X`. */
     label: string;
     /** Id of the current family; none for a picker that adds one. */
     value?: string;

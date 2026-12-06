@@ -35,10 +35,12 @@ export type LayerId = number;
 
 /**
  * The letters of the layers, by place in the list: the top one is
- * always `A`. Each picks its colour, `--layer-<letter>`. A reorder or a
+ * always `Z`. A letter is the key that selects its layer (the row
+ * `Z` `X` `C` `V`, under one hand), so a badge is its own shortcut
+ * hint. Each picks its colour, `--layer-<letter>`. A reorder or a
  * removal letters the layers again; see {@link InspectStore.letter}.
  */
-export const LAYER_LETTERS = ["A", "B", "C", "D"] as const;
+export const LAYER_LETTERS = ["Z", "X", "C", "V"] as const;
 
 export type LayerLetter = (typeof LAYER_LETTERS)[number];
 
@@ -301,7 +303,7 @@ export class InspectStore {
   }
 
   /**
-   * A layer's letter: its place in the list, hidden or not, `A` on top.
+   * A layer's letter: its place in the list, hidden or not, `Z` on top.
    * `undefined` once it is removed. Whatever shows a letter or a colour
    * asks here, or {@link colour}.
    */
@@ -309,7 +311,7 @@ export class InspectStore {
     return LAYER_LETTERS[this.indexOf(id)];
   }
 
-  /** A layer's colour, its letter's, as a CSS value: `var(--layer-a)`. */
+  /** A layer's colour, its letter's, as a CSS value: `var(--layer-z)`. */
   colour(id: LayerId): string | undefined {
     const letter = this.letter(id);
 
@@ -322,20 +324,6 @@ export class InspectStore {
    */
   get byAge(): readonly LayerId[] {
     return this.state.layers.map((layer) => layer.id).sort((a, b) => a - b);
-  }
-
-  /**
-   * The selected layer's family and axes, as the line under the list
-   * says them: `Inter: opsz 14–32, wght 100–900`. `undefined` with no
-   * selection, or while its font is on its way or couldn't be had.
-   */
-  get fontSummary(): string | undefined {
-    const { selected } = this.state;
-    if (selected === null || this.loading[selected] !== undefined) return;
-
-    const font = this.font(selected);
-
-    return font && `${font.label}: ${describeAxes(font)}`;
   }
 
   /** Whether no layer can be added: the list holds {@link LAYER_LIMIT}. */
@@ -1307,17 +1295,4 @@ function reasonOf(error: unknown): string {
   if (error instanceof TypeError) return "The network request failed.";
 
   return error instanceof Error ? error.message : String(error);
-}
-
-/** Short knob summary, e.g. `wght 100–900, opsz 14–32`. */
-function describeAxes(font: LoadedFont): string {
-  if (font.axes.length === 0) return "one style, no axes";
-
-  return font.axes
-    .map((axis) =>
-      axis.stops
-        ? `${axis.tag} ${axis.stops.join("/")}`
-        : `${axis.tag} ${axis.min}–${axis.max}`,
-    )
-    .join(", ");
 }

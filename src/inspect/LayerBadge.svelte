@@ -1,7 +1,7 @@
 <!--
 @component
-The coloured letter of a layer: `A` on its colour. Both follow the
-layer's place in the list.
+The coloured letter of a layer: `Z` on its colour. Both follow the
+layer's place in the list, and the letter is the key that selects it.
 -->
 <script lang="ts">
   import type { InspectStore, LayerId } from "./inspect.svelte";

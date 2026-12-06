@@ -13,9 +13,7 @@ import type { Rating } from "../catalog";
 import type { AlignMode, SizeMatch } from "../inspect/align";
 import {
   ABOUT_SECTION,
-  type InspectStore,
   type LayerId,
-  type LayerLetter,
   type OverlayStyle,
 } from "../inspect/inspect.svelte";
 import { type App, openFont } from "../shell/app";
@@ -467,16 +465,16 @@ export const COMMANDS = [
   // --- Font, Compare and Characters ---------------------------------
 
   {
-    id: "inspect.layer-a",
-    title: "Select layer A",
+    id: "inspect.layer-z",
+    title: "Select layer Z",
     keys: ["Z"],
     scope: INSPECTING,
     enabled: hasLayer(0),
     run: selectLayer(0),
   },
   {
-    id: "inspect.layer-b",
-    title: "Select layer B",
+    id: "inspect.layer-x",
+    title: "Select layer X",
     keys: ["X"],
     scope: INSPECTING,
     enabled: hasLayer(1),
@@ -491,8 +489,8 @@ export const COMMANDS = [
     run: selectLayer(2),
   },
   {
-    id: "inspect.layer-d",
-    title: "Select layer D",
+    id: "inspect.layer-v",
+    title: "Select layer V",
     keys: ["V"],
     scope: INSPECTING,
     enabled: hasLayer(3),
@@ -741,22 +739,6 @@ export const KEYMAP = new Keymap<App, CommandId>(COMMANDS);
  */
 export function shortcut(id: CommandId): string | undefined {
   return KEYMAP.label(id);
-}
-
-/**
- * The shortcut that selects a layer, by its letter: shown while there
- * is another layer to pick, never for one that is gone.
- */
-export function layerShortcut(
-  inspect: InspectStore,
-  id: LayerId,
-): string | undefined {
-  const letter = inspect.letter(id);
-  if (!letter || inspect.layers.length < 2) return undefined;
-
-  const lower = letter.toLowerCase() as Lowercase<LayerLetter>;
-
-  return shortcut(`inspect.layer-${lower}`);
 }
 
 /** The shortcut that gives the selected font a rating, or clears it. */

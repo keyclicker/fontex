@@ -9,6 +9,7 @@ import {
   matches,
   parseBinding,
 } from "../src/keys/binding";
+import { LAYER_LETTERS } from "../src/inspect/inspect.svelte";
 import { COMMANDS, KEYMAP } from "../src/keys/commands";
 import { fuzzyScore } from "../src/keys/fuzzy";
 import {
@@ -574,7 +575,17 @@ describe("COMMANDS", () => {
       mac: false,
     });
 
-    expect(command?.id).toBe("inspect.layer-b");
+    expect(command?.id).toBe("inspect.layer-x");
+  });
+
+  it("selects each layer with the key its letter names", () => {
+    for (const letter of LAYER_LETTERS) {
+      const id = `inspect.layer-${letter.toLowerCase()}`;
+      const command = COMMANDS.find((command) => command.id === id);
+
+      expect(command?.keys, id).toEqual([letter]);
+      expect(command?.title).toBe(`Select layer ${letter}`);
+    }
   });
 });
 

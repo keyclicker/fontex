@@ -2,19 +2,19 @@
 @component
 The layers, on top of the panel of Font, Compare and Characters: one
 row per font, top first. A row's badge says its letter and colour,
-which follow its place, its name opens the font picker for that layer,
-its eye shows or hides it in Compare and Characters, its key selects
-it. A click selects a layer: the sections below show its values. Drag
-a row to reorder. Under the rows, the selected layer's family and axes.
+which follow its place; the letter is the key that selects the layer.
+Its name opens the font picker for that layer, its eye shows or hides
+it in Compare and Characters. A click selects a layer too: the
+sections below show its values. Drag
+a row to reorder. A row ends with its layer's weight and size.
 
 The header adds a layer, by the font picker, a font file or a URL.
 -->
 <script lang="ts">
   import type { Fonts } from "../fonts/fonts.svelte";
-  import { ANCHOR, layerShortcut, shortcut } from "../keys/commands";
+  import { ANCHOR, shortcut } from "../keys/commands";
   import FontPicker from "../ui/FontPicker.svelte";
   import IconButton from "../ui/IconButton.svelte";
-  import Kbd from "../ui/Kbd.svelte";
   import {
     IconAdd,
     IconDelete,
@@ -26,7 +26,13 @@ The header adds a layer, by the font picker, a font file or a URL.
   import Popover from "../ui/Popover.svelte";
   import SortableList from "../ui/SortableList.svelte";
   import TextField from "../ui/TextField.svelte";
-  import { type InspectStore, LAYER_LIMIT, type Layer } from "./inspect.svelte";
+  import {
+    type InspectStore,
+    LAYER_LIMIT,
+    type Layer,
+    type LayerId,
+  } from "./inspect.svelte";
+  import { written } from "./restyle";
   import LayerBadge from "./LayerBadge.svelte";
 
   interface Props {
@@ -71,6 +77,15 @@ The header adds a layer, by the font picker, a font file or a URL.
   // -------------------------------------------------------------------
 
   /** What a row's eye does now. */
+  /** A layer's weight and size, as its row says them: `400 · 28px`. */
+  function values(id: LayerId): string {
+    if (!store.font(id) || store.loadingName(id)) return "";
+
+    const weight = store.axis(id, "wght") ? [store.axisValue(id, "wght")] : [];
+
+    return [...weight, `${store.size(id)}px`].join(" · ");
+  }
+
   function eyeLabel({ id, visible }: Layer): string {
     const action = visible ? "Hide" : "Show";
 
@@ -126,7 +141,6 @@ The header adds a layer, by the font picker, a font file or a URL.
       {#snippet row(layer)}
         {@const selected = store.selected === layer.id}
         {@const letter = store.letter(layer.id)}
-        {@const key = layerShortcut(store, layer.id)}
 
         <!-- Its key selects from the keyboard; the controls take Tab -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -152,7 +166,8 @@ The header adds a layer, by the font picker, a font file or a URL.
             onpick={(family) => void store.pickFont(layer.id, family.id)}
           />
 
-          {#if key}<Kbd {key} />{/if}
+          <!-- Written with the frame: a knob drag changes it every step -->
+          <span class="values" {@attach written(() => values(layer.id))}></span>
 
           <span class="tools">
             <IconButton
@@ -184,10 +199,6 @@ The header adds a layer, by the font picker, a font file or a URL.
     <p class="hint">
       No layers. Add a font with +, or pin one in the Library.
     </p>
-  {/if}
-
-  {#if store.fontSummary}
-    <p class="hint">{store.fontSummary}</p>
   {/if}
 
   {#if store.failure}
@@ -287,6 +298,15 @@ The header adds a layer, by the font picker, a font file or a URL.
   /* Hidden in Compare and Characters: faded, still selectable */
   .row.hidden > :global(:not(.tools)) {
     opacity: 0.45;
+  }
+
+  .values {
+    flex: none;
+
+    color: var(--ink-muted);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    white-space: nowrap;
   }
 
   .tools {

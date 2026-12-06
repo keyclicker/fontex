@@ -118,10 +118,10 @@
   --stage-line: #e2e2e5;
 
   /* A layer's colour, by its letter. Multiplied, they land near black */
-  --layer-a: #d9441f;
-  --layer-b: #0b7fb0;
+  --layer-z: #d9441f;
+  --layer-x: #0b7fb0;
   --layer-c: #2e8b3e;
-  --layer-d: #c0328f;
+  --layer-v: #c0328f;
   --on-layer: #ffffff;
   --tint-blend: multiply;
 }
@@ -168,10 +168,10 @@
   --stage-line: #27272a;
 
   /* A layer's colour, by its letter. Screened, they land near white */
-  --layer-a: #ff6b47;
-  --layer-b: #36c2ff;
+  --layer-z: #ff6b47;
+  --layer-x: #36c2ff;
   --layer-c: #5fd36e;
-  --layer-d: #ff6ec7;
+  --layer-v: #ff6ec7;
   --on-layer: #101114;
   --tint-blend: screen;
 }
