@@ -5,7 +5,7 @@
  */
 
 import { type Store, VARIANT_IDS, type VariantId } from "../state";
-import { h } from "./dom";
+import { h, restyle } from "./dom";
 
 /** Build the stage and repaint it, at most once per frame. */
 export function createStage(store: Store): HTMLElement {
@@ -37,11 +37,12 @@ export function createStage(store: Store): HTMLElement {
   );
 
   const render = (): void => {
-    const { compare, overlay, shown, text } = store.state;
+    const { compare, split, overlay, shown, text } = store.state;
     const flipping = compare === "overlay" && overlay === "flip";
 
     // One attribute picks the layout: off, split, tint, difference, flip
     el.dataset.view = compare === "overlay" ? overlay : compare;
+    el.dataset.split = split;
     el.dataset.shown = shown;
 
     for (const id of VARIANT_IDS) {
@@ -98,20 +99,6 @@ function layerStyle(store: Store, id: VariantId): Record<string, string> {
     "font-optical-sizing": auto ? "auto" : "none",
     "font-variation-settings": settings.join(", ") || "normal",
   };
-}
-
-// What `restyle` last wrote to each element
-const applied = new WeakMap<HTMLElement, Record<string, string>>();
-
-/** Write only the properties whose value changed. */
-function restyle(el: HTMLElement, style: Record<string, string>): void {
-  const previous = applied.get(el) ?? {};
-
-  for (const [property, value] of Object.entries(style)) {
-    if (previous[property] !== value) el.style.setProperty(property, value);
-  }
-
-  applied.set(el, style);
 }
 
 /** Legend line, e.g. `Inter · wght 400 · opsz auto · 28px`. */

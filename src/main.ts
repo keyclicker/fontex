@@ -1,4 +1,4 @@
-/** Entry point: restore fonts and state, then mount panel and stage. */
+/** Entry point: restore fonts and state, then mount the UI. */
 
 // One `opsz.css` per entry of `BUNDLED_FONTS`
 import "@fontsource-variable/inter/opsz.css";
@@ -8,6 +8,8 @@ import "./styles.css";
 
 import { FontLibrary } from "./fonts/library";
 import { loadState, Store } from "./state";
+import { createDivider } from "./ui/divider";
+import { restyle } from "./ui/dom";
 import { installDropZone } from "./ui/dropzone";
 import { createPanel } from "./ui/panel";
 import { createStage } from "./ui/stage";
@@ -21,14 +23,24 @@ async function main(): Promise<void> {
 
   const store = new Store(library, saved);
 
-  const applyTheme = (): void => {
-    document.documentElement.dataset.theme = store.state.theme;
+  // Page-level choices go on the root, for the styles to pick up
+  const applyChrome = (): void => {
+    const root = document.documentElement;
+    const { theme, panelSide, panelWidth } = store.state;
+
+    root.dataset.theme = theme;
+    root.dataset.panelSide = panelSide;
+    restyle(root, { "--panel-width": `${panelWidth}px` });
   };
 
-  store.subscribe(applyTheme);
-  applyTheme();
+  store.subscribe(applyChrome);
+  applyChrome();
 
-  document.body.append(createPanel(store), createStage(store));
+  document.body.append(
+    createPanel(store),
+    createDivider(store),
+    createStage(store),
+  );
   installDropZone((file) => void store.addFontFile(file));
 }
 

@@ -15,8 +15,10 @@ export type VariantId = "a" | "b";
 export const VARIANT_IDS: readonly VariantId[] = ["a", "b"];
 
 export type CompareMode = "off" | "split" | "overlay";
+export type SplitDirection = "columns" | "rows";
 export type OverlayStyle = "tint" | "difference" | "flip";
 export type Theme = "light" | "dark";
+export type PanelSide = "left" | "right";
 
 /** One side of the comparison. */
 export interface Variant {
@@ -34,6 +36,8 @@ export interface State {
   version: typeof STATE_VERSION;
   text: string;
   compare: CompareMode;
+  /** How the split lays A and B out. */
+  split: SplitDirection;
   overlay: OverlayStyle;
   /** The variant the Flip overlay currently shows. */
   shown: VariantId;
@@ -41,6 +45,9 @@ export interface State {
   links: Record<string, boolean>;
   variants: Record<VariantId, Variant>;
   theme: Theme;
+  panelSide: PanelSide;
+  /** Panel width in CSS px. */
+  panelWidth: number;
   /** Fonts to fetch again on the next load. */
   fontUrls: string[];
 }
@@ -48,11 +55,13 @@ export interface State {
 /** `values`: numbers or text moved. `structure`: knobs must rebuild. */
 export type Change = "values" | "structure";
 
-const STATE_VERSION = 1;
+const STATE_VERSION = 2;
 const STORAGE_KEY = "fontex:state";
 const SAVE_DELAY_MS = 300;
 
 export const SIZE_LIMITS = { min: 6, max: 320 } as const;
+
+export const PANEL_LIMITS = { min: 300, max: 640 } as const;
 
 // Knob keys, as used in `State.links`
 export const FONT_KEY = "font";
@@ -81,6 +90,7 @@ function defaultState(): State {
     version: STATE_VERSION,
     text: DEFAULT_TEXT,
     compare: "off",
+    split: "columns",
     overlay: "tint",
     shown: "a",
 
@@ -89,6 +99,8 @@ function defaultState(): State {
     variants: { a: variant(true), b: variant(false) },
 
     theme: dark ? "dark" : "light",
+    panelSide: "left",
+    panelWidth: 336,
     fontUrls: [],
   };
 }
@@ -177,6 +189,11 @@ export class Store {
     this.emit("structure");
   }
 
+  setSplit(direction: SplitDirection): void {
+    this.state.split = direction;
+    this.emit("values");
+  }
+
   setOverlay(style: OverlayStyle): void {
     this.state.overlay = style;
     this.emit("values");
@@ -189,6 +206,19 @@ export class Store {
 
   setTheme(theme: Theme): void {
     this.state.theme = theme;
+    this.emit("values");
+  }
+
+  setPanelSide(side: PanelSide): void {
+    this.state.panelSide = side;
+    this.emit("values");
+  }
+
+  /** Resize the panel. `values` only: a rebuild would drop the drag. */
+  setPanelWidth(width: number): void {
+    const { min, max } = PANEL_LIMITS;
+
+    this.state.panelWidth = clamp(Math.round(width), min, max);
     this.emit("values");
   }
 

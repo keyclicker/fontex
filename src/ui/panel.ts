@@ -1,12 +1,24 @@
 /** The side panel: compare mode, text, fonts and knobs. */
 
 import { SAMPLES } from "../samples";
-import type { CompareMode, OverlayStyle, Store } from "../state";
+import type {
+  CompareMode,
+  OverlayStyle,
+  SplitDirection,
+  Store,
+} from "../state";
 import { type Control, segmented } from "./controls";
 import { h } from "./dom";
 import { axisKnob, axisTags, fontKnob, sizeKnob } from "./knobs";
 
 const FONT_FILE_TYPES = ".ttf,.otf,.woff,.woff2";
+
+const SPLIT_HINTS: Record<SplitDirection, string> = {
+  columns:
+    "A left, B right. " +
+    "A stage too narrow for two columns shows rows instead.",
+  rows: "A above B, each at the full width of the stage.",
+};
 
 const OVERLAY_HINTS: Record<OverlayStyle, string> = {
   tint:
@@ -55,11 +67,19 @@ function headSection(store: Store): Control {
     },
   });
 
+  const dockToggle = h("button", {
+    type: "button",
+    class: "ghost dock-toggle",
+    onclick: () => {
+      store.setPanelSide(store.state.panelSide === "left" ? "right" : "left");
+    },
+  });
+
   const el = h(
     "header",
     { class: "panel-head" },
     h("h1", { class: "wordmark" }, "Fontex"),
-    themeToggle,
+    h("div", { class: "head-tools" }, dockToggle, themeToggle),
   );
 
   const sync = (): void => {
@@ -67,6 +87,11 @@ function headSection(store: Store): Control {
 
     themeToggle.textContent = next;
     themeToggle.title = `Switch to the ${next.toLowerCase()} theme`;
+
+    const side = store.state.panelSide === "left" ? "right" : "left";
+
+    dockToggle.textContent = `Dock ${side}`;
+    dockToggle.title = `Move this panel to the ${side} side`;
   };
 
   return { el, sync };
@@ -77,11 +102,21 @@ function compareSection(store: Store): Control {
     "Compare",
     [
       { value: "off", label: "Off" },
-      { value: "split", label: "Side by side" },
+      { value: "split", label: "Split" },
       { value: "overlay", label: "Overlay" },
     ],
     () => store.state.compare,
     (value) => store.setCompare(value),
+  );
+
+  const direction = segmented<SplitDirection>(
+    "Split direction",
+    [
+      { value: "columns", label: "Columns" },
+      { value: "rows", label: "Rows" },
+    ],
+    () => store.state.split,
+    (value) => store.setSplit(value),
   );
 
   const style = segmented<OverlayStyle>(
@@ -95,17 +130,24 @@ function compareSection(store: Store): Control {
     (value) => store.setOverlay(value),
   );
 
-  const hint = h("p", { class: "hint" });
-  const overlayOptions = h("div", { class: "stack" }, style.el, hint);
+  const splitHint = h("p", { class: "hint" });
+  const splitOptions = h("div", { class: "stack" }, direction.el, splitHint);
 
-  const el = section("Compare", mode.el, overlayOptions);
+  const overlayHint = h("p", { class: "hint" });
+  const overlayOptions = h("div", { class: "stack" }, style.el, overlayHint);
+
+  const el = section("Compare", mode.el, splitOptions, overlayOptions);
 
   const sync = (): void => {
     mode.sync();
+    direction.sync();
     style.sync();
 
+    splitOptions.hidden = store.state.compare !== "split";
+    splitHint.textContent = SPLIT_HINTS[store.state.split];
+
     overlayOptions.hidden = store.state.compare !== "overlay";
-    hint.textContent = OVERLAY_HINTS[store.state.overlay];
+    overlayHint.textContent = OVERLAY_HINTS[store.state.overlay];
   };
 
   return { el, sync };
