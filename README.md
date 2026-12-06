@@ -224,14 +224,18 @@ reactive faces.
 
 ## Library
 
-One rule for the layout: the sidebar narrows the list, the toolbar
-says how its fonts are drawn, the detail pane is about the selected
-font.
+One rule for the layout: the toolbar finds, the sidebar says how
+fonts are drawn and narrows the list, the detail pane is about the
+selected font.
 
-- **Sidebar**: the search, how many fonts are left and what narrows
-  them, with `Clear` (`Shift+Backspace`). Then sources with their
-  state, `Rating` (`5 stars`, `4 and up`, `3 and up`, `2 and down`,
-  `Unrated`), named lists, and what the fonts are: `Category`,
+- **Toolbar**: the search (`/` or `Ctrl+F`) and the order (name,
+  popularity, rating); under them how many fonts are left and what
+  narrows them, with `Clear` (`Shift+Backspace`).
+- **Sidebar**: `Preview` first: preview text, size, weight (`-` and
+  `=`) and upright or italic (`I`). An empty preview text shows each
+  family's name. Then sources with their state, `Rating` (`5 stars`,
+  `4 and up`, `3 and up`, `2 and down`, `Unrated`), named lists, and
+  what the fonts are: `Category`,
   `Styles` (variable or static, italics, the lightest and boldest
   weight, how many weights), `Axes` and `Scripts`. `Storage` is last.
   Lists are made, renamed and deleted there.
@@ -247,9 +251,6 @@ font.
   own font file lists no styles. Such a family drops out while that
   filter is set, never in by guess; the section header says how many
   it left out.
-- **Toolbar**: preview text and order (name, popularity, rating);
-  preview size, weight (`-` and `=`) and italic (`I`). An empty
-  preview text shows each family's name.
 - **Preview style**: rows, pins and the specimen draw the weight and
   italic chosen. A family without them draws its nearest real style,
   never a faked one, and names it on its caption, e.g. `≈ Semibold`.
