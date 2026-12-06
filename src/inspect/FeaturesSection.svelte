@@ -2,8 +2,8 @@
 @component
 The Features section of the panel: the OpenType features of the
 selected layer's font, each with a switch, for that layer alone. With
-more than one layer, its badge heads the section, and the copy button
-gives every other layer the same choices.
+more than one layer, the copy button gives every other layer the same
+choices.
 
 A switch shows whether the feature is applied. It takes the accent
 once the user moved it off the font's default.
@@ -31,7 +31,6 @@ once the user moved it off the font's default.
     type InspectStore,
     type LayerId,
   } from "./inspect.svelte";
-  import LayerBadge from "./LayerBadge.svelte";
 
   interface Props {
     store: InspectStore;
@@ -106,10 +105,6 @@ once the user moved it off the font's default.
 </script>
 
 <PanelSection title="Features" {open} {ontoggle} {summary}>
-  {#snippet lead()}
-    {#if several}<LayerBadge {store} layer={id} />{/if}
-  {/snippet}
-
   {#snippet actions()}
     {#if several}
       <IconButton
