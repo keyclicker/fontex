@@ -5,12 +5,19 @@
  * a reload calls {@link UserSource.addUrl} again.
  */
 
-import { readAxes } from "../fonts/axes";
+import { type FontInfo, readFont } from "../core";
 import { Emitter } from "./emitter";
 import { addFace } from "./faces";
+import { axisRanges, mergeInfo } from "./info";
 import { familyId } from "./names";
 import { knobAxes, weightDescriptor } from "./style";
-import type { Family, FontSource, LoadedFont, SourceStatus } from "./types";
+import type {
+  FaceInfo,
+  Family,
+  FontSource,
+  LoadedFont,
+  SourceStatus,
+} from "./types";
 
 export const USER_SOURCE_ID = "user";
 
@@ -18,6 +25,9 @@ interface UserFont {
   family: Family;
   loaded: LoadedFont;
   face: FontFace;
+
+  /** What its file said when it was added. */
+  info: FontInfo;
 }
 
 /** Fonts the user brought: dropped, picked or fetched from a URL. */
@@ -42,7 +52,7 @@ export class UserSource implements FontSource {
    * Load a font from a picked or dropped file. Its id is the file
    * name, so the same file keeps its rating and notes.
    *
-   * @throws {FontFormatError} If the file isn't a usable font.
+   * @throws {FontReadError} If the file isn't a usable font.
    */
   async addFile(file: File): Promise<Family> {
     return this.register(file.name, file.name, await file.arrayBuffer());
@@ -77,6 +87,14 @@ export class UserSource implements FontSource {
     return font.loaded;
   }
 
+  /** A user font is one file, read when it was added. */
+  async info(family: Family): Promise<FaceInfo> {
+    const font = this.fonts.get(family.id);
+    if (!font) throw new Error(`${family.name} isn't loaded: add it again`);
+
+    return mergeInfo([font.info]);
+  }
+
   preview(family: Family): string {
     return this.fonts.get(family.id)?.loaded.family ?? "";
   }
@@ -97,7 +115,9 @@ export class UserSource implements FontSource {
     bytes: ArrayBuffer,
   ): Promise<Family> {
     const id = familyId(this.id, key);
-    const axes = await readAxes(bytes);
+    // Of a collection the browser registers the first face: so do we
+    const info = await readFont(bytes);
+    const axes = axisRanges(info.axes);
 
     // A fresh CSS family makes the browser restyle on replacement
     const cssName = `fontex-user-${++this.serial}`;
@@ -118,7 +138,7 @@ export class UserSource implements FontSource {
     };
     const loaded = { id, label: name, family: cssName, axes: knobAxes(family) };
 
-    this.fonts.set(id, { family, loaded, face });
+    this.fonts.set(id, { family, loaded, face, info });
     this.changes.emit();
 
     return family;

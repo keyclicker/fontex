@@ -17,6 +17,13 @@ reader compiled to WebAssembly. Overview: `README.md`.
   `CompareStore` do.
 - After editing `src/catalog/registry-fonts.ts`:
   `npm run check:registry`.
+- `src/compare/unicode-blocks.json` is written by
+  `npm run sync:unicode`: run it after a new Unicode version.
+- Font information reaches the UI through `Fonts.info` or
+  `CompareStore.info`, never `readFont`. Ask for `whole` only where
+  every character shows: it downloads.
+- Text in a variant's font is styled with `styled` (`restyle.ts`):
+  once per frame, changed values only.
 - Read font files through `readFont` (`src/core/`) only. Its types
   come from `core/src/model.rs`: edit the Rust, never `src/core/pkg/`.
 - After editing `core/`: `npm run test:core`, `cargo fmt` and

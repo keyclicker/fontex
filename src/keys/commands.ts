@@ -12,11 +12,12 @@
 import { tick } from "svelte";
 
 import type { Rating } from "../catalog";
-import type {
-  CompareMode,
-  OverlayStyle,
-  SplitDirection,
-  VariantId,
+import {
+  ABOUT_SECTION,
+  type CompareMode,
+  type OverlayStyle,
+  type SplitDirection,
+  type VariantId,
 } from "../compare/compare.svelte";
 import { type App, openInCompare } from "../shell/app";
 import { focusAnchor, pressAnchor } from "../ui/anchors";
@@ -30,6 +31,7 @@ import { type Command, Keymap } from "./keymap";
 export const ANCHOR = {
   sampleText: "compare.text",
   fontPicker: { a: "compare.font.a", b: "compare.font.b" },
+  features: "compare.features",
   search: "library.search",
   note: "library.note",
   lists: "library.lists",
@@ -79,6 +81,26 @@ const pickFont =
 
     await pressAnchor(ANCHOR.fontPicker[id]);
   };
+
+/** Put the text back on the stage, then the caret in its field. */
+const editText: Run = async ({ compare }) => {
+  compare.setContent("text");
+  await tick();
+
+  await focusAnchor(ANCHOR.sampleText);
+};
+
+/**
+ * Open the About section, or close it when it shows. Hidden along
+ * with the inspector, it counts as closed.
+ */
+const toggleAbout: Run = ({ shell, compare }) => {
+  const shows =
+    shell.state.inspector && !compare.state.collapsed[ABOUT_SECTION];
+
+  shell.setInspector(true);
+  compare.setCollapsed(ABOUT_SECTION, shows);
+};
 
 const nudgeSize =
   (step: number): Run =>
@@ -429,7 +451,31 @@ export const COMMANDS = [
     title: "Edit the sample text",
     keys: ["E"],
     scope: "compare",
-    run: () => void focusAnchor(ANCHOR.sampleText),
+    run: editText,
+  },
+  {
+    id: "compare.characters",
+    title: "Show the characters, or the text",
+    keys: ["G"],
+    scope: "compare",
+    run: ({ compare }) =>
+      compare.setContent(
+        compare.state.content === "text" ? "characters" : "text",
+      ),
+  },
+  {
+    id: "compare.features",
+    title: "Find a feature of the font",
+    keys: ["Shift+F"],
+    scope: "compare",
+    run: () => void focusAnchor(ANCHOR.features, "start"),
+  },
+  {
+    id: "compare.about",
+    title: "About the font, open or closed",
+    keys: ["I"],
+    scope: "compare",
+    run: toggleAbout,
   },
   {
     id: "compare.smaller",

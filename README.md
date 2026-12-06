@@ -5,18 +5,20 @@ Variable font explorer. Two modes, switched from the top bar:
 - **Library**: the font catalog. Browse, rate, list and annotate
   2,000+ families, each drawn in its own font.
 - **Compare**: text, weight, size and optical size knobs, with A/B
-  compare split or overlaid.
+  compare split or overlaid. OpenType features to switch, the font's
+  names and metrics, and every character it covers.
 
 ```sh
 npm install
 npm run dev             # dev server
 npm run check           # svelte-check: types of .svelte and .ts
 npm run build           # check, then write dist/index.html
-npm test                # catalog, store, keymap and font reader tests
+npm test                # catalog, stores, keymap and font reader tests
 npm run build:core      # the font core: Rust to WebAssembly
 npm run test:core       # the font core's own tests (cargo test)
 npm run sync:google     # refresh the Google Fonts snapshot
 npm run sync:keys       # rewrite the shortcut tables in this file
+npm run sync:unicode    # refresh the Unicode block list
 npm run check:registry  # fetch every registry font, check its axes
 ```
 
@@ -132,8 +134,10 @@ const info = await readFont(bytes, { face: 0 });
 - **WOFF2** is unpacked in the core, Brotli included: no
   `DecompressionStream` needed.
 - **Lazy**: the module is 382 KiB (160 KiB gzipped), carried as base64
-  inside `dist/index.html` and instantiated on the first `readFont`.
-  Reading a web font takes about a millisecond.
+  inside `dist/index.html` and instantiated on the first `readFont`:
+  the app makes it once the page has painted and is idle. Reading a
+  web font takes about a millisecond.
+- **Collections**: `readFaces` describes every face of a file.
 - **Feature names**: a stylistic set or character variant uses the
   font's own name; registered features get theirs from
   `core/src/feature_registry.rs`.
@@ -148,8 +152,37 @@ nixpkgs. `scripts/build-core.mjs` finds them, says what is missing,
 and writes `src/core/pkg/` (not committed). The test fonts in
 `core/tests/fixtures/` are made by `make.py` there.
 
-The app does not use the core yet: axes still come from
-`src/fonts/axes.ts`.
+## Font information
+
+`catalog.info(id, style)` describes one face of a family, whatever
+its source: a `FaceInfo`, the core's `FontInfo` over every file the
+face is made of. `Fonts.info` and `CompareStore.info` are its
+reactive faces.
+
+| Source       | Where the bytes come from                          |
+| ------------ | -------------------------------------------------- |
+| Curated      | The font cache; the family was stored when opened  |
+| Google Fonts | The same; one file per script, merged              |
+| System       | The Local Font Access API; the face's own file     |
+| My fonts     | Read once, when the file or URL was added          |
+| Built in     | The page's own `@font-face` rules                  |
+
+- **A face, not a family**: the upright and the italic, and each
+  weight of a static family, are files of their own with features
+  and metrics of their own. `faceStyle` picks the face a variant
+  draws with; a drag along a variation axis stays on one.
+- **Merged**: features and coverage are the union over the face's
+  files, the glyph count their sum; names and metrics are the first
+  file's.
+- **Nothing is downloaded for a panel**: the files at hand are read.
+  A Google family keeps the scripts no text has needed in files that
+  were never fetched; they are counted in `unread`, and fetched (and
+  stored) only for the character view, which shows them.
+- **When**: once the page is idle, for the fonts on A and B, so the
+  section headers can say what is inside. Never per frame: a face is
+  read once and remembered, 24 faces at most.
+- **Collections**: a system `.ttc` is read face by face, once for all
+  of its families.
 
 ## Library
 
@@ -193,11 +226,32 @@ The app does not use the core yet: axes still come from
 - **Overlay**: `Tint` and `Difference` blend the two layers, which may
   cost subpixel antialiasing. `Flip` shows one at a time, untouched;
   `X` flips.
-- **Own fonts**: load a file (button or drop) or a URL. Axes come
-  from the font's `fvar` table, so every axis gets a knob.
+- **Own fonts**: load a file (button or drop) or a URL: TTF, OTF,
+  WOFF, WOFF2, or a collection's first face. Axes come from the
+  font's `fvar` table, so every axis gets a knob.
 - **Panel**: on the right, Compare's inspector; see [Shell](#shell).
   Drag the line beside it to resize (arrow keys work too). Sections
-  collapse.
+  collapse; `Features` and `About` start collapsed, with a summary in
+  the header.
+- **Features**: the font's OpenType features, grouped: ligatures,
+  figures, case, stylistic sets, character variants, alternates,
+  other. A switch shows whether a feature is applied; it takes the
+  accent once it is off the font's default, and only those are
+  written, as `font-feature-settings`. Linked, one switch drives A
+  and B; unlinked, each has a column. A feature only one font has is
+  marked. Features the text engine drives are listed, not switched.
+  A choice stays with the variant through a change of font.
+- **About**: names, licence, format, line metrics of `hhea`, `typo`
+  and `win`, heights, widths, classes, counts and axes, in font
+  units. Two different fonts stand side by side. A named instance
+  moves the axis knobs to it.
+- **Characters**: the stage shows every character the fonts cover in
+  place of the text, by Unicode block, in the variants' settings.
+  A cell draws the character once per variant: side by side or
+  stacked in a split, on top of each other in an overlay. A
+  character one font lacks is a dashed box, never a fallback glyph;
+  `Different` keeps only those. The status line names the character
+  under the pointer; a click copies it. Rows are virtualized.
 
 ## Keyboard
 
@@ -284,6 +338,9 @@ keymap, and `npm test` fails when they are out of step.
 | `A` | Pick the font of A |
 | `B` | Pick the font of B |
 | `E` | Edit the sample text |
+| `G` | Show the characters, or the text |
+| `Shift+F` | Find a feature of the font |
+| `I` | About the font, open or closed |
 | `[` | Size down |
 | `]` | Size up |
 | `Shift+[` | Size down by 10 |
@@ -311,13 +368,14 @@ keymap, and `npm test` fails when they are out of step.
 
 ## Known gaps
 
-Both go away once the catalog reads fonts with the font core:
-
-- **WOFF2** files of your own need a browser whose
-  `DecompressionStream` knows Brotli. TTF, OTF and WOFF work
-  everywhere.
-- **Font collections** (`.ttc`) among the system fonts have unknown
-  axes: they render, without axis knobs.
+- **A variable face past the first of a collection** can't be
+  registered from its file: Chromium takes only the first. It renders
+  as installed, at its named instances, without axis knobs.
+- **Characters have no names**: the Unicode name table weighs more
+  than the font core. A character is identified by code point, block
+  and general category.
+- **Without font storage** (a private window), describing a web font
+  fetches its files again, from the HTTP cache.
 - **A stored family is never refreshed**: a new version upstream
   shows up after `Clear other` or `Clear all`.
 - **After a clear**, a family that was on screen stays loaded, and is
@@ -346,6 +404,7 @@ mode.
 | `Popover`, `tooltip`, `Tooltip`    | Floating boxes and hints          |
 | `PanelLayout`, `PanelSection`      | Resizable side panel, its blocks  |
 | `Stars`                            | A rating: shown, and set          |
+| `Switch`                           | On or off, against a default      |
 | `Dialog`                           | A modal box over the app          |
 | `anchors.ts`                       | Reach a control by name           |
 | `Empty`, `Progress`, `Tag`, `Kbd`  | Empty states, progress, labels    |
@@ -362,14 +421,14 @@ The UI is set in Geist and Geist Mono. Both themes are defined in
 | `src/keys/`        | Keymap, key listener, cheat sheet         |
 | `src/ui/`          | Design tokens and shared components       |
 | `src/catalog/`     | Sources, search, user data, caches. No UI |
-| `src/fonts/`       | `Fonts`, the reactive catalog; `fvar`     |
+| `src/fonts/`       | `Fonts`, the reactive catalog             |
 | `core/`            | Font core: the Rust crate and its tests   |
 | `src/core/`        | Font core: `readFont` and its types       |
 | `src/library/`     | Library mode: store, sidebar, list, pane  |
 | `src/compare/`     | Compare mode: store, panel, knobs, stage  |
 | `src/persist.ts`   | Versioned state in `localStorage`         |
-| `scripts/`         | Snapshot writer, font core build          |
-| `tests/`           | Catalog, cache, store, keymap, reader     |
+| `scripts/`         | Snapshot writers, font core build         |
+| `tests/`           | Catalog, cache, stores, keymap, reader    |
 
 ## License
 

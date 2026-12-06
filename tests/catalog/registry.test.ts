@@ -7,8 +7,9 @@ import {
   decodeSnapshot,
   type GoogleSnapshot,
 } from "../../src/catalog/google-snapshot";
+import { axisRanges } from "../../src/catalog/info";
 import { registryFamily } from "../../src/catalog/registry";
-import { readAxes } from "../../src/fonts/axes";
+import { readFont } from "../../src/core";
 
 describe("registryFamily", () => {
   it("describes a variable family with an italic file", () => {
@@ -94,8 +95,8 @@ describe.runIf(process.env.FONTEX_LIVE)("REGISTRY files", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("access-control-allow-origin")).toBe("*");
 
-    const axes = await readAxes(await response.arrayBuffer());
+    const { axes } = await readFont(await response.arrayBuffer());
 
-    expect(axes).toEqual(entry.axes ?? []);
+    expect(axisRanges(axes)).toEqual(entry.axes ?? []);
   });
 });

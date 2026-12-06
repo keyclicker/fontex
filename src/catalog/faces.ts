@@ -1,6 +1,6 @@
 /** Page-side font plumbing shared by the sources. */
 
-import { FontFormatError } from "../fonts/axes";
+import { FontReadError } from "../core";
 
 /**
  * Load a face and register it with the page.
@@ -9,7 +9,7 @@ import { FontFormatError } from "../fonts/axes";
  * @param source - Font bytes, or the URL of a font file. The URL's
  *   server must allow cross-origin reads: fonts are always fetched
  *   with CORS.
- * @throws {FontFormatError} If the fetch fails or the browser rejects
+ * @throws {FontReadError} If the fetch fails or the browser rejects
  *   the font.
  */
 export async function addFace(
@@ -23,7 +23,8 @@ export async function addFace(
   try {
     await face.load();
   } catch {
-    throw new FontFormatError(
+    throw new FontReadError(
+      "malformed",
       typeof source === "string"
         ? `Couldn't load ${source}`
         : "The browser rejected this font",

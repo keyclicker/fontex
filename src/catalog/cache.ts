@@ -249,10 +249,10 @@ export class FontCache {
    * Store one more file of a stored family: a face the page ended up
    * needing after all.
    *
-   * @returns The file's size in bytes.
+   * @returns The file.
    * @throws If the file can't be fetched.
    */
-  async add(id: string, url: string): Promise<number> {
+  async add(id: string, url: string): Promise<ArrayBuffer> {
     const bytes = await this.download(url);
 
     // The family may have been dropped while the file came in
@@ -268,7 +268,7 @@ export class FontCache {
       await this.trim();
     }
 
-    return bytes.byteLength;
+    return bytes;
   }
 
   /** Evict what is over budget, least recently used first. */

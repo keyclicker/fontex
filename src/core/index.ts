@@ -115,6 +115,27 @@ export async function readFont(
 }
 
 /**
+ * Describe every face of a font file: one, unless the file is a
+ * collection.
+ *
+ * @param bytes - The whole file: TTF, OTF, TTC, WOFF or WOFF2.
+ * @returns The faces, in file order.
+ * @throws {FontReadError} If the file isn't a font or is damaged.
+ */
+export async function readFaces(
+  bytes: ArrayBuffer | Uint8Array,
+): Promise<FontInfo[]> {
+  const faces = [await readFont(bytes)];
+  const { faceCount } = faces[0].container;
+
+  for (let face = 1; face < faceCount; face++) {
+    faces.push(await readFont(bytes, { face }));
+  }
+
+  return faces;
+}
+
+/**
  * Load the core ahead of the first {@link readFont}, e.g. while the
  * user is still choosing a file. Safe to repeat: it loads once.
  */

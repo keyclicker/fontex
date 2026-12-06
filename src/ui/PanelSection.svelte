@@ -1,8 +1,9 @@
 <!--
 @component
-A titled block of a side panel. Its header collapses it; `actions`
-sit at the header's right end. A collapsed section opens when a
-control inside it is reached by its anchor.
+A titled block of a side panel. Its header collapses it; `summary`
+and `actions` sit at the header's right end. A collapsed section opens
+when a control inside it is reached by its anchor. One that opens is
+scrolled into view.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -16,12 +17,28 @@ control inside it is reached by its anchor.
     title: string;
     open: boolean;
     ontoggle: (open: boolean) => void;
+    /**
+     * What is inside in a few words, e.g. a count: enough to tell
+     * whether the section is worth opening.
+     */
+    summary?: string;
     /** Buttons of the section, e.g. `Add`. */
     actions?: Snippet;
     children: Snippet;
   }
 
-  let { title, open, ontoggle, actions, children }: Props = $props();
+  let { title, open, ontoggle, summary, actions, children }: Props = $props();
+
+  let section: HTMLElement | undefined = $state();
+
+  // A section that was open from the start stays where it is
+  let mounted = false;
+
+  $effect(() => {
+    if (open && mounted) section?.scrollIntoView({ block: "nearest" });
+
+    mounted = true;
+  });
 
   /** Open up for an anchored control in the body. */
   function reveals(body: HTMLElement): () => void {
@@ -31,7 +48,7 @@ control inside it is reached by its anchor.
   }
 </script>
 
-<section class="section">
+<section class="section" bind:this={section}>
   <h2 class="head">
     <button
       type="button"
@@ -41,6 +58,8 @@ control inside it is reached by its anchor.
     >
       <span class="chevron"><Icon icon={IconChevron} size="sm" /></span>
       {title}
+
+      {#if summary}<span class="summary">{summary}</span>{/if}
     </button>
 
     {@render actions?.()}
@@ -91,6 +110,21 @@ control inside it is reached by its anchor.
 
   .toggle:focus-visible {
     outline-offset: -2px;
+  }
+
+  /* The quiet end of the header: plain text, not a second title */
+  .summary {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+
+    color: var(--ink-faint);
+    font-weight: var(--weight-regular);
+    letter-spacing: 0;
+    text-align: right;
+    text-overflow: ellipsis;
+    text-transform: none;
+    white-space: nowrap;
   }
 
   .chevron {

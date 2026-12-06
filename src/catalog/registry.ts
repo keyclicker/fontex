@@ -5,7 +5,14 @@ import { lazyFace, removeFaces } from "./faces";
 import { cssFamily, familyId, previewFamily } from "./names";
 import { REGISTRY, type RegistryEntry } from "./registry-fonts";
 import { knobAxes, namedWeights, REGULAR, weightDescriptor } from "./style";
-import type { Family, FontSource, LoadedFont, SourceStatus } from "./types";
+import type {
+  FaceInfo,
+  FaceStyle,
+  Family,
+  FontSource,
+  LoadedFont,
+  SourceStatus,
+} from "./types";
 import { WebFonts } from "./webfonts";
 
 export const REGISTRY_SOURCE_ID = "registry";
@@ -75,6 +82,17 @@ export class RegistrySource implements FontSource {
       family: cssFamily(family.id),
       axes: knobAxes(family),
     };
+  }
+
+  async info(
+    family: Family,
+    style: FaceStyle,
+    whole: boolean,
+  ): Promise<FaceInfo> {
+    const entry = this.entry(family);
+    if (!entry) throw new Error(`Not in the registry: ${family.id}`);
+
+    return this.web.info(family.id, async () => facesOf(entry), style, whole);
   }
 
   /**

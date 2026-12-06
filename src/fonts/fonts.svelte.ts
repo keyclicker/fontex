@@ -11,6 +11,8 @@ import { createSubscriber } from "svelte/reactivity";
 import {
   type CacheUsage,
   type Catalog,
+  type FaceInfo,
+  type FaceStyle,
   type Family,
   type FontList,
   type ListingProgress,
@@ -55,6 +57,19 @@ const STATE_VERSION = 1;
 const STORAGE_KEY = "fontex:fonts";
 
 const RECENT_LIMIT = 8;
+
+// How long font information waits for a quiet moment at most
+const IDLE_TIMEOUT_MS = 1000;
+
+/**
+ * The browser's first idle moment. Font information waits for it: the
+ * font core takes a while to start, and no first paint should.
+ */
+const idle = new Promise<void>((done) => {
+  if (!("requestIdleCallback" in globalThis)) return done();
+
+  requestIdleCallback(() => done(), { timeout: IDLE_TIMEOUT_MS });
+});
 
 /** Why system fonts can't be listed, in plain words. */
 export const SYSTEM_STATUS_TEXT: Record<SourceStatus, string> = {
@@ -249,6 +264,16 @@ export class Fonts {
     await this.restored;
 
     return this.opened.catalog.load(id);
+  }
+
+  /**
+   * What a face's font files say; see {@link Catalog.info}. The first
+   * call starts the font core, once the page has had time to paint.
+   */
+  async info(id: string, style: FaceStyle, whole = false): Promise<FaceInfo> {
+    await Promise.all([this.restored, idle]);
+
+    return this.opened.catalog.info(id, style, whole);
   }
 
   /** Put a family at the head of {@link Fonts.recent}. */

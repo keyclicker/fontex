@@ -40,13 +40,19 @@ async function reveal(name: string): Promise<HTMLElement | null> {
  * text selected, ready to be replaced; a text area gets the caret at
  * the end, ready to go on.
  *
+ * @param align - `start` also scrolls the anchor to the top of its
+ *   scroller, for a control that heads a long list.
  * @returns Whether the control was there to take it.
  */
-export async function focusAnchor(name: string): Promise<boolean> {
+export async function focusAnchor(
+  name: string,
+  align: "nearest" | "start" = "nearest",
+): Promise<boolean> {
   const control = await reveal(name);
   if (!control) return false;
 
   control.focus();
+  control.closest("[data-anchor]")?.scrollIntoView({ block: align });
 
   if (control instanceof HTMLInputElement) control.select();
 

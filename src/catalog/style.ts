@@ -8,11 +8,14 @@
  * `font-variation-settings`.
  */
 
-import type { Axis } from "../fonts/axes";
-import type { Family, FontAxis } from "./types";
+import type { AxisRange, Family, FontAxis } from "./types";
 
 /** The weight CSS calls `normal`. */
 export const REGULAR = 400;
+
+// A feature tag CSS takes: four printable ASCII characters, and none
+// that would end the string it is written in
+const FEATURE_TAG = /^[ !#-[\]-~]{4}$/;
 
 // What CSS accepts in `font-weight`
 const CSS_WEIGHT = { min: 1, max: 1000 } as const;
@@ -105,12 +108,35 @@ export function fontCss(
 }
 
 /**
+ * CSS `font-feature-settings` for the OpenType features a user
+ * switched away from the font's default.
+ *
+ * @param choices - Feature tag → forced on or off. A feature left at
+ *   its default has no entry, and is not written.
+ *
+ * @example
+ * featureSettings({ ss01: true, liga: false }); // '"liga" 0, "ss01" 1'
+ * featureSettings({}); // "normal"
+ */
+export function featureSettings(choices: Record<string, boolean>): string {
+  const settings = Object.keys(choices)
+    .filter((tag) => FEATURE_TAG.test(tag))
+    .sort()
+    .map((tag) => `"${tag}" ${choices[tag] ? 1 : 0}`);
+
+  return settings.join(", ") || "normal";
+}
+
+/**
  * `font-weight` descriptor for a face: the range of its `wght` axis,
  * so the `font-weight` property can drive it, else one weight.
  *
  * @param weight - The face's weight when it has no `wght` axis.
  */
-export function weightDescriptor(axes: Axis[], weight = REGULAR): string {
+export function weightDescriptor(
+  axes: readonly AxisRange[],
+  weight = REGULAR,
+): string {
   const axis = axes.find((candidate) => candidate.tag === "wght");
   if (!axis) return String(weight);
 
@@ -142,7 +168,7 @@ export function faceStyles(
  * The weights a variable family is usually named at: every hundred
  * its `wght` axis covers, or regular alone without one.
  */
-export function namedWeights(axes: Axis[]): number[] {
+export function namedWeights(axes: readonly AxisRange[]): number[] {
   const axis = axes.find((candidate) => candidate.tag === "wght");
   if (!axis) return [REGULAR];
 

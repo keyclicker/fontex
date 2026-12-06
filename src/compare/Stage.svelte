@@ -3,17 +3,21 @@
 The stage: sample text as plain DOM text in the real font, one layer
 per variant. No canvas, transforms or forced smoothing, so glyphs
 rasterize exactly as they would on any page.
+
+In place of the text it can show every character the fonts cover; see
+`Characters`.
 -->
 <script lang="ts">
-  import { fontCss } from "../catalog";
+  import { featureSettings, fontCss } from "../catalog";
   import { shortcut } from "../keys/commands";
   import Kbd from "../ui/Kbd.svelte";
+  import Characters from "./Characters.svelte";
   import {
     type CompareStore,
     VARIANT_IDS,
     type VariantId,
   } from "./compare.svelte";
-  import { restyle } from "./restyle";
+  import { styled } from "./restyle";
   import VariantBadge from "./VariantBadge.svelte";
 
   interface Props {
@@ -29,9 +33,7 @@ rasterize exactly as they would on any page.
   // Rendering
   // -------------------------------------------------------------------
 
-  const layers: Partial<Record<VariantId, HTMLElement>> = {};
-
-  /** Inline styles that put a variant's settings on its layer. */
+  /** Inline styles that set text in a variant's font and settings. */
   function layerStyle(id: VariantId): Record<string, string> {
     const variant = store.state.variants[id];
     const font = store.font(id);
@@ -43,6 +45,7 @@ rasterize exactly as they would on any page.
 
     return {
       ...fontCss(font, values),
+      "font-feature-settings": featureSettings(variant.features),
       "font-size": `${variant.size}px`,
       "font-optical-sizing": auto ? "auto" : "none",
     };
@@ -65,32 +68,15 @@ rasterize exactly as they would on any page.
     return [font.label, ...axes, `${variant.size}px`].join(" · ");
   }
 
-  // The styles to paint, and the frame that will paint them
-  let pending: Record<VariantId, Record<string, string>> | undefined;
-  let frame = 0;
-
-  function paint(): void {
-    frame = 0;
-
-    for (const id of VARIANT_IDS) restyle(layers[id]!, pending![id]);
-  }
-
-  // Write the layer styles at most once per frame, however often the
-  // knobs move. The first paint is immediate: no frame in a wrong font.
-  $effect(() => {
-    const first = !pending;
-
-    pending = { a: layerStyle("a"), b: layerStyle("b") };
-
-    if (first) paint();
-    else frame ||= requestAnimationFrame(paint);
-  });
+  /** Keeps a layer in its variant's style, a write per frame at most. */
+  const painted = (id: VariantId) => styled(() => layerStyle(id));
 
   const flipKey = shortcut("compare.flip");
 </script>
 
 <main
   class="stage"
+  data-content={store.state.content}
   data-view={store.view}
   data-split={store.state.split}
   data-shown={store.state.shown}
@@ -115,12 +101,20 @@ rasterize exactly as they would on any page.
     {/if}
   </header>
 
-  <!-- No whitespace inside a layer: it would show up in the sample -->
-  <div class="sheet">
+  <!--
+    Hidden, not removed, while the characters show: the layers are the
+    same elements when the text comes back. No whitespace inside one:
+    it would show up in the sample.
+  -->
+  <div class="sheet" hidden={store.state.content !== "text"}>
     {#each VARIANT_IDS as id (id)}
-      <p class="layer" data-variant={id} bind:this={layers[id]}>{text}</p>
+      <p class="layer" data-variant={id} {@attach painted(id)}>{text}</p>
     {/each}
   </div>
+
+  {#if store.state.content === "characters"}
+    <Characters {store} fontStyle={layerStyle} />
+  {/if}
 </main>
 
 <style>
@@ -216,6 +210,12 @@ rasterize exactly as they would on any page.
     white-space: pre-wrap;
   }
 
+  /* --- Characters: the grid scrolls, the stage stands still ---------- */
+
+  .stage[data-content="characters"] {
+    overflow: hidden;
+  }
+
   /* --- Off ---------------------------------------------------------- */
 
   .stage[data-view="off"] :is(.layer, .chip)[data-variant="b"] {
@@ -240,7 +240,8 @@ rasterize exactly as they would on any page.
   /* --- Split: columns, in a stage wide enough for two --------------- */
 
   @container (width > 720px) {
-    .stage[data-view="split"][data-split="columns"] :is(.legend, .sheet) {
+    .stage[data-content="text"][data-view="split"][data-split="columns"]
+      :is(.legend, .sheet) {
       display: grid;
       padding: 0;
 
@@ -248,15 +249,16 @@ rasterize exactly as they would on any page.
       grid-template-columns: round(down, 50%, 1px) 1fr;
     }
 
-    .stage[data-view="split"][data-split="columns"] .layer {
+    .stage[data-content="text"][data-view="split"][data-split="columns"]
+      .layer {
       padding-bottom: 96px;
     }
 
-    .stage[data-view="split"][data-split="columns"] .chip {
+    .stage[data-content="text"][data-view="split"][data-split="columns"] .chip {
       padding-inline: var(--stage-gutter);
     }
 
-    .stage[data-view="split"][data-split="columns"]
+    .stage[data-content="text"][data-view="split"][data-split="columns"]
       :is(.layer, .chip)[data-variant="b"] {
       border-top: 0;
       border-left: var(--hairline) solid var(--stage-line);

@@ -16,7 +16,14 @@ import {
 } from "./google-snapshot";
 import { cssFamily, previewFamily } from "./names";
 import { knobAxes, nearest, REGULAR } from "./style";
-import type { Family, FontSource, LoadedFont, SourceStatus } from "./types";
+import type {
+  FaceInfo,
+  FaceStyle,
+  Family,
+  FontSource,
+  LoadedFont,
+  SourceStatus,
+} from "./types";
 import { WebFonts } from "./webfonts";
 
 const CSS_API = "https://fonts.googleapis.com/css2";
@@ -247,6 +254,14 @@ export class GoogleSource implements FontSource {
       family: cssFamily(family.id),
       axes: knobAxes(family),
     };
+  }
+
+  /**
+   * A face is a handful of files, one per script. The ones a text
+   * needed are read; `whole` fetches the rest.
+   */
+  info(family: Family, style: FaceStyle, whole: boolean): Promise<FaceInfo> {
+    return this.web.info(family.id, () => this.manifest(family), style, whole);
   }
 
   /**

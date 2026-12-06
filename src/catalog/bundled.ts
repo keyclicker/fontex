@@ -6,11 +6,18 @@
  * `main.ts`; this source only describes them.
  */
 
-import type { Axis } from "../fonts/axes";
 import { warmUp } from "./faces";
+import { readFace } from "./info";
 import { familyId } from "./names";
 import { faceStyles, knobAxes, namedWeights } from "./style";
-import type { Family, FontSource, LoadedFont, SourceStatus } from "./types";
+import type {
+  AxisRange,
+  FaceInfo,
+  Family,
+  FontSource,
+  LoadedFont,
+  SourceStatus,
+} from "./types";
 
 export const BUNDLED_SOURCE_ID = "bundled";
 
@@ -22,7 +29,7 @@ export interface BundledFont {
 
   /** CSS `font-family` its package registers. */
   family: string;
-  axes: readonly Axis[];
+  axes: readonly AxisRange[];
 }
 
 /**
@@ -85,7 +92,7 @@ export class BundledSource implements FontSource {
       source: this.id,
       name: font.label,
       axes: [...font.axes],
-      weights: namedWeights([...font.axes]),
+      weights: namedWeights(font.axes),
       italics: [],
     }));
   }
@@ -104,6 +111,21 @@ export class BundledSource implements FontSource {
     };
   }
 
+  /**
+   * The files sit in the page's own `@font-face` rules, one per
+   * script: all of them are at hand, and read.
+   */
+  async info(family: Family): Promise<FaceInfo> {
+    const urls = fontFaceUrls(this.preview(family));
+    if (urls.length === 0) throw new Error(`Not bundled: ${family.id}`);
+
+    const files = await Promise.all(
+      urls.map(async (url) => (await fetch(url)).arrayBuffer()),
+    );
+
+    return readFace(files);
+  }
+
   preview(family: Family): string {
     const font = BUNDLED_FONTS.find(
       (candidate) => familyId(this.id, candidate.slug) === family.id,
@@ -111,4 +133,36 @@ export class BundledSource implements FontSource {
 
     return font?.family ?? "";
   }
+}
+
+/**
+ * The font files the page's stylesheets declare for a CSS family:
+ * `data:` URLs in the built app, where the fonts are inlined.
+ */
+function fontFaceUrls(cssFamily: string): string[] {
+  const urls: string[] = [];
+
+  for (const sheet of document.styleSheets) {
+    let rules: CSSRuleList;
+
+    try {
+      rules = sheet.cssRules;
+    } catch {
+      // Another origin's stylesheet: not ours to read, nor our fonts
+      continue;
+    }
+
+    for (const rule of rules) {
+      if (!(rule instanceof CSSFontFaceRule)) continue;
+
+      const name = rule.style.getPropertyValue("font-family");
+      const url = rule.style
+        .getPropertyValue("src")
+        .match(/url\(["']?([^"')]+)/)?.[1];
+
+      if (url && name.replace(/["']/g, "") === cssFamily) urls.push(url);
+    }
+  }
+
+  return urls;
 }

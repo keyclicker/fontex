@@ -3,10 +3,14 @@
  * shown, and the store that mutates and persists them.
  */
 
-import { SvelteMap } from "svelte/reactivity";
+import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
 import {
   DEFAULT_FONT_ID,
+  type FaceInfo,
+  faceKey,
+  type FaceStyle,
+  faceStyle,
   type FontAxis,
   type LoadedFont,
   snapToAxis,
@@ -29,6 +33,12 @@ export type OverlayStyle = "tint" | "difference" | "flip";
 /** What the stage lays out: one of the overlay styles, or the mode. */
 export type StageView = "off" | "split" | OverlayStyle;
 
+/** What the stage shows: the sample text, or every character. */
+export type StageContent = "text" | "characters";
+
+/** Which characters the character view lists while comparing. */
+export type CharacterFilter = "all" | "different";
+
 /** One side of the comparison. */
 export interface Variant {
   /** Catalog id of its family, e.g. `google:roboto-flex`. */
@@ -39,12 +49,20 @@ export interface Variant {
   axes: Record<string, number>;
   /** Let the browser derive `opsz` from the font size. */
   autoOpsz: boolean;
+  /**
+   * OpenType feature tag → forced on or off. A feature left at its
+   * default has no entry.
+   */
+  features: Record<string, boolean>;
 }
 
 /** Everything that survives a reload. */
 export interface CompareState {
   version: typeof STATE_VERSION;
   text: string;
+  content: StageContent;
+  /** What the character view lists. */
+  characters: CharacterFilter;
   compare: CompareMode;
   /** How the split lays A and B out. */
   split: SplitDirection;
@@ -60,6 +78,14 @@ export interface CompareState {
   collapsed: Record<string, boolean>;
 }
 
+/**
+ * What a variant's font files say, as far as it is known.
+ *
+ * - `undefined`: not read yet; it is on its way.
+ * - `null`: the files couldn't be had or read.
+ */
+export type KnownInfo = FaceInfo | null | undefined;
+
 /** A line about the last font load, for the panel. */
 export interface Notice {
   text: string;
@@ -67,7 +93,7 @@ export interface Notice {
   failed: boolean;
 }
 
-const STATE_VERSION = 4;
+const STATE_VERSION = 5;
 const STORAGE_KEY = "fontex:compare";
 
 // Why a saved font isn't in the catalog: in practice, a dropped file
@@ -83,6 +109,16 @@ export const PANEL_LIMITS = { min: 264, max: 560 } as const;
 // Knob keys, as used in `CompareState.links`
 export const FONT_KEY = "font";
 export const SIZE_KEY = "size";
+export const FEATURES_KEY = "features";
+
+// Panel section ids, as used in `CompareState.collapsed`
+export const FEATURES_SECTION = "features";
+export const ABOUT_SECTION = "about";
+
+/** Section id of a group of the feature list. */
+export function featureGroupSection(group: string): string {
+  return `${FEATURES_SECTION}:${group}`;
+}
 
 /** Knob key of a variation axis. */
 export function axisKey(tag: string): string {
@@ -99,11 +135,14 @@ function defaultState(): CompareState {
     size: 28,
     axes: {},
     autoOpsz,
+    features: {},
   });
 
   return {
     version: STATE_VERSION,
     text: DEFAULT_TEXT,
+    content: "text",
+    characters: "all",
     compare: "off",
     split: "columns",
     overlay: "tint",
@@ -114,7 +153,13 @@ function defaultState(): CompareState {
     variants: { a: variant(true), b: variant(false) },
 
     panelWidth: 304,
-    collapsed: {},
+
+    // Reference material starts closed: the knobs come first
+    collapsed: {
+      [FEATURES_SECTION]: true,
+      [ABOUT_SECTION]: true,
+      [featureGroupSection("other")]: true,
+    },
   };
 }
 
@@ -149,6 +194,15 @@ export class CompareStore {
 
   /** Family id → the loaded font, for the families in use. */
   private readonly loaded = new SvelteMap<string, LoadedFont>();
+
+  /** Face → what its files say, for the faces of the fonts in use. */
+  private readonly infos = new SvelteMap<string, FaceInfo>();
+
+  /** The reads of font information that failed, by {@link readKey}. */
+  private readonly unreadable = new SvelteSet<string>();
+
+  /** Every read asked for, by {@link readKey}: none is asked twice. */
+  private readonly asked = new Set<string>();
 
   private readonly save = createSaver(STORAGE_KEY, () => this.state);
 
@@ -270,10 +324,80 @@ export class CompareStore {
     return `No ${italic ? "italic" : "upright"} at ${wght}`;
   }
 
+  /**
+   * The face a variant draws with: which of its family's font files.
+   * A drag along a variation axis stays on one face.
+   */
+  face(id: VariantId): FaceStyle {
+    const family = this.fonts.catalog.get(this.font(id).id);
+    if (!family) return { italic: false };
+
+    return faceStyle(family, this.state.variants[id].axes);
+  }
+
+  /**
+   * One variant per face on screen: A alone while B draws with the
+   * same font files, both when their fonts or faces differ.
+   */
+  get faces(): readonly VariantId[] {
+    const key = (id: VariantId): string =>
+      infoKey(this.font(id).id, this.face(id));
+
+    return this.visible.filter(
+      (id, i, visible) =>
+        visible.findIndex((one) => key(one) === key(id)) === i,
+    );
+  }
+
+  /**
+   * What the font files of a variant's face say: names, metrics,
+   * features, characters. Asking starts the read; the answer shows up
+   * here once it is in.
+   *
+   * The files at hand are read. A web font's files for scripts no
+   * text has needed are fetched only with `whole`; until they are in,
+   * the part that is known is returned.
+   */
+  info(id: VariantId, whole = false): KnownInfo {
+    const fontId = this.font(id).id;
+    const style = this.face(id);
+
+    // The default font is standing in: the variant's own is on its way
+    if (fontId !== this.state.variants[id].fontId) return undefined;
+
+    const key = infoKey(fontId, style);
+    const known = this.infos.get(key);
+
+    if (!known || (whole && known.unread > 0)) {
+      const needsAll = !!known && whole;
+
+      if (this.unreadable.has(readKey(key, needsAll))) return known ?? null;
+
+      void this.read(fontId, style, needsAll);
+    }
+
+    return known;
+  }
+
+  /** The feature choices a variant's text is set with. */
+  features(id: VariantId): Record<string, boolean> {
+    return this.state.variants[id].features;
+  }
+
   // --- View ----------------------------------------------------------
 
   setText(text: string): void {
     this.state.text = text;
+    this.save();
+  }
+
+  setContent(content: StageContent): void {
+    this.state.content = content;
+    this.save();
+  }
+
+  setCharacters(filter: CharacterFilter): void {
+    this.state.characters = filter;
     this.save();
   }
 
@@ -325,6 +449,7 @@ export class CompareStore {
 
       if (key === FONT_KEY) this.shareFont();
       if (key === SIZE_KEY) b.size = a.size;
+      if (key === FEATURES_KEY) b.features = { ...a.features };
 
       for (const tag of Object.keys(a.axes)) {
         if (key !== axisKey(tag)) continue;
@@ -415,6 +540,46 @@ export class CompareStore {
     this.save();
   }
 
+  /**
+   * Force a feature on or off, or hand it back to the font's default.
+   *
+   * @param on - `undefined` for the default.
+   */
+  setFeature(id: VariantId, tag: string, on: boolean | undefined): void {
+    for (const target of this.targets(FEATURES_KEY, id)) {
+      const { features } = this.state.variants[target];
+
+      if (on === undefined) delete features[tag];
+      else features[tag] = on;
+    }
+
+    this.save();
+  }
+
+  /** Hand every feature back to the font's default. */
+  resetFeatures(id: VariantId): void {
+    for (const target of this.targets(FEATURES_KEY, id)) {
+      this.state.variants[target].features = {};
+    }
+
+    this.save();
+  }
+
+  /**
+   * Move a variant to a named instance of its font, e.g. `Semibold
+   * Display`. An instance says where `opsz` is, so the browser stops
+   * picking it.
+   *
+   * @param coordinates - Axis tag → value, for every axis of the font.
+   */
+  applyInstance(id: VariantId, coordinates: Record<string, number>): void {
+    if ("opsz" in coordinates) this.setAutoOpsz(id, false);
+
+    for (const [tag, value] of Object.entries(coordinates)) {
+      this.setAxis(id, tag, value);
+    }
+  }
+
   // --- Fonts ---------------------------------------------------------
 
   /**
@@ -476,6 +641,9 @@ export class CompareStore {
 
       const font = await this.fonts.load(id);
       this.loaded.set(id, font);
+
+      // A file loaded again may be another font under the same name
+      this.forgetInfo((fontId) => fontId === id);
 
       if (!known) {
         for (const target of this.targets(FONT_KEY, "a")) {
@@ -568,6 +736,46 @@ export class CompareStore {
     else this.loading.b = this.loading.a;
   }
 
+  /**
+   * Read a face's font information and keep it, unless its font left
+   * both variants in the meantime.
+   */
+  private async read(
+    fontId: string,
+    style: FaceStyle,
+    whole: boolean,
+  ): Promise<void> {
+    const key = infoKey(fontId, style);
+    const job = readKey(key, whole);
+
+    if (this.asked.has(job)) return;
+    this.asked.add(job);
+
+    try {
+      const info = await this.fonts.info(fontId, style, whole);
+
+      if (this.asked.has(job)) this.infos.set(key, info);
+    } catch {
+      if (this.asked.has(job)) this.unreadable.add(job);
+    }
+  }
+
+  /** Drop what was read of the fonts `gone` picks, by family id. */
+  private forgetInfo(gone: (fontId: string) => boolean): void {
+    const of = (key: string): boolean => gone(key.slice(0, key.indexOf("|")));
+
+    for (const key of [...this.infos.keys()]) {
+      if (of(key)) this.infos.delete(key);
+    }
+
+    for (const job of [...this.asked]) {
+      if (!of(job)) continue;
+
+      this.asked.delete(job);
+      this.unreadable.delete(job);
+    }
+  }
+
   private announce(font: LoadedFont): void {
     this.notice = {
       text: `${font.label}: ${describeAxes(font)}`,
@@ -646,7 +854,19 @@ export class CompareStore {
     for (const id of this.loaded.keys()) {
       if (!used.has(id) && id !== this.fallback.id) this.loaded.delete(id);
     }
+
+    this.forgetInfo((id) => !used.has(id) && id !== this.fallback.id);
   }
+}
+
+/** Tells the faces of the fonts in use apart: `<family id>|<face>`. */
+function infoKey(fontId: string, style: FaceStyle): string {
+  return `${fontId}|${faceKey(style)}`;
+}
+
+/** Tells the reads of one face apart: its part at hand, or all of it. */
+function readKey(key: string, whole: boolean): string {
+  return `${key}|${whole ? "whole" : "part"}`;
 }
 
 /** The stop next to `value` in the direction of `step`, if any. */
