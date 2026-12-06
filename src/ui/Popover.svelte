@@ -109,11 +109,16 @@ content's `autofocus` element, if it has one.
     onclose();
   }
 
-  /** Focus that moves on to something outside leaves the box behind. */
+  /**
+   * Focus that moves on to something outside leaves the box behind.
+   * The anchor is not outside: its own press decides, or closing here
+   * would let that press open the box again.
+   */
   function focusout(event: FocusEvent): void {
     const next = event.relatedTarget;
 
-    if (next instanceof Node && !box?.contains(next)) onclose();
+    if (!(next instanceof Node)) return;
+    if (!box?.contains(next) && !anchor?.contains(next)) onclose();
   }
 </script>
 

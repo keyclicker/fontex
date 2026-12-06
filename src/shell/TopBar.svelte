@@ -89,9 +89,6 @@ inspector toggle, the shortcuts and the theme switch on the right.
     margin: 0;
 
     color: var(--ink);
-
-    /* Optical: the word's baseline on the tab labels' baseline */
-    translate: 0 -3px;
   }
 
   /* The A/B mark, as in the favicon */

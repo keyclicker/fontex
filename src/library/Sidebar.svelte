@@ -315,14 +315,6 @@ Each choice counts what it would show, the other filters as they are.
   </div>
 {/snippet}
 
-<PanelSection
-  title="Preview"
-  summary={previewSummary}
-  {...section("preview")}
->
-  <Preview {store} />
-</PanelSection>
-
 <PanelSection title="Sources" {...section("sources")}>
   <div class="nav">
     <NavItem
@@ -430,6 +422,14 @@ Each choice counts what it would show, the other filters as they are.
       {@render nameField(NEW, "")}
     {/if}
   </div>
+</PanelSection>
+
+<PanelSection
+  title="Preview"
+  summary={previewSummary}
+  {...section("preview")}
+>
+  <Preview {store} />
 </PanelSection>
 
 <PanelSection
