@@ -102,7 +102,10 @@ nearest real one, never faked.
     /* The font's own regular, never a faked bold or italic */
     font-synthesis: none;
     font-variant-numeric: normal;
-    text-overflow: ellipsis;
+
+    /* A clean cut: an ellipsis would be drawn in the family's font,
+       and its subset has no `…`, so it showed as three missing marks */
+    text-overflow: clip;
     white-space: nowrap;
   }
 
