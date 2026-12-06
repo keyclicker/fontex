@@ -2,47 +2,110 @@
 
 Variable font explorer. Three modes, switched from the top bar:
 
-- **Library**: the font catalog. A placeholder for now.
+- **Library**: the font catalog. Browse, like, list and annotate
+  2,000+ families, each drawn in its own font.
 - **Compare**: text, weight, size and optical size knobs, with A/B
   compare split or overlaid.
 - **Glyphs**: glyph outlines. Not built yet.
 
 ```sh
 npm install
-npm run dev      # dev server
-npm run check    # svelte-check: types of .svelte and .ts
-npm run build    # check, then write dist/index.html
-npm test         # font axis reader and compare store tests
+npm run dev             # dev server
+npm run check           # svelte-check: types of .svelte and .ts
+npm run build           # check, then write dist/index.html
+npm test                # catalog, store and font reader tests
+npm run sync:google     # refresh the Google Fonts snapshot
+npm run check:registry  # fetch every registry font, check its axes
 ```
 
 Svelte 5, TypeScript, Vite. `dist/index.html` is the whole app:
-scripts, styles and the bundled fonts are inlined.
+scripts, styles, the bundled fonts and the Google Fonts listing are
+inlined. Web fonts are fetched when a family is shown.
 
-## How it works
+## Fonts
 
-- **Shell**: the mode is the route, `#/library` or `#/compare`, and
-  comes back after a reload. So do the theme and the panel side.
+One catalog serves every mode. `src/catalog/` is a framework-agnostic
+data layer, exported from `src/catalog/index.ts`; `Fonts` in
+`src/fonts/fonts.svelte.ts` is its reactive face, and the one way the
+UI reaches a font.
+
+| Source       | What                                               |
+| ------------ | -------------------------------------------------- |
+| Curated      | `registry-fonts.ts`: full upstream builds          |
+| Google Fonts | 1,961 families from `google-fonts.json`            |
+| System       | Installed fonts, via the Local Font Access API     |
+| My fonts     | Files (session only) and URLs (fetched on reload)  |
+| Built in     | Inter, Literata, Source Serif 4, inlined           |
+
+- **Curated wins**: a registry family replaces the Google one it
+  names. Inter is the full upstream build, not Google's cut.
+- **Snapshot**: `npm run sync:google` rewrites `google-fonts.json`
+  from Google's font metadata and the `google/fonts` repo (licences);
+  commit the result.
+- **Registry**: `npm run check:registry` fetches each file and checks
+  CORS and the declared axes. Run it after editing the registry.
+- **System fonts** need Chromium, HTTPS or localhost, and a click on
+  `Grant access`. The listing reads every font file: seconds, with a
+  progress bar, and again on each load.
+- **Previews**: a list row asks for a subset holding only the
+  characters it shows, batched per stylesheet. A row that scrolls
+  past asks for nothing.
+- **User data**: a verdict (liked, disliked), a note and named lists
+  per family, in `localStorage`.
+
+## Library
+
+- **Sidebar**: sources with their state, then `Liked`, `Disliked` and
+  named lists. Lists are made, renamed and deleted there.
+- **Toolbar**: search, category, variable only, order; preview text
+  and size. An empty preview text shows each family's name.
+- **List**: virtualized. Arrow keys move the selection. A row's
+  buttons like, dislike or list the family; a note shows as an icon.
+- **Detail pane**: specimen, facts, the note, list membership, and
+  `Compare as A` / `Compare as B`. B turns the comparison on.
+
+## Compare
+
 - **Rendering**: the sample is plain DOM text in the real font. No
   canvas, transforms or forced smoothing, and none of the UI's own
-  type settings. Knobs write `font-variation-settings`, `font-size`
-  and `font-optical-sizing`, at most once per frame, and never
-  recreate an element.
+  type settings. Knobs write `font-variation-settings`, `font-weight`,
+  `font-style`, `font-size` and `font-optical-sizing`, at most once
+  per frame, and never recreate an element.
 - **A/B**: each knob holds a value per variant. The link button on a
   knob shares one value; unlinked, the knob splits into two lanes.
+- **Font picker**: type to search the whole catalog; arrows, Enter
+  and Escape work. Recent and liked families come first, disliked
+  last. The font loads, then lands on A, B or both, as the knob is
+  linked. A and B come back after a reload.
+- **Static families**: the weight knob snaps to the weights the
+  family has, italic is a switch. Nothing is synthesized; a missing
+  style is named under the knob.
 - **Split**: `Columns` puts A left of B, `Rows` puts A above B. A
   stage under 720px wide shows rows either way. Column A is a whole
   number of pixels wide, so both sides rasterize alike.
 - **Overlay**: `Tint` and `Difference` blend the two layers, which may
   cost subpixel antialiasing. `Flip` shows one at a time, untouched;
   `X` flips.
-- **Fonts**: load a file (button or drop) or a URL. Axes come from the
-  font's `fvar` table, so every axis gets a knob. URL fonts are
-  fetched again on reload; file fonts last for the session.
+- **Own fonts**: load a file (button or drop) or a URL. Axes come
+  from the font's `fvar` table, so every axis gets a knob.
 - **Panel**: drag the line beside it to resize (arrow keys work too);
   the button in the top bar docks it left or right. Sections collapse.
-- **Window**: made for a desktop window, 800px wide or more.
-- **WOFF2** needs a browser whose `DecompressionStream` knows Brotli.
-  TTF, OTF and WOFF work everywhere.
+
+## Shell
+
+- The mode is the route, `#/library` or `#/compare`, and comes back
+  after a reload. So do the theme and the panel side.
+- Made for a desktop window, 800px wide or more.
+- Saved state is versioned per store (`src/persist.ts`). A shape
+  change bumps the version; the old state is dropped, not migrated.
+
+## Known gaps
+
+- **WOFF2** files of your own need a browser whose
+  `DecompressionStream` knows Brotli. TTF, OTF and WOFF work
+  everywhere.
+- **Font collections** (`.ttc`) among the system fonts have unknown
+  axes: they render, without axis knobs.
 
 ## UI kit
 
@@ -52,13 +115,17 @@ mode.
 | File                               | What                              |
 | ---------------------------------- | --------------------------------- |
 | `tokens.css`                       | Colours, type, spacing, sizes     |
-| `icons.ts`, `Icon`                 | The icon set (Lucide), one size   |
+| `icons.ts`, `Icon`, `Spinner`      | The icon set (Lucide); busy mark  |
 | `Button`, `IconButton`             | Actions and toggles               |
-| `Segmented`, `Tabs`                | Pick a value; switch a view       |
+| `Segmented`, `Tabs`, `NavItem`     | Pick a value; switch a view       |
 | `Slider`, `NumberField`            | A number, by drag or exact        |
 | `TextField`, `TextArea`, `Select`  | Text and choices                  |
+| `FontPicker`, `FontSample`         | Pick a family; text in its font   |
+| `VirtualList`, `list-keys.ts`      | Long lists; their arrow keys      |
+| `Popover`, `tooltip`, `Tooltip`    | Floating boxes and hints          |
 | `PanelLayout`, `PanelSection`      | Resizable side panel, its blocks  |
-| `tooltip`, `Tooltip`, `Kbd`        | Hints and shortcut keys           |
+| `Empty`, `Progress`, `Tag`, `Kbd`  | Empty states, progress, labels    |
+| `SystemAccess`                     | The system fonts permission step  |
 
 The UI is set in Geist and Geist Mono. Both themes are defined in
 `tokens.css`; the switch is in the top bar.
@@ -69,11 +136,13 @@ The UI is set in Geist and Geist Mono. Both themes are defined in
 | ------------------ | ----------------------------------------- |
 | `src/shell/`       | Top bar, modes and routes, drop zone      |
 | `src/ui/`          | Design tokens and shared components       |
+| `src/catalog/`     | Font sources, search, user data. No UI    |
+| `src/fonts/`       | `Fonts`, the reactive catalog; `fvar`     |
+| `src/library/`     | Library mode: store, sidebar, list, pane  |
 | `src/compare/`     | Compare mode: store, panel, knobs, stage  |
-| `src/library/`     | Library mode                              |
-| `src/fonts/`       | `fvar` reader, loaded fonts               |
 | `src/persist.ts`   | Versioned state in `localStorage`         |
-| `tests/`           | Reader, bundled-axes and store tests      |
+| `scripts/`         | `sync-google.mjs`, the snapshot writer    |
+| `tests/`           | Catalog, store and font reader tests      |
 
 ## License
 

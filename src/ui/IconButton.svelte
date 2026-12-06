@@ -11,7 +11,8 @@ readers and the tooltip; `pressed` makes it a toggle.
   interface Props {
     icon: IconComponent;
     label: string;
-    onclick: () => void;
+    /** Gets the click, for owners that anchor something to the button. */
+    onclick: (event: MouseEvent) => void;
     size?: "sm" | "md";
     /** Toggle state; leave out for a plain button. */
     pressed?: boolean;

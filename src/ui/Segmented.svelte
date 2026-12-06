@@ -49,6 +49,7 @@ its label, with an icon in front when it has one.
 <style>
   .segmented {
     display: flex;
+    flex: 1;
     gap: var(--space-2xs);
     height: var(--control-md);
     padding: var(--space-2xs);

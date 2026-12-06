@@ -270,4 +270,34 @@ describe("SystemSource", () => {
     });
     expect(source.preview(dejavu)).toBe("DejaVu Sans");
   });
+
+  it("keeps a family out of a passing row until it was drawn", async () => {
+    const source = new SystemSource(fakeApi("granted"));
+    const [hack] = await familiesOf([face("Hack", "Regular", fontFile([]))]);
+
+    expect(source.preview(hack, "Hack", false)).toBe("");
+
+    source.preview(hack);
+    expect(source.preview(hack, "Hack", false)).toBe("Hack");
+  });
+
+  it("reports how far a listing has got", async () => {
+    const source = new SystemSource(
+      fakeApi("granted", [
+        face("Hack", "Regular", fontFile([], 100, 1)),
+        face("Lato", "Regular", fontFile([], 100, 2)),
+      ]),
+    );
+
+    const steps: unknown[] = [];
+    source.watchProgress(() => steps.push(source.progress));
+
+    await source.list();
+
+    expect(steps).toEqual([
+      { done: 1, total: 2 },
+      { done: 2, total: 2 },
+      undefined,
+    ]);
+  });
 });

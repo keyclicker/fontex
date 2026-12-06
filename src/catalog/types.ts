@@ -4,7 +4,6 @@
  */
 
 import type { Axis } from "../fonts/axes";
-import type { FontEntry } from "../fonts/library";
 
 /** Broad design class, where the source knows it. */
 export type Category = "sans" | "serif" | "mono" | "display" | "handwriting";
@@ -76,13 +75,20 @@ export interface FontAxis extends Axis {
 }
 
 /**
- * A family the page can render. Shaped like the Compare tool's
- * {@link FontEntry}: `family` is the CSS `font-family` name.
+ * A family the page can render.
  *
  * Render it with {@link fontCss}, which knows which axes are CSS
  * properties and which are variation settings.
  */
-export interface LoadedFont extends FontEntry {
+export interface LoadedFont {
+  /** The {@link Family.id} it was loaded from. */
+  id: string;
+  label: string;
+
+  /** CSS `font-family` its faces are registered under. */
+  family: string;
+
+  /** Its knobs; see {@link knobAxes}. */
   axes: FontAxis[];
 }
 
@@ -137,8 +143,11 @@ export interface FontSource {
    * fallback font if it never does.
    *
    * @param text - What the row shows; the family's name by default.
+   * @param fetch - `false` only names the font: what an earlier call
+   *   fetched still shows, nothing new is asked for. For rows that
+   *   fly past in a scrolling list.
    */
-  preview(family: Family, text?: string): string;
+  preview(family: Family, text?: string, fetch?: boolean): string;
 
   /**
    * Hear about changes to what {@link FontSource.list} returns.

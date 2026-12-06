@@ -1,10 +1,10 @@
-/** Entry point: restore fonts and state, then mount the app. */
+/** Entry point: open the fonts, restore state, then mount the app. */
 
 // The UI's own fonts
 import "@fontsource-variable/geist/wght.css";
 import "@fontsource-variable/geist-mono/wght.css";
 
-// One `opsz.css` per entry of `BUNDLED_FONTS`
+// One `opsz.css` per entry of the catalog's `BUNDLED_FONTS`
 import "@fontsource-variable/inter/opsz.css";
 import "@fontsource-variable/literata/opsz.css";
 import "@fontsource-variable/source-serif-4/opsz.css";
@@ -16,37 +16,30 @@ import { mount } from "svelte";
 
 import App from "./App.svelte";
 import { CompareStore, loadCompareState } from "./compare/compare.svelte";
-import { FontLibrary } from "./fonts/library";
+import { Fonts } from "./fonts/fonts.svelte";
+import { LibraryStore } from "./library/library.svelte";
 import { Shell } from "./shell/shell.svelte";
+
+// How long the first paint waits for the fonts saved in Compare. A
+// web font is back well within it; system fonts take longer to list
+// and then swap in under the loading mark.
+const RESTORE_GRACE_MS = 600;
 
 async function main(): Promise<void> {
   // First, so the theme is on the page while the fonts load
   const shell = new Shell();
 
-  const library = new FontLibrary();
-  const saved = loadCompareState();
+  const fonts = await Fonts.open();
+  const compare = await CompareStore.open(fonts, loadCompareState());
+  const library = new LibraryStore(fonts);
 
-  // Fetch URL fonts first, so saved variants find them in the library
-  if (saved) saved.fontUrls = await reloadFonts(library, saved.fontUrls);
-
-  const compare = new CompareStore(library, saved);
+  const grace = new Promise((done) => setTimeout(done, RESTORE_GRACE_MS));
+  await Promise.race([compare.restored, grace]);
 
   mount(App, {
     target: document.getElementById("app")!,
-    props: { shell, compare },
+    props: { shell, fonts, compare, library },
   });
-}
-
-/** Fetch each URL font again; return the URLs that still work. */
-async function reloadFonts(
-  library: FontLibrary,
-  urls: string[],
-): Promise<string[]> {
-  const results = await Promise.allSettled(
-    urls.map((url) => library.addUrl(url)),
-  );
-
-  return urls.filter((_, i) => results[i].status === "fulfilled");
 }
 
 void main();

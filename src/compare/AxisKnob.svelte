@@ -1,12 +1,19 @@
 <!--
 @component
-The knob of one variation axis. Optical size adds an `Auto` toggle
-that hands the value to the browser.
+The knob of one axis. A variation axis slides; the weights of a
+static family snap to the ones it has; its italic is a switch.
+Optical size adds an `Auto` toggle that hands the value to the
+browser.
 -->
 <script lang="ts">
   import Button from "../ui/Button.svelte";
+  import Segmented, { type Segment } from "../ui/Segmented.svelte";
   import Slider from "../ui/Slider.svelte";
-  import { axisKey, type CompareStore } from "./compare.svelte";
+  import {
+    axisKey,
+    type CompareStore,
+    type VariantId,
+  } from "./compare.svelte";
   import Knob from "./Knob.svelte";
 
   interface Props {
@@ -27,6 +34,23 @@ that hands the value to the browser.
     GRAD: "Grade",
   };
 
+  // The two faces behind the `ital` stand-in of a static family
+  const SLANTS: readonly Segment<"0" | "1">[] = [
+    { value: "0", label: "Upright" },
+    { value: "1", label: "Italic" },
+  ];
+
+  /**
+   * The variant a lane shows. A lane of its own shows its variant; a
+   * shared one shows the first variant on screen whose font has the
+   * axis, since A's font may lack what B's has.
+   */
+  function shown(lane: VariantId): VariantId {
+    if (store.comparing && !store.isLinked(axisKey(tag))) return lane;
+
+    return store.visible.find((id) => store.axis(id, tag)) ?? lane;
+  }
+
   /** Slider step that gives a few hundred stops across the axis. */
   function axisStep(span: number): number {
     if (span >= 100) return 1;
@@ -36,17 +60,31 @@ that hands the value to the browser.
   }
 </script>
 
-<Knob {store} key={axisKey(tag)} title={AXIS_TITLES[tag] ?? tag}>
-  {#snippet lane(id, label)}
+<Knob
+  {store}
+  key={axisKey(tag)}
+  title={AXIS_TITLES[tag] ?? tag}
+  note={tag === "wght" ? (id) => store.missingStyle(id) : undefined}
+>
+  {#snippet lane(laneId, label)}
+    {@const id = shown(laneId)}
     {@const axis = store.axis(id, tag)}
     {@const auto = store.usesAutoOpsz(id)}
 
-    {#if axis}
+    {#if axis?.stops && tag === "ital"}
+      <Segmented
+        {label}
+        segments={SLANTS}
+        value={store.axisValue(id, tag) >= 0.5 ? "1" : "0"}
+        onchange={(slant) => store.setAxis(id, tag, Number(slant))}
+      />
+    {:else if axis}
       <Slider
         {label}
         min={axis.min}
         max={axis.max}
         step={axisStep(axis.max - axis.min)}
+        stops={axis.stops}
         value={store.axisValue(id, tag)}
         disabled={tag === "opsz" && auto}
         onchange={(value) => store.setAxis(id, tag, value)}

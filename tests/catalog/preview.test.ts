@@ -48,6 +48,18 @@ describe("GoogleSource.preview", () => {
     );
   });
 
+  it("only names the family when told not to fetch", async () => {
+    const google = source();
+    const lato = family("google", "Lato");
+
+    expect(google.preview(lato, "Lato", false)).toBe(
+      "fontex-google-lato-preview",
+    );
+    await settle();
+
+    expect(requests).toHaveLength(0);
+  });
+
   it("asks for a screenful of rows in one stylesheet", async () => {
     const google = source();
 

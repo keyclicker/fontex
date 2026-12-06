@@ -3,17 +3,72 @@
  * something to show offline.
  *
  * Their `@font-face` rules come from the `opsz.css` imports in
- * `main.ts`; this source only describes them. Ids match the Compare
- * tool's (`bundled:inter`).
+ * `main.ts`; this source only describes them.
  */
 
-import { BUNDLED_FONTS } from "../fonts/library";
+import type { Axis } from "../fonts/axes";
 import { warmUp } from "./faces";
 import { familyId } from "./names";
 import { faceStyles, knobAxes, namedWeights } from "./style";
 import type { Family, FontSource, LoadedFont, SourceStatus } from "./types";
 
 export const BUNDLED_SOURCE_ID = "bundled";
+
+/** A font inlined into the page from `@fontsource-variable/<slug>`. */
+export interface BundledFont {
+  /** Fontsource package name, without the scope. */
+  slug: string;
+  label: string;
+
+  /** CSS `font-family` its package registers. */
+  family: string;
+  axes: readonly Axis[];
+}
+
+/**
+ * Fonts shipped inside the page.
+ *
+ * `main.ts` imports each one's `opsz.css` for the `@font-face` rules;
+ * `tests/axes.test.ts` checks the axes against the packaged files.
+ */
+export const BUNDLED_FONTS: readonly BundledFont[] = [
+  {
+    slug: "inter",
+    label: "Inter",
+    family: "Inter Variable",
+    axes: [
+      { tag: "opsz", min: 14, default: 14, max: 32 },
+      { tag: "wght", min: 100, default: 400, max: 900 },
+    ],
+  },
+  {
+    slug: "literata",
+    label: "Literata",
+    family: "Literata Variable",
+    axes: [
+      { tag: "opsz", min: 7, default: 12, max: 72 },
+      { tag: "wght", min: 200, default: 400, max: 900 },
+    ],
+  },
+  {
+    slug: "source-serif-4",
+    label: "Source Serif 4",
+    family: "Source Serif 4 Variable",
+    axes: [
+      { tag: "wght", min: 200, default: 400, max: 900 },
+      { tag: "opsz", min: 8, default: 20, max: 60 },
+    ],
+  },
+];
+
+/**
+ * The family that is always there: what the app shows before the
+ * user picks anything, and when a font can't be loaded.
+ */
+export const DEFAULT_FONT_ID = familyId(
+  BUNDLED_SOURCE_ID,
+  BUNDLED_FONTS[0].slug,
+);
 
 /** The fonts shipped inside the page. */
 export class BundledSource implements FontSource {

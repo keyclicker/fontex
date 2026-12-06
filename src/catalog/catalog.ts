@@ -4,7 +4,7 @@
  */
 
 import { Emitter } from "./emitter";
-import { searchKey } from "./names";
+import { searchKey, sourceOf } from "./names";
 import type { Category, Family, FontSource, LoadedFont } from "./types";
 import type { UserData, Verdict } from "./userdata";
 
@@ -12,7 +12,8 @@ import type { UserData, Verdict } from "./userdata";
 export interface Query {
   /**
    * Words to find in the family name, in any order, ignoring case and
-   * diacritics. Names that start with the text come first.
+   * diacritics. A name that is the text comes first, then the names
+   * that start with it.
    */
   text?: string;
 
@@ -71,6 +72,9 @@ export class Catalog {
   /** Source id → why its last listing failed. */
   private readonly failures = new Map<string, unknown>();
 
+  /** Source id → its newest listing, while that one is in flight. */
+  private readonly listings = new Map<string, Promise<void>>();
+
   /** Every family, sorted by search key. */
   private entries: Entry[] = [];
   private byId = new Map<string, Family>();
@@ -92,8 +96,9 @@ export class Catalog {
   }
 
   /**
-   * Hear about changes to the set of families. Verdicts and lists
-   * change elsewhere: subscribe to the {@link UserData} too.
+   * Hear about changes to the set of families, and about a source
+   * starting to list. Verdicts and lists change elsewhere: subscribe
+   * to the {@link UserData} too.
    */
   subscribe(listener: () => void): () => void {
     return this.changes.subscribe(listener);
@@ -116,18 +121,12 @@ export class Catalog {
       (source) => sourceId === undefined || source.id === sourceId,
     );
 
-    await Promise.all(
-      sources.map(async (source) => {
-        try {
-          this.listed.set(source.id, await source.list());
-          this.failures.delete(source.id);
-        } catch (error) {
-          this.failures.set(source.id, error);
-        }
+    await Promise.all(sources.map((source) => this.relist(source)));
+  }
 
-        this.merge();
-      }),
-    );
+  /** Whether a source is listing right now: its families may change. */
+  listing(sourceId: string): boolean {
+    return this.listings.has(sourceId);
   }
 
   /** Why a source's last listing failed; `undefined` if it didn't. */
@@ -193,11 +192,14 @@ export class Catalog {
   }
 
   /**
-   * Make a family renderable.
+   * Make a family renderable. Waits for its source to finish listing
+   * first: a slow source may be about to name it.
    *
    * @throws If the id is unknown or its source can't load it.
    */
   async load(id: string): Promise<LoadedFont> {
+    await this.listings.get(sourceOf(id));
+
     const family = this.get(id);
     const source = family && this.source(family.source);
     if (!source) throw new Error(`Unknown font: ${id}`);
@@ -209,8 +211,35 @@ export class Catalog {
    * CSS `font-family` to draw a list row in; see
    * {@link FontSource.preview}.
    */
-  preview(family: Family, text?: string): string {
-    return this.source(family.source)?.preview(family, text) ?? "";
+  preview(family: Family, text?: string, fetch?: boolean): string {
+    return this.source(family.source)?.preview(family, text, fetch) ?? "";
+  }
+
+  /** List one source and merge what it answers. */
+  private relist(source: FontSource): Promise<void> {
+    const listing = this.ask(source).then(() => {
+      // A newer listing of the same source may still be running
+      if (this.listings.get(source.id) === listing) {
+        this.listings.delete(source.id);
+      }
+
+      this.merge();
+    });
+
+    this.listings.set(source.id, listing);
+    this.changes.emit();
+
+    return listing;
+  }
+
+  /** Take a source's listing, or note why it failed. Never throws. */
+  private async ask(source: FontSource): Promise<void> {
+    try {
+      this.listed.set(source.id, await source.list());
+      this.failures.delete(source.id);
+    } catch (error) {
+      this.failures.set(source.id, error);
+    }
   }
 
   /** Rebuild the merged view from what the sources listed. */
@@ -239,13 +268,13 @@ export class Catalog {
 
 /** How well a name matches the text: lower sorts first. */
 function rank(key: string, text: string, words: string[]): number {
-  if (words.length === 0) return 0;
-  if (key.startsWith(text)) return 0;
+  if (words.length === 0 || key === text) return 0;
+  if (key.startsWith(text)) return 1;
 
   // A word of the name starts with what was typed first
-  if (key.includes(` ${words[0]}`)) return 1;
+  if (key.includes(` ${words[0]}`)) return 2;
 
-  return 2;
+  return 3;
 }
 
 function popularity(family: Family): number {

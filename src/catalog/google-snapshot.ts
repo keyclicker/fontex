@@ -2,7 +2,7 @@
  * The Google Fonts snapshot: the compact format of
  * `google-fonts.json` and its decoder.
  *
- * `scripts/sync-google.ts` writes the file; nothing else should.
+ * `scripts/sync-google.mjs` writes the file; nothing else should.
  */
 
 import { familyId, slugify } from "./names";

@@ -102,9 +102,14 @@ describe("merging", () => {
     const catalog = new Catalog([user]);
     await catalog.refresh();
 
-    const changed = new Promise<void>((done) => catalog.subscribe(done));
+    // The first change only says the source started listing
+    const relisted = new Promise<void>((done) =>
+      catalog.subscribe(() => {
+        if (!catalog.listing("user")) done();
+      }),
+    );
     user.relist([family("user", "Draft.ttf")]);
-    await changed;
+    await relisted;
 
     expect(ids(catalog.search())).toEqual(["user:draft-ttf"]);
   });
@@ -146,6 +151,21 @@ describe("search", () => {
       "google:ibm-plex-mono",
       "google:roboto-mono",
     ]);
+  });
+
+  it("puts the name that is the text before longer ones", async () => {
+    const catalog = new Catalog([
+      new FakeSource("google", [
+        family("google", "Lato Tight", { popularity: 1 }),
+        family("google", "Lato", { popularity: 9 }),
+      ]),
+    ]);
+    await catalog.refresh();
+
+    // Even where the longer name is the more popular one
+    expect(ids(catalog.search({ text: "lato", sort: "popularity" }))).toEqual(
+      ["google:lato", "google:lato-tight"],
+    );
   });
 
   it("filters by source and category", async () => {
@@ -250,5 +270,27 @@ describe("loading", () => {
     const catalog = await buildCatalog();
 
     await expect(catalog.load("google:nope")).rejects.toThrow("Unknown font");
+  });
+});
+
+describe("listing", () => {
+  it("says which source is listing, until it has answered", async () => {
+    const catalog = new Catalog([new FakeSource("google", GOOGLE)]);
+
+    const refreshed = catalog.refresh();
+    expect(catalog.listing("google")).toBe(true);
+
+    await refreshed;
+    expect(catalog.listing("google")).toBe(false);
+  });
+
+  it("waits for a listing in flight before loading from it", async () => {
+    const catalog = new Catalog([new FakeSource("google", GOOGLE)]);
+    void catalog.refresh();
+
+    // Not listed yet when asked for
+    const font = await catalog.load("google:lato");
+
+    expect(font.id).toBe("google:lato");
   });
 });

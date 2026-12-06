@@ -8,16 +8,18 @@ A multi-line text field that reports every edit.
     label: string;
     value: string;
     rows?: number;
+    placeholder?: string;
     onchange: (text: string) => void;
   }
 
-  let { label, value, rows = 4, onchange }: Props = $props();
+  let { label, value, rows = 4, placeholder, onchange }: Props = $props();
 </script>
 
 <textarea
   class="area"
   aria-label={label}
   {rows}
+  {placeholder}
   {value}
   spellcheck="false"
   oninput={(event) => onchange(event.currentTarget.value)}
@@ -34,6 +36,10 @@ A multi-line text field that reports every edit.
 
     background: var(--field);
     resize: vertical;
+  }
+
+  .area::placeholder {
+    color: var(--ink-faint);
   }
 
   .area:hover {

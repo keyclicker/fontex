@@ -1,7 +1,8 @@
 <!--
 @component
 Draws the open tooltip under its anchor, or above it when there is no
-room. Mount once, at the app root.
+room. Mount once, at the app root. It joins the browser's top layer
+last, so it also shows over an open `Popover`.
 -->
 <script lang="ts">
   import Kbd from "./Kbd.svelte";
@@ -37,7 +38,13 @@ room. Mount once, at the app root.
 
 {#if tips.current}
   <!-- The control's own label already tells assistive tech -->
-  <div class="tip" aria-hidden="true" bind:this={el}>
+  <div
+    class="tip"
+    aria-hidden="true"
+    popover="manual"
+    bind:this={el}
+    {@attach (tip) => tip.showPopover()}
+  >
     {tips.current.text}
     {#if tips.current.keys}<Kbd key={tips.current.keys} />{/if}
   </div>
@@ -45,14 +52,16 @@ room. Mount once, at the app root.
 
 <style>
   .tip {
+    /* Undo the browser's centred popover */
     position: fixed;
-    z-index: 100;
+    inset: auto;
 
-    display: flex;
     align-items: center;
     gap: var(--space-md);
     max-width: 260px;
+    margin: 0;
     padding: var(--space-xs) var(--space-md);
+    border: 0;
     border-radius: var(--radius-md);
 
     background: var(--tip);
@@ -60,5 +69,9 @@ room. Mount once, at the app root.
     color: var(--on-tip);
     font-size: var(--text-sm);
     pointer-events: none;
+  }
+
+  .tip:popover-open {
+    display: flex;
   }
 </style>

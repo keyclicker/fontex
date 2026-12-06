@@ -12,6 +12,11 @@ export function familyId(source: string, slug: string): string {
   return `${source}:${slug}`;
 }
 
+/** The source a family id belongs to: `google:inter` → `google`. */
+export function sourceOf(id: string): string {
+  return id.slice(0, id.indexOf(":"));
+}
+
 /** Fold case and diacritics, so `caacupe` finds `Caacupé`. */
 export function searchKey(text: string): string {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();

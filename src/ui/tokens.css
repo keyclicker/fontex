@@ -101,9 +101,12 @@
   --on-accent: #ffffff;
   --accent-wash: rgb(98 70 234 / 14%);
 
+  --danger: #c4321c;
+
   --tip: #2a2a2d;
   --on-tip: #f4f4f5;
   --shadow: 0 2px 8px rgb(0 0 0 / 18%);
+  --shadow-lg: 0 8px 28px rgb(0 0 0 / 22%);
 
   /* The stage: neutral, so the fonts are the content */
   --stage: #fcfcfc;
@@ -144,9 +147,12 @@
   --on-accent: #121214;
   --accent-wash: rgb(154 134 255 / 20%);
 
+  --danger: #ff7a61;
+
   --tip: #e9e9ec;
   --on-tip: #18181a;
   --shadow: 0 2px 10px rgb(0 0 0 / 50%);
+  --shadow-lg: 0 10px 32px rgb(0 0 0 / 60%);
 
   /* The stage: neutral, so the fonts are the content */
   --stage: #121213;

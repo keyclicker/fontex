@@ -77,6 +77,12 @@ export interface LocalFile {
   axes?: Axis[];
 }
 
+/** How far a listing has got, in families. */
+export interface ListingProgress {
+  done: number;
+  total: number;
+}
+
 /** A family record with the files behind it. */
 export interface LocalFamily {
   family: Family;
@@ -86,10 +92,13 @@ export interface LocalFamily {
 /**
  * Group faces into families, reading axes from their files.
  *
+ * @param onprogress - Called after each family: reading the files is
+ *   the slow part.
  * @returns Families in the order their first face appears.
  */
 export async function groupLocalFonts(
   faces: LocalFont[],
+  onprogress?: (progress: ListingProgress) => void,
 ): Promise<LocalFamily[]> {
   const byName = new Map<string, LocalFont[]>();
 
@@ -126,6 +135,8 @@ export async function groupLocalFonts(
         italics: weightsOf(true),
       },
     });
+
+    onprogress?.({ done: families.length, total: byName.size });
   }
 
   return families;
@@ -207,7 +218,30 @@ export class SystemSource implements FontSource {
   private readonly loads = new Once<LoadedFont>();
   private readonly changes = new Emitter();
 
+  /** Ids of the families a preview has drawn at least once. */
+  private readonly drawn = new Set<string>();
+
+  private reading: ListingProgress | undefined;
+  private readonly progressed = new Emitter();
+
   constructor(private readonly api: LocalFontsApi = browserApi()) {}
+
+  /**
+   * How far the listing in flight has got. `undefined` between
+   * listings, and until the browser has named the fonts.
+   */
+  get progress(): ListingProgress | undefined {
+    return this.reading;
+  }
+
+  /**
+   * Hear about every step of {@link SystemSource.progress}.
+   *
+   * @returns A function that removes the listener again.
+   */
+  watchProgress(listener: () => void): () => void {
+    return this.progressed.subscribe(listener);
+  }
 
   async status(): Promise<SourceStatus> {
     if (!this.api.query) return "unavailable";
@@ -243,9 +277,13 @@ export class SystemSource implements FontSource {
 
     let families: LocalFamily[];
     try {
-      families = await groupLocalFonts(await this.api.query());
+      families = await groupLocalFonts(await this.api.query(), (progress) =>
+        this.report(progress),
+      );
     } catch {
       return [];
+    } finally {
+      this.report(undefined);
     }
 
     this.files.clear();
@@ -287,12 +325,24 @@ export class SystemSource implements FontSource {
     });
   }
 
-  /** A row needs no axes: the installed family draws it for free. */
-  preview(family: Family): string {
-    return family.name;
+  /**
+   * A row needs no axes: the installed family draws it, with nothing
+   * to download. The browser still reads the file on first use, which
+   * takes the main thread a moment: `fetch: false` keeps a family
+   * that was never drawn in the fallback font.
+   */
+  preview(family: Family, _text?: string, fetch = true): string {
+    if (fetch) this.drawn.add(family.id);
+
+    return this.drawn.has(family.id) ? family.name : "";
   }
 
   subscribe(listener: () => void): () => void {
     return this.changes.subscribe(listener);
+  }
+
+  private report(progress: ListingProgress | undefined): void {
+    this.reading = progress;
+    this.progressed.emit();
   }
 }

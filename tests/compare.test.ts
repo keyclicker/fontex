@@ -1,38 +1,127 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  Catalog,
+  DEFAULT_FONT_ID,
+  type Family,
+  SystemSource,
+  UserData,
+  UserSource,
+} from "../src/catalog";
+import {
   axisKey,
+  type CompareState,
   CompareStore,
   FONT_KEY,
   PANEL_LIMITS,
   SIZE_KEY,
   SIZE_LIMITS,
 } from "../src/compare/compare.svelte";
-import { FontLibrary } from "../src/fonts/library";
-
-const INTER = "bundled:inter";
-const LITERATA = "bundled:literata";
+import { Fonts } from "../src/fonts/fonts.svelte";
+import { FakeSource, family } from "./catalog/fixtures";
 
 const WGHT = axisKey("wght");
 const OPSZ = axisKey("opsz");
 
-/** A store on the bundled fonts, with nothing saved. */
-function freshStore(): CompareStore {
-  return new CompareStore(new FontLibrary(), null);
+// ---------------------------------------------------------------------
+// Fixtures
+// ---------------------------------------------------------------------
+
+const INTER = family("bundled", "Inter", {
+  axes: [
+    { tag: "opsz", min: 14, default: 14, max: 32 },
+    { tag: "wght", min: 100, default: 400, max: 900 },
+  ],
+});
+
+const LITERATA = family("bundled", "Literata", {
+  axes: [
+    { tag: "opsz", min: 7, default: 12, max: 72 },
+    { tag: "wght", min: 200, default: 400, max: 900 },
+  ],
+});
+
+// Static: three uprights, italic only at 400
+const LATO = family("google", "Lato", {
+  weights: [300, 400, 700],
+  italics: [400],
+});
+
+const BROKEN = family("google", "Broken");
+
+/** A source whose loads wait until the test lets them through. */
+class GatedSource extends FakeSource {
+  private open = (): void => {};
+  private readonly gate = new Promise<void>((done) => (this.open = done));
+
+  release(): void {
+    this.open();
+  }
+
+  override async load(found: Family) {
+    await this.gate;
+    if (found.id === BROKEN.id) throw new Error("HTTP 404");
+
+    return super.load(found);
+  }
 }
 
+const noStorage = { read: async () => null, write: async () => {} };
+
+/** A store over the fixture families, with `saved` as its past. */
+async function openStore(saved: CompareState | null = null) {
+  const google = new GatedSource("google", [LATO, BROKEN]);
+  const userData = await UserData.open(noStorage);
+
+  const fonts = new Fonts({
+    catalog: new Catalog(
+      [new FakeSource("bundled", [INTER, LITERATA]), google],
+      userData,
+    ),
+    userData,
+    system: new SystemSource({ permission: async () => "prompt" }),
+    user: new UserSource(),
+  });
+
+  const store = await CompareStore.open(fonts, saved);
+
+  return { store, google };
+}
+
+/** A fresh store, with every font loading at once. */
+async function freshStore(): Promise<CompareStore> {
+  const { store, google } = await openStore();
+  google.release();
+
+  return store;
+}
+
+/** The state a session leaves behind after `change`. */
+async function savedAfter(
+  change: (store: CompareStore) => Promise<void> | void,
+): Promise<CompareState> {
+  const store = await freshStore();
+  await change(store);
+
+  return JSON.parse(JSON.stringify(store.state));
+}
+
+// ---------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------
+
 describe("CompareStore", () => {
-  it("starts both variants on the first font, at its axis defaults", () => {
-    const { state } = freshStore();
+  it("starts both variants on the default font, at its defaults", async () => {
+    const { state } = await freshStore();
 
     for (const variant of [state.variants.a, state.variants.b]) {
-      expect(variant.fontId).toBe(INTER);
+      expect(variant.fontId).toBe(DEFAULT_FONT_ID);
       expect(variant.axes).toEqual({ opsz: 14, wght: 400 });
     }
   });
 
-  it("writes a linked knob to both variants", () => {
-    const store = freshStore();
+  it("writes a linked knob to both variants", async () => {
+    const store = await freshStore();
 
     store.setAxis("a", "wght", 650);
     store.setSize("b", 40);
@@ -42,8 +131,8 @@ describe("CompareStore", () => {
     expect(store.state.variants.a.size).toBe(40);
   });
 
-  it("writes an unlinked knob to one variant", () => {
-    const store = freshStore();
+  it("writes an unlinked knob to one variant", async () => {
+    const store = await freshStore();
 
     store.setLinked(WGHT, false);
     store.setAxis("b", "wght", 650);
@@ -52,8 +141,8 @@ describe("CompareStore", () => {
     expect(store.state.variants.b.axes.wght).toBe(650);
   });
 
-  it("copies A onto B when a knob is linked again", () => {
-    const store = freshStore();
+  it("copies A onto B when a knob is linked again", async () => {
+    const store = await freshStore();
 
     store.setLinked(SIZE_KEY, false);
     store.setSize("b", 96);
@@ -62,8 +151,8 @@ describe("CompareStore", () => {
     expect(store.state.variants.b.size).toBe(store.state.variants.a.size);
   });
 
-  it("keeps values inside the knob's range", () => {
-    const store = freshStore();
+  it("keeps values inside the knob's range", async () => {
+    const store = await freshStore();
 
     store.setAxis("a", "wght", 5000);
     store.setSize("a", 0);
@@ -72,11 +161,11 @@ describe("CompareStore", () => {
     expect(store.state.variants.a.size).toBe(SIZE_LIMITS.min);
   });
 
-  it("clamps a linked axis to each variant's own font", () => {
-    const store = freshStore();
+  it("clamps a linked axis to each variant's own font", async () => {
+    const store = await freshStore();
 
     store.setLinked(FONT_KEY, false);
-    store.setFont("b", LITERATA);
+    await store.pickFont("b", LITERATA.id);
     store.setAxis("a", "wght", 100);
 
     // Inter goes down to 100, Literata stops at 200
@@ -84,27 +173,19 @@ describe("CompareStore", () => {
     expect(store.state.variants.b.axes.wght).toBe(200);
   });
 
-  it("refits the axes when the font changes", () => {
-    const store = freshStore();
+  it("refits the axes when the font changes", async () => {
+    const store = await freshStore();
 
     store.setAxis("a", "opsz", 14);
-    store.setFont("a", LITERATA);
+    await store.pickFont("a", LITERATA.id);
 
     // Literata's `opsz` runs 7 to 72: 14 survives, on both variants
-    expect(store.state.variants.b.fontId).toBe(LITERATA);
+    expect(store.state.variants.b.fontId).toBe(LITERATA.id);
     expect(store.state.variants.a.axes).toEqual({ opsz: 14, wght: 400 });
   });
 
-  it("falls back to the first font for an unknown id", () => {
-    const store = freshStore();
-
-    store.setFont("a", "file:gone.ttf");
-
-    expect(store.state.variants.a.fontId).toBe(INTER);
-  });
-
-  it("derives auto optical size from the font size", () => {
-    const store = freshStore();
+  it("derives auto optical size from the font size", async () => {
+    const store = await freshStore();
 
     // A starts on auto, B on the axis default
     expect(store.usesAutoOpsz("a")).toBe(true);
@@ -117,8 +198,8 @@ describe("CompareStore", () => {
     expect(store.axisValue("a", "opsz")).toBe(32);
   });
 
-  it("links auto optical size along with the axis", () => {
-    const store = freshStore();
+  it("links auto optical size along with the axis", async () => {
+    const store = await freshStore();
 
     store.setLinked(OPSZ, true);
     expect(store.usesAutoOpsz("b")).toBe(true);
@@ -127,8 +208,8 @@ describe("CompareStore", () => {
     expect(store.usesAutoOpsz("b")).toBe(false);
   });
 
-  it("lists the axes of the fonts on screen", () => {
-    const store = freshStore();
+  it("lists the axes of the fonts on screen", async () => {
+    const store = await freshStore();
 
     expect(store.visible).toEqual(["a"]);
     expect(store.axisTags).toEqual(["opsz", "wght"]);
@@ -140,13 +221,150 @@ describe("CompareStore", () => {
     expect(store.view).toBe("flip");
   });
 
-  it("rounds and clamps the panel width", () => {
-    const store = freshStore();
+  it("rounds and clamps the panel width", async () => {
+    const store = await freshStore();
 
     store.setPanelWidth(320.6);
     expect(store.state.panelWidth).toBe(321);
 
     store.setPanelWidth(10_000);
     expect(store.state.panelWidth).toBe(PANEL_LIMITS.max);
+  });
+});
+
+describe("CompareStore with a static family", () => {
+  it("gives it a weight knob that snaps and an italic switch", async () => {
+    const store = await freshStore();
+    await store.pickFont("a", LATO.id);
+
+    expect(store.axis("a", "wght")?.stops).toEqual([300, 400, 700]);
+    expect(store.axis("a", "ital")?.stops).toEqual([0, 1]);
+
+    store.setAxis("a", "wght", 590);
+    expect(store.state.variants.a.axes.wght).toBe(700);
+
+    store.setAxis("a", "wght", 310);
+    expect(store.state.variants.a.axes.wght).toBe(300);
+  });
+
+  it("snaps the weight it arrives with", async () => {
+    const store = await freshStore();
+
+    store.setAxis("a", "wght", 650);
+    await store.pickFont("a", LATO.id);
+
+    expect(store.state.variants.a.axes).toEqual({ wght: 700, ital: 0 });
+  });
+
+  it("names the style the family lacks", async () => {
+    const store = await freshStore();
+    await store.pickFont("a", LATO.id);
+
+    store.setAxis("a", "ital", 1);
+    expect(store.missingStyle("a")).toBeUndefined();
+
+    store.setAxis("a", "wght", 700);
+    expect(store.missingStyle("a")).toBe("No italic at 700");
+
+    store.setAxis("a", "ital", 0);
+    expect(store.missingStyle("a")).toBeUndefined();
+  });
+});
+
+describe("CompareStore loading fonts", () => {
+  it("keeps the old font on screen until the new one is here", async () => {
+    const { store, google } = await openStore();
+
+    const picked = store.pickFont("a", LATO.id);
+
+    expect(store.loadingName("a")).toBe("Lato");
+    expect(store.font("a").id).toBe(DEFAULT_FONT_ID);
+
+    google.release();
+    await picked;
+
+    expect(store.loadingName("a")).toBeUndefined();
+    expect(store.font("a").id).toBe(LATO.id);
+    expect(store.notice).toMatchObject({ failed: false });
+  });
+
+  it("puts a picked font on B alone once the knob is unlinked", async () => {
+    const store = await freshStore();
+
+    store.setLinked(FONT_KEY, false);
+    await store.pickFont("b", LATO.id);
+
+    expect(store.state.variants.a.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.state.variants.b.fontId).toBe(LATO.id);
+  });
+
+  it("lets the last pick win", async () => {
+    const { store, google } = await openStore();
+
+    const first = store.pickFont("a", LATO.id);
+    const second = store.pickFont("a", LITERATA.id);
+
+    google.release();
+    await Promise.all([first, second]);
+
+    expect(store.state.variants.a.fontId).toBe(LITERATA.id);
+  });
+
+  it("says so when a font can't be loaded, and stays put", async () => {
+    const store = await freshStore();
+
+    await store.pickFont("a", BROKEN.id);
+
+    expect(store.state.variants.a.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.notice).toEqual({
+      text: "Couldn't load Broken. HTTP 404",
+      failed: true,
+    });
+  });
+
+  it("opens a font as B with the comparison on", async () => {
+    const store = await freshStore();
+
+    await store.openFont("b", LATO.id);
+
+    expect(store.comparing).toBe(true);
+    expect(store.state.variants.a.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.state.variants.b.fontId).toBe(LATO.id);
+  });
+
+  it("restores saved fonts with the values they had", async () => {
+    const saved = await savedAfter(async (store) => {
+      await store.pickFont("a", LATO.id);
+      store.setAxis("a", "wght", 700);
+      store.setAxis("a", "ital", 1);
+    });
+
+    const { store, google } = await openStore(saved);
+
+    // Not here yet: the default font stands in, the values wait
+    expect(store.font("a").id).toBe(DEFAULT_FONT_ID);
+    expect(store.loadingName("a")).toBe("Lato");
+
+    google.release();
+    await store.restored;
+
+    expect(store.font("a").id).toBe(LATO.id);
+    expect(store.state.variants.a.axes).toEqual({ wght: 700, ital: 1 });
+  });
+
+  it("falls back to the default font when a saved one is gone", async () => {
+    const saved = await savedAfter(() => {});
+    saved.variants.a.fontId = "user:gone.ttf";
+
+    const { store } = await openStore(saved);
+    await store.restored;
+
+    expect(store.state.variants.a.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.notice).toEqual({
+      text:
+        "Couldn't load gone.ttf. It is gone from the catalog: a font " +
+        "loaded from a file lasts for one session.",
+      failed: true,
+    });
   });
 });

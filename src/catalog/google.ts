@@ -197,7 +197,9 @@ export class GoogleSource implements FontSource {
    * made in one tick share a stylesheet, so a screenful of rows costs
    * one CSS request plus a few kilobytes per family.
    */
-  preview(family: Family, text = family.name): string {
+  preview(family: Family, text = family.name, fetch = true): string {
+    if (!fetch) return previewFamily(family);
+
     const covered = this.previewed.get(family.id) ?? new Set<string>();
     const missing = [...text].filter((char) => !covered.has(char));
 

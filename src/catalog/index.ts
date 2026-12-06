@@ -32,13 +32,13 @@ import {
   type UserDataStorage,
 } from "./userdata";
 
-export { BundledSource } from "./bundled";
+export { BundledSource, DEFAULT_FONT_ID } from "./bundled";
 export { Catalog, type Query } from "./catalog";
 export { GoogleSource } from "./google";
 export { RegistrySource } from "./registry";
 export { REGISTRY, type RegistryEntry } from "./registry-fonts";
 export { fontCss, knobAxes, snapToAxis } from "./style";
-export { SystemSource } from "./system";
+export { type ListingProgress, SystemSource } from "./system";
 export {
   CATEGORIES,
   type Category,

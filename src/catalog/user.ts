@@ -1,10 +1,8 @@
 /**
  * User fonts: files and URLs loaded by hand.
  *
- * Does what `FontLibrary.addFile`/`addUrl` do for the Compare tool,
- * as a catalog source. File fonts last for the session; whoever wants
- * URL fonts back after a reload calls {@link UserSource.addUrl}
- * again.
+ * File fonts last for the session; whoever wants URL fonts back after
+ * a reload calls {@link UserSource.addUrl} again.
  */
 
 import { readAxes } from "../fonts/axes";
@@ -25,7 +23,7 @@ interface UserFont {
 /** Fonts the user brought: dropped, picked or fetched from a URL. */
 export class UserSource implements FontSource {
   readonly id = USER_SOURCE_ID;
-  readonly label = "Your fonts";
+  readonly label = "My fonts";
 
   private readonly fonts = new Map<string, UserFont>();
   private readonly changes = new Emitter();

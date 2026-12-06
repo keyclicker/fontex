@@ -40,7 +40,7 @@ export function registryFamily(entry: RegistryEntry): Family {
 /** Our own curated families, loaded from their upstream files. */
 export class RegistrySource implements FontSource {
   readonly id = REGISTRY_SOURCE_ID;
-  readonly label = "Fontex";
+  readonly label = "Curated";
 
   private readonly loads = new Once<LoadedFont>();
 
@@ -59,8 +59,8 @@ export class RegistrySource implements FontSource {
   }
 
   /** No subsets upstream: a preview is the whole font. */
-  preview(family: Family): string {
-    this.load(family).catch(() => {});
+  preview(family: Family, _text?: string, fetch = true): string {
+    if (fetch) this.load(family).catch(() => {});
 
     return cssFamily(family.id);
   }
