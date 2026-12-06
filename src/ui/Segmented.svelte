@@ -81,7 +81,12 @@ A `disabled` row keeps its place and its value, faded.
     align-items: center;
     justify-content: center;
     gap: var(--space-sm);
-    min-width: 0;
+
+    /*
+     * Equal shares, but never less than its label: in a control as
+     * wide as its content, an equal share would cut the longest one
+     */
+    min-width: max-content;
     padding: 0 var(--space-md);
     border: 0;
     border-radius: var(--radius-sm);

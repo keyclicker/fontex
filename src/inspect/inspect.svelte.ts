@@ -75,19 +75,31 @@ export type OverlayStyle = "tint" | "difference";
  * as Compare and Characters do. */
 export type StageLayout = "single" | "split" | OverlayStyle;
 
+/** The character filter that keeps what one layer alone has. */
+export type OnlyFilter = `only-${Lowercase<LayerLetter>}`;
+
 /**
  * Which characters the character view lists while its layers draw
- * with different fonts: every one, those every layer has, or those
- * some layer lacks.
+ * with different fonts: every one, those every layer has, those some
+ * layer lacks, or those one layer alone has, by its letter.
  */
-export type CharacterFilter = "all" | "common" | "gaps";
+export type CharacterFilter = "all" | "common" | "gaps" | OnlyFilter;
 
-/** Every {@link CharacterFilter}, in the order a cycle goes through. */
-export const CHARACTER_FILTERS: readonly CharacterFilter[] = [
-  "all",
-  "common",
-  "gaps",
-];
+/** The filters that speak of no layer, in the order a cycle starts. */
+const SHARED_FILTERS = ["all", "common", "gaps"] as const;
+
+const ONLY = "only-";
+
+/** The filter for what the layer lettered `letter` alone has. */
+export const onlyFilter = (letter: LayerLetter): OnlyFilter =>
+  `${ONLY}${letter.toLowerCase() as Lowercase<LayerLetter>}`;
+
+/** The letter an only-filter speaks of; none for the other filters. */
+export function onlyLetter(filter: CharacterFilter): LayerLetter | undefined {
+  if (!filter.startsWith(ONLY)) return undefined;
+
+  return filter.slice(ONLY.length).toUpperCase() as LayerLetter;
+}
 
 /** One font in the list, with the values it is set in. */
 export interface Layer {
@@ -593,9 +605,38 @@ export class InspectStore {
     return this.faces.length > 1;
   }
 
-  /** The characters the character view lists: all, unless it filters. */
+  /**
+   * The filters the character view offers: the shared ones, then one
+   * per face on screen, for what its layer alone has. One face alone
+   * has no other to be told from.
+   */
+  get characterFilters(): readonly CharacterFilter[] {
+    const faces = this.filtersCharacters ? this.faces : [];
+
+    return [
+      ...SHARED_FILTERS,
+      ...faces.map((id) => onlyFilter(this.letter(id)!)),
+    ];
+  }
+
+  /**
+   * The characters the character view lists: all, unless it filters,
+   * and by a filter it offers. One of a layer that left the screen
+   * waits in the saved state.
+   */
   get characterFilter(): CharacterFilter {
-    return this.filtersCharacters ? this.state.characters : "all";
+    const { characters } = this.state;
+    const offered =
+      this.filtersCharacters && this.characterFilters.includes(characters);
+
+    return offered ? characters : "all";
+  }
+
+  /** The layer an only-filter speaks of; none for the other filters. */
+  onlyLayer(filter: CharacterFilter): LayerId | undefined {
+    const letter = onlyLetter(filter);
+
+    return this.faces.find((id) => this.letter(id) === letter);
   }
 
   /**
@@ -781,9 +822,12 @@ export class InspectStore {
 
   /** Go on to the next character filter, back to `all` after the last. */
   cycleCharacters(): void {
-    const next = CHARACTER_FILTERS.indexOf(this.state.characters) + 1;
+    const filters = this.characterFilters;
 
-    this.setCharacters(CHARACTER_FILTERS[next % CHARACTER_FILTERS.length]);
+    // From the saved one; one no longer offered goes back to the first
+    const next = filters.indexOf(this.state.characters) + 1;
+
+    this.setCharacters(filters[next % filters.length]);
   }
 
   setCompare(mode: CompareMode): void {

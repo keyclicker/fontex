@@ -32,11 +32,14 @@ characters scrolls like a small one.
     glyphText,
     type GridRow,
     hexOf,
+    type Keep,
   } from "./characters";
-  import type {
-    CharacterFilter,
-    InspectStore,
-    LayerId,
+  import {
+    type CharacterFilter,
+    type InspectStore,
+    type LayerId,
+    type OnlyFilter,
+    onlyFilter,
   } from "./inspect.svelte";
   import { fontFromVars, fontVars } from "./layer-fonts";
   import { styled } from "./restyle";
@@ -141,7 +144,15 @@ characters scrolls like a small one.
 
   const filter = $derived(store.characterFilter);
 
-  const rows = $derived(characterRows(coverages, columns, filter));
+  /** The filter as the grid takes it: a layer by its font's place. */
+  const keep = $derived.by((): Keep => {
+    const only = store.onlyLayer(filter);
+    if (only === undefined) return filter as Exclude<CharacterFilter, OnlyFilter>;
+
+    return { only: ids.indexOf(only) };
+  });
+
+  const rows = $derived(characterRows(coverages, columns, keep));
 
   const blocks = $derived(
     rows.flatMap((row, index) =>
@@ -214,14 +225,34 @@ characters scrolls like a small one.
       count: counts?.gaps,
       keys: filterKeys,
     },
+
+    // One per face on screen, in list order
+    ...store.faces.map((id) => {
+      const letter = store.letter(id)!;
+
+      return {
+        value: onlyFilter(letter),
+        label: `Only ${letter}`,
+        hint: `The characters ${letter} alone has`,
+        count: counts?.only[ids.indexOf(id)],
+        keys: filterKeys,
+      };
+    }),
   ]);
 
   /** What an empty grid says, by filter. */
-  const NONE: Record<CharacterFilter, string> = {
-    all: "This font maps no characters.",
-    common: "The layers have no character in common.",
-    gaps: "Every layer has every one of these characters.",
-  };
+  const none = $derived.by(() => {
+    const only = store.onlyLayer(filter);
+
+    if (only !== undefined) {
+      return `No character is in ${store.letter(only)} alone.`;
+    }
+
+    if (filter === "common") return "The layers have no character in common.";
+    if (filter === "gaps") return "Every layer has every one of these characters.";
+
+    return "This font maps no characters.";
+  });
 
   // -------------------------------------------------------------------
   // Navigation
@@ -466,7 +497,7 @@ characters scrolls like a small one.
       {/snippet}
     </VirtualList>
   {:else if !reading}
-    <p class="none">{NONE[filter]}</p>
+    <p class="none">{none}</p>
   {/if}
 </div>
 

@@ -5,7 +5,6 @@
 
 import { mergeCoverage } from "../catalog";
 import type { Coverage } from "../core";
-import type { CharacterFilter } from "./inspect.svelte";
 import blocksJson from "./unicode-blocks.json?raw";
 
 // ---------------------------------------------------------------------
@@ -84,19 +83,23 @@ export interface CharacterRow {
 export type GridRow = BlockRow | CharacterRow;
 
 /**
- * Whether a filter keeps a character, by the fonts that have it: bit
- * `i` of `mask` is font `i`. One font keeps everything.
+ * Which characters a grid keeps, by the fonts that have them: every
+ * one, those every font has, those some font lacks, or those font
+ * `only` alone has, by its place among the coverages.
  */
-export function keeps(
-  filter: CharacterFilter,
-  mask: number,
-  fonts: number,
-): boolean {
+export type Keep = "all" | "common" | "gaps" | { only: number };
+
+/**
+ * Whether a character is kept, by the fonts that have it: bit `i` of
+ * `mask` is font `i`. One font keeps everything.
+ */
+export function keeps(keep: Keep, mask: number, fonts: number): boolean {
   if (fonts < 2) return true;
+  if (typeof keep === "object") return mask === 1 << keep.only;
 
   const every = mask === (1 << fonts) - 1;
 
-  switch (filter) {
+  switch (keep) {
     case "all":
       return true;
     case "common":
@@ -128,20 +131,33 @@ function intersect(a: Coverage, b: Coverage): Coverage {
   return { count, ranges };
 }
 
+/** How many characters each {@link Keep} keeps. */
+export interface FilterCounts {
+  all: number;
+  common: number;
+  gaps: number;
+  /** Per font, in order: the characters it alone has. */
+  only: number[];
+}
+
 /**
  * How many characters each filter keeps, for any number of fonts.
  *
  * @example
  * filterCounts([coverage([0x41, 0x43]), coverage([0x42, 0x43])]);
- * // { all: 3, common: 1, gaps: 2 }
+ * // { all: 3, common: 1, gaps: 2, only: [1, 1] }
  */
-export function filterCounts(
-  coverages: readonly Coverage[],
-): Record<CharacterFilter, number> {
+export function filterCounts(coverages: readonly Coverage[]): FilterCounts {
   const all = mergeCoverage(coverages).count;
   const common = coverages.length ? coverages.reduce(intersect).count : 0;
 
-  return { all, common, gaps: all - common };
+  const only = coverages.map((own, i) => {
+    const others = mergeCoverage(coverages.filter((_, j) => j !== i));
+
+    return own.count - intersect(own, others).count;
+  });
+
+  return { all, common, gaps: all - common, only };
 }
 
 /**
@@ -149,7 +165,7 @@ export function filterCounts(
  * per Unicode block, then its characters, `columns` to a row.
  *
  * @param coverages - One per font, in order; what each font covers.
- * @param filter - Which characters to keep, by the fonts that have
+ * @param keep - Which characters to keep, by the fonts that have
  *   them; see {@link keeps}.
  *
  * @example
@@ -159,7 +175,7 @@ export function filterCounts(
 export function characterRows(
   coverages: readonly Coverage[],
   columns: number,
-  filter: CharacterFilter,
+  keep: Keep,
 ): GridRow[] {
   // Code points come in ascending order: each font's ranges are walked
   // once, never searched
@@ -188,7 +204,7 @@ export function characterRows(
   for (const [first, last] of mergeCoverage(coverages).ranges) {
     for (let codePoint = first; codePoint <= last; codePoint++) {
       const mask = maskOf(codePoint);
-      if (!keeps(filter, mask, coverages.length)) continue;
+      if (!keeps(keep, mask, coverages.length)) continue;
 
       // Past the block's end, or in the gap before the next one
       if (block < 0 || codePoint > BLOCKS[block].last) {
