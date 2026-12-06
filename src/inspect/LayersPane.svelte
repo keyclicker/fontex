@@ -6,7 +6,8 @@ which follow its place; the letter is the key that selects the layer.
 Its name opens the font picker for that layer, its eye shows or hides
 it in Compare and Characters. A click selects a layer too: the
 sections below show its values. Drag
-a row to reorder. A row ends with its layer's weight and size.
+a row to reorder. A row ends with its layer's weight and size, each
+only while the layers differ in it.
 
 The header adds a layer, by the font picker, a font file or a URL.
 -->
@@ -76,16 +77,36 @@ The header adds a layer, by the font picker, a font file or a URL.
   // Rows
   // -------------------------------------------------------------------
 
-  /** What a row's eye does now. */
-  /** A layer's weight and size, as its row says them: `400 · 28px`. */
+  /** A layer's weight; none for a font that has no weights to choose. */
+  const weightOf = (id: LayerId): number | undefined =>
+    store.axis(id, "wght") && store.axisValue(id, "wght");
+
+  /** Whether the layers differ in what `read` gives of each. */
+  const differ = (read: (id: LayerId) => unknown): boolean =>
+    new Set(store.layers.map(({ id }) => read(id))).size > 1;
+
+  const weightsDiffer = $derived(differ(weightOf));
+  const sizesDiffer = $derived(differ((id) => store.size(id)));
+
+  /**
+   * What sets a layer apart from the others, as its row says it: its
+   * weight, its size, both (`400 · 28px`), or nothing while the layers
+   * agree.
+   */
   function values(id: LayerId): string {
     if (!store.font(id) || store.loadingName(id)) return "";
 
-    const weight = store.axis(id, "wght") ? [store.axisValue(id, "wght")] : [];
+    const weight = weightOf(id);
 
-    return [...weight, `${store.size(id)}px`].join(" · ");
+    return [
+      weightsDiffer && weight !== undefined ? [weight] : [],
+      sizesDiffer ? [`${store.size(id)}px`] : [],
+    ]
+      .flat()
+      .join(" · ");
   }
 
+  /** What a row's eye does now. */
   function eyeLabel({ id, visible }: Layer): string {
     const action = visible ? "Hide" : "Show";
 
