@@ -2,7 +2,8 @@
 @component
 The Library sidebar: where the list's fonts come from. Sources with
 their state on top, then the user's own groupings: liked, disliked
-and named lists, which can be made, renamed and deleted here.
+and named lists, which can be made, renamed and deleted here. Last,
+what the font cache holds.
 -->
 <script lang="ts">
   import type { Verdict } from "../catalog";
@@ -33,6 +34,7 @@ and named lists, which can be made, renamed and deleted here.
   import TextField from "../ui/TextField.svelte";
   import { tooltip } from "../ui/tooltip.svelte";
   import type { LibraryStore } from "./library.svelte";
+  import Storage from "./Storage.svelte";
 
   interface Props {
     store: LibraryStore;
@@ -230,6 +232,10 @@ and named lists, which can be made, renamed and deleted here.
       {@render nameField(NEW, "")}
     {/if}
   </div>
+</PanelSection>
+
+<PanelSection title="Storage" {...section("storage")}>
+  <Storage {fonts} />
 </PanelSection>
 
 <style>

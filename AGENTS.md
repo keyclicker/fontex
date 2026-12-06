@@ -12,6 +12,9 @@ Variable font explorer: Svelte 5, TypeScript, Vite. Overview:
   component per job.
 - Reach fonts through `Fonts` (`src/fonts/fonts.svelte.ts`) only.
   `src/catalog/` stays free of Svelte and of UI.
+- Whatever draws in a family's own font claims it with `Fonts.claim`,
+  or the font may be released under it. `FontSample` and
+  `CompareStore` do.
 - After editing `src/catalog/registry-fonts.ts`:
   `npm run check:registry`.
 - A saved state that changes shape gets a version bump, no migration.

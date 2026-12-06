@@ -31,3 +31,11 @@ export function searchKey(text: string): string {
 export function cssFamily(id: string): string {
   return `fontex-${id.replace(":", "-")}`;
 }
+
+/**
+ * CSS `font-family` of a family's list preview, where that isn't the
+ * family itself: a subset, or faces nothing has fetched yet.
+ */
+export function previewFamily(id: string): string {
+  return `${cssFamily(id)}-preview`;
+}

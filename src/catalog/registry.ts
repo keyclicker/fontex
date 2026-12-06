@@ -1,11 +1,12 @@
 /** Registry source: the families of `registry-fonts.ts`. */
 
-import { addFace } from "./faces";
-import { cssFamily, familyId } from "./names";
-import { Once } from "./once";
+import type { FaceSpec } from "./cache";
+import { lazyFace, removeFaces } from "./faces";
+import { cssFamily, familyId, previewFamily } from "./names";
 import { REGISTRY, type RegistryEntry } from "./registry-fonts";
 import { knobAxes, namedWeights, REGULAR, weightDescriptor } from "./style";
 import type { Family, FontSource, LoadedFont, SourceStatus } from "./types";
+import { WebFonts } from "./webfonts";
 
 export const REGISTRY_SOURCE_ID = "registry";
 
@@ -42,9 +43,17 @@ export class RegistrySource implements FontSource {
   readonly id = REGISTRY_SOURCE_ID;
   readonly label = "Curated";
 
-  private readonly loads = new Once<LoadedFont>();
+  /** Ids of the families whose preview faces are on the page. */
+  private readonly previewed = new Set<string>();
 
-  constructor(private readonly entries: readonly RegistryEntry[] = REGISTRY) {}
+  /**
+   * @param web - Loads and stores the families; on its own, nothing
+   *   is stored.
+   */
+  constructor(
+    private readonly entries: readonly RegistryEntry[] = REGISTRY,
+    private readonly web: WebFonts = new WebFonts(),
+  ) {}
 
   async status(): Promise<SourceStatus> {
     return "ready";
@@ -54,39 +63,73 @@ export class RegistrySource implements FontSource {
     return this.entries.map(registryFamily);
   }
 
-  load(family: Family): Promise<LoadedFont> {
-    return this.loads.run(family.id, () => this.register(family));
-  }
-
-  /** No subsets upstream: a preview is the whole font. */
-  preview(family: Family, _text?: string, fetch = true): string {
-    if (fetch) this.load(family).catch(() => {});
-
-    return cssFamily(family.id);
-  }
-
-  private async register(family: Family): Promise<LoadedFont> {
-    const entry = this.entries.find(
-      (candidate) => familyId(this.id, candidate.slug) === family.id,
-    );
+  async load(family: Family): Promise<LoadedFont> {
+    const entry = this.entry(family);
     if (!entry) throw new Error(`Not in the registry: ${family.id}`);
 
-    const name = cssFamily(family.id);
-
-    await Promise.all(
-      entry.faces.map((face) =>
-        addFace(name, face.url, {
-          style: face.italic ? "italic" : "normal",
-          weight: weightDescriptor(entry.axes ?? [], face.weight),
-        }),
-      ),
-    );
+    await this.web.load(family.id, async () => facesOf(entry));
 
     return {
       id: family.id,
       label: family.name,
-      family: name,
+      family: cssFamily(family.id),
       axes: knobAxes(family),
     };
   }
+
+  /**
+   * No subsets upstream: a preview is the whole font. The browser
+   * fetches it when a row first draws, and nothing is stored, unless
+   * the family is at hand already.
+   */
+  preview(family: Family, _text?: string, fetch = true): string {
+    if (this.web.has(family.id)) {
+      if (fetch) this.load(family).catch(() => {});
+
+      return cssFamily(family.id);
+    }
+
+    if (fetch) this.show(family);
+
+    return previewFamily(family.id);
+  }
+
+  private entry(family: Family): RegistryEntry | undefined {
+    return this.entries.find(
+      (candidate) => familyId(this.id, candidate.slug) === family.id,
+    );
+  }
+
+  /** Put a family's preview faces on the page, once. */
+  private show(family: Family): void {
+    const { previews } = this.web.memory;
+    const entry = this.entry(family);
+
+    previews.touch(family.id);
+    if (!entry || this.previewed.has(family.id)) return;
+
+    const name = previewFamily(family.id);
+    const faces = facesOf(entry).map(({ url, descriptors }) =>
+      lazyFace(name, url, { ...descriptors, display: "swap" }),
+    );
+
+    this.previewed.add(family.id);
+
+    previews.put(family.id, faces.length, () => {
+      removeFaces(faces);
+      this.previewed.delete(family.id);
+    });
+  }
+}
+
+/** The files of a registry family, each fetched with it. */
+function facesOf(entry: RegistryEntry): FaceSpec[] {
+  return entry.faces.map((face) => ({
+    url: face.url,
+    eager: true,
+    descriptors: {
+      style: face.italic ? "italic" : "normal",
+      weight: weightDescriptor(entry.axes ?? [], face.weight),
+    },
+  }));
 }

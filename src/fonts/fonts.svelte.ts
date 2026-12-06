@@ -9,6 +9,7 @@
 import { createSubscriber } from "svelte/reactivity";
 
 import {
+  type CacheUsage,
   type Catalog,
   type Family,
   type FontList,
@@ -98,10 +99,14 @@ export class Fonts {
 
   private readonly statuses: Record<string, SourceStatus> = $state({});
 
+  /** The font cache has said what it stores. */
+  private cacheReady = $state(false);
+
   // Each ties its callers to one kind of change underneath
   private readonly watchCatalog: () => void;
   private readonly watchUserData: () => void;
   private readonly watchProgress: () => void;
+  private readonly watchCache: () => void;
 
   /** Settles once the saved URL fonts are back, or have failed. */
   private readonly restored: Promise<void>;
@@ -124,7 +129,7 @@ export class Fonts {
    * neither is waited for.
    */
   constructor(private readonly opened: OpenCatalog) {
-    const { catalog, userData, system } = opened;
+    const { catalog, userData, system, cache } = opened;
 
     this.watchCatalog = createSubscriber((update) => catalog.subscribe(update));
     this.watchUserData = createSubscriber((update) =>
@@ -133,9 +138,12 @@ export class Fonts {
     this.watchProgress = createSubscriber((update) =>
       system.watchProgress(update),
     );
+    this.watchCache = createSubscriber((update) => cache.subscribe(update));
 
     // A listing that ends may have changed what its source can do
     catalog.subscribe(() => void this.probe());
+
+    void cache.ready.then(() => (this.cacheReady = true));
 
     this.restored = this.restoreUrls();
     void catalog.refresh();
@@ -201,16 +209,42 @@ export class Fonts {
     return this.opened.system.progress;
   }
 
-  /** See {@link Catalog.preview}. */
-  preview(family: Family, text?: string, fetch?: boolean): string {
-    return this.opened.catalog.preview(family, text, fetch);
+  /**
+   * See {@link Catalog.preview}. Nothing is fetched until the font
+   * cache has said what it stores: a row would ask for a preview of a
+   * family that is stored whole. The call reruns once it has.
+   */
+  preview(family: Family, text?: string, fetch = true): string {
+    return this.opened.catalog.preview(family, text, fetch && this.cacheReady);
+  }
+
+  /**
+   * What the font cache holds; see {@link FontCache.usage}. A like or
+   * a list moves a family between its two tallies.
+   */
+  get cacheUsage(): CacheUsage {
+    this.watchCache();
+    this.watchUserData();
+
+    return this.opened.cache.usage();
   }
 
   // --- Writes --------------------------------------------------------
 
   /**
+   * Say which families `owner` shows right now; see
+   * {@link FontMemory.claim}. Fonts nobody claims are released once
+   * they haven't been needed for a while.
+   */
+  claim(owner: object, ids: readonly string[]): void {
+    this.opened.memory.claim(owner, ids);
+  }
+
+  /**
    * Make a family renderable; see {@link Catalog.load}. A URL font
    * saved by an earlier session is waited for first.
+   *
+   * Claim the family first: it stays loaded only while it is claimed.
    */
   async load(id: string): Promise<LoadedFont> {
     await this.restored;
@@ -254,6 +288,22 @@ export class Fonts {
     }
 
     return family;
+  }
+
+  /**
+   * Drop stored font files, and release every font nothing shows.
+   * Likes, notes and lists are never touched.
+   *
+   * @param all - Also the files of kept families, and what is
+   *   remembered about the system fonts. Otherwise only the rest.
+   */
+  async clearCache(all = false): Promise<void> {
+    const { cache, memory, system } = this.opened;
+
+    memory.release();
+    await cache.clear(all);
+
+    if (all) await system.forget();
   }
 
   /** Ask for the system fonts. Call it from a click handler. */

@@ -2,11 +2,12 @@
  * User data: what the user thinks of each font. A verdict, a note,
  * and named lists, all keyed by family id.
  *
- * Storage sits behind {@link UserDataStorage}: `localStorage` in the
+ * Storage sits behind {@link DocumentStorage}: `localStorage` in the
  * browser now, a file on disk in the desktop app later.
  */
 
 import { Emitter } from "./emitter";
+import type { DocumentStorage } from "./storage";
 
 /** The user's call on a font; no verdict means undecided. */
 export type Verdict = "liked" | "disliked";
@@ -21,15 +22,6 @@ export interface FontList {
   fonts: string[];
 }
 
-/** Where the user data document lives. */
-export interface UserDataStorage {
-  /** The stored document; `null` when there is none yet. */
-  read(): Promise<string | null>;
-
-  /** Replace the stored document. */
-  write(document: string): Promise<void>;
-}
-
 /**
  * The stored document. Bump `version` when the shape changes, and
  * teach {@link UserData.open} to read the old one.
@@ -41,20 +33,9 @@ interface UserDataDocument {
 }
 
 const DOCUMENT_VERSION = 1;
-const STORAGE_KEY = "fontex:userdata";
 
-/** Keeps the document in `localStorage`. */
-export class LocalUserDataStorage implements UserDataStorage {
-  constructor(private readonly key = STORAGE_KEY) {}
-
-  async read(): Promise<string | null> {
-    return localStorage.getItem(this.key);
-  }
-
-  async write(document: string): Promise<void> {
-    localStorage.setItem(this.key, document);
-  }
-}
+/** Where the browser keeps the user data. */
+export const USER_DATA_KEY = "fontex:userdata";
 
 /**
  * The user's verdicts, notes and lists.
@@ -63,7 +44,9 @@ export class LocalUserDataStorage implements UserDataStorage {
  * subscribers at once and is saved in the background.
  *
  * @example
- * const userData = await UserData.open(new LocalUserDataStorage());
+ * const userData = await UserData.open(
+ *   new LocalDocumentStorage(USER_DATA_KEY),
+ * );
  * userData.setVerdict("google:inter", "liked");
  * userData.addToList(userData.createList("Body text").id, "google:inter");
  */
@@ -76,13 +59,13 @@ export class UserData {
   private saving: Promise<void> = Promise.resolve();
   private dirty = false;
 
-  private constructor(private readonly storage: UserDataStorage) {}
+  private constructor(private readonly storage: DocumentStorage) {}
 
   /**
    * Read the stored document. Never fails: a missing, unreadable or
    * damaged document yields what could be salvaged, down to nothing.
    */
-  static async open(storage: UserDataStorage): Promise<UserData> {
+  static async open(storage: DocumentStorage): Promise<UserData> {
     const userData = new UserData(storage);
 
     try {
@@ -195,6 +178,22 @@ export class UserData {
 
     list.fonts.splice(index, 1);
     this.changed();
+  }
+
+  // --- Kept fonts ----------------------------------------------------
+
+  /**
+   * Ids of the fonts the user holds on to: the liked ones, and those
+   * on a list. The font cache never evicts them.
+   */
+  kept(): Set<string> {
+    const kept = new Set(this.fontLists.flatMap((list) => list.fonts));
+
+    for (const [fontId, verdict] of this.verdicts) {
+      if (verdict === "liked") kept.add(fontId);
+    }
+
+    return kept;
   }
 
   // --- Internals -----------------------------------------------------

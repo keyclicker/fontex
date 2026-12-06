@@ -3,20 +3,21 @@
  * the CSS2 API.
  *
  * Google's stylesheets name each family plainly (`Inter`). They are
- * fetched as text and renamed before they reach the page, so a
- * Google family never shadows a system or registry one.
+ * fetched as text and only read: every face is registered under our
+ * own name, so a Google family never shadows a system or registry one.
  */
 
-import { addCss, warmUp } from "./faces";
+import type { FaceSpec } from "./cache";
+import { lazyFace, removeFaces } from "./faces";
 import {
   decodeSnapshot,
   GOOGLE_SOURCE_ID,
   type GoogleSnapshot,
 } from "./google-snapshot";
-import { cssFamily } from "./names";
-import { Once } from "./once";
-import { faceStyles, knobAxes, nearest, REGULAR } from "./style";
+import { cssFamily, previewFamily } from "./names";
+import { knobAxes, nearest, REGULAR } from "./style";
 import type { Family, FontSource, LoadedFont, SourceStatus } from "./types";
+import { WebFonts } from "./webfonts";
 
 const CSS_API = "https://fonts.googleapis.com/css2";
 
@@ -99,19 +100,71 @@ export function googlePreviewSpec(family: Family): string {
   return `${family.name}:wght@${nearest(family.weights, REGULAR)}`;
 }
 
+/** One `@font-face` rule of a Google stylesheet. */
+export interface GoogleFace {
+  /** The family as Google names it, e.g. `Source Serif 4`. */
+  family: string;
+
+  /** The font file. */
+  url: string;
+  descriptors: FontFaceDescriptors;
+}
+
 /**
- * Rename the families of a Google stylesheet.
- *
- * @param names - Google's family name → the CSS family to use.
+ * Read the `@font-face` rules of a Google stylesheet. A rule without
+ * a family or a file is skipped.
  */
-export function renameFamilies(
-  css: string,
-  names: ReadonlyMap<string, string>,
-): string {
-  return css.replace(
-    /font-family:\s*'([^']+)'/g,
-    (_rule, name: string) => `font-family: '${names.get(name) ?? name}'`,
-  );
+export function parseFaces(css: string): GoogleFace[] {
+  const faces: GoogleFace[] = [];
+
+  for (const [, body] of css.matchAll(/@font-face\s*{([^}]*)}/g)) {
+    /** The value of one descriptor of the rule. */
+    const read = (descriptor: string): string | undefined =>
+      body.match(new RegExp(`${descriptor}:\\s*([^;]+)`))?.[1].trim();
+
+    const family = read("font-family")?.replace(/^['"]|['"]$/g, "");
+    const url = read("src")?.match(/url\(['"]?([^'")]+)/)?.[1];
+    if (!family || !url) continue;
+
+    faces.push({
+      family,
+      url,
+      descriptors: {
+        style: read("font-style"),
+        weight: read("font-weight"),
+        stretch: read("font-stretch"),
+        display: read("font-display") as FontDisplay | undefined,
+        unicodeRange: read("unicode-range"),
+      },
+    });
+  }
+
+  return faces;
+}
+
+// The letter a face has to cover to count as Latin
+const LATIN_PROBE = "A".codePointAt(0)!;
+
+/**
+ * Whether a face's `unicode-range` takes in basic Latin. A face
+ * without a range covers everything.
+ *
+ * @example
+ * coversLatin("U+0000-00FF, U+0131"); // true
+ * coversLatin("U+0400-045F"); // false
+ */
+export function coversLatin(unicodeRange: string | undefined): boolean {
+  if (!unicodeRange) return true;
+
+  return unicodeRange.split(",").some((part) => {
+    const [from, to = from] = part
+      .trim()
+      .replace(/^U\+/i, "")
+      .split("-")
+      .map((hex) => parseInt(hex, 16));
+
+    return from <= LATIN_PROBE && LATIN_PROBE <= to;
+  });
 }
 
 /** The API's axis order: lowercase tags first, each group sorted. */
@@ -146,15 +199,22 @@ async function bundledSnapshot(): Promise<GoogleSnapshot> {
   return JSON.parse(json) as GoogleSnapshot;
 }
 
+/** What a family's rows show: a subset holding just their text. */
+interface Preview {
+  /** Characters it covers, or soon will. */
+  chars: Set<string>;
+
+  /** Its faces on the page. */
+  faces: FontFace[];
+}
+
 /** Google Fonts: about 2,000 open-source families. */
 export class GoogleSource implements FontSource {
   readonly id = GOOGLE_SOURCE_ID;
   readonly label = "Google Fonts";
 
-  private readonly loads = new Once<LoadedFont>();
-
-  /** Family id → characters its preview covers, or soon will. */
-  private readonly previewed = new Map<string, Set<string>>();
+  /** Family id → its preview. */
+  private readonly previews = new Map<string, Preview>();
 
   /** Previews asked for since the last flush. */
   private readonly queue = new Map<string, { family: Family; text: string }>();
@@ -162,9 +222,12 @@ export class GoogleSource implements FontSource {
   /**
    * @param snapshot - Where the listing comes from; the bundled
    *   `google-fonts.json` by default.
+   * @param web - Loads and stores the families; on its own, nothing
+   *   is stored.
    */
   constructor(
     private readonly snapshot: () => Promise<GoogleSnapshot> = bundledSnapshot,
+    private readonly web: WebFonts = new WebFonts(),
   ) {}
 
   async status(): Promise<SourceStatus> {
@@ -175,46 +238,73 @@ export class GoogleSource implements FontSource {
     return decodeSnapshot(await this.snapshot());
   }
 
-  load(family: Family): Promise<LoadedFont> {
-    return this.loads.run(family.id, async () => {
-      const name = cssFamily(family.id);
-      const url = googleCssUrl([googleFamilySpec(family)]);
+  async load(family: Family): Promise<LoadedFont> {
+    await this.web.load(family.id, () => this.manifest(family));
 
-      addCss(await fetchCss(url, new Map([[family.name, name]])));
-      await warmUp(name, faceStyles(family));
-
-      return {
-        id: family.id,
-        label: family.name,
-        family: name,
-        axes: knobAxes(family),
-      };
-    });
+    return {
+      id: family.id,
+      label: family.name,
+      family: cssFamily(family.id),
+      axes: knobAxes(family),
+    };
   }
 
   /**
    * Previews are subsets holding just the characters shown. Calls
    * made in one tick share a stylesheet, so a screenful of rows costs
    * one CSS request plus a few kilobytes per family.
+   *
+   * A family that is at hand whole needs none of that: its own files
+   * draw the row.
    */
   preview(family: Family, text = family.name, fetch = true): string {
-    if (!fetch) return previewFamily(family);
+    if (this.web.has(family.id)) {
+      if (fetch) this.load(family).catch(() => {});
 
-    const covered = this.previewed.get(family.id) ?? new Set<string>();
-    const missing = [...text].filter((char) => !covered.has(char));
-
-    if (missing.length > 0) {
-      // Claimed before the fetch: a row redrawn meanwhile won't ask twice
-      for (const char of missing) covered.add(char);
-      this.previewed.set(family.id, covered);
-
-      if (this.queue.size === 0) queueMicrotask(() => void this.flush());
-
-      const queued = this.queue.get(family.id)?.text ?? "";
-      this.queue.set(family.id, { family, text: queued + missing.join("") });
+      return cssFamily(family.id);
     }
 
-    return previewFamily(family);
+    if (fetch) this.ask(family, text);
+
+    return previewFamily(family.id);
+  }
+
+  /**
+   * The faces of a whole family, as the CSS API lists them. The ones
+   * that cover Latin come with the family: a knob that reaches a new
+   * weight shouldn't flash the fallback font. Other scripts wait for
+   * a sample that needs them.
+   */
+  private async manifest(family: Family): Promise<FaceSpec[]> {
+    const css = await fetchCss(googleCssUrl([googleFamilySpec(family)]));
+
+    return parseFaces(css).map(({ url, descriptors }) => ({
+      url,
+      descriptors,
+      eager: coversLatin(descriptors.unicodeRange),
+    }));
+  }
+
+  /** Queue the characters of `text` a family's preview lacks. */
+  private ask(family: Family, text: string): void {
+    this.web.memory.previews.touch(family.id);
+
+    const preview = this.previews.get(family.id) ?? {
+      chars: new Set<string>(),
+      faces: [],
+    };
+    const missing = [...text].filter((char) => !preview.chars.has(char));
+
+    if (missing.length === 0) return;
+
+    // Claimed before the fetch: a row redrawn meanwhile won't ask twice
+    for (const char of missing) preview.chars.add(char);
+    this.previews.set(family.id, preview);
+
+    if (this.queue.size === 0) queueMicrotask(() => void this.flush());
+
+    const queued = this.queue.get(family.id)?.text ?? "";
+    this.queue.set(family.id, { family, text: queued + missing.join("") });
   }
 
   /** Fetch the queued previews, a batch per stylesheet. */
@@ -232,34 +322,51 @@ export class GoogleSource implements FontSource {
         // One `text=` serves the whole batch: ask for every character
         const chars = new Set(batch.flatMap(({ text }) => [...text]));
         const specs = batch.map(({ family }) => googlePreviewSpec(family));
-        const names = new Map(
-          batch.map(({ family }) => [family.name, previewFamily(family)]),
+        const ids = new Map(
+          batch.map(({ family }) => [family.name, family.id]),
         );
 
         try {
           const url = googleCssUrl(specs, [...chars].sort().join(""));
-          addCss(await fetchCss(url, names));
+
+          for (const face of parseFaces(await fetchCss(url))) {
+            const id = ids.get(face.family);
+            if (id) this.show(id, face);
+          }
         } catch {
           // The rows stay in their fallback font; forget the claim,
           // so the next draw asks again
-          for (const { family } of batch) this.previewed.delete(family.id);
+          for (const { family } of batch) this.forget(family.id);
         }
       }),
     );
   }
+
+  /** Put one more face of a family's preview on the page. */
+  private show(id: string, { url, descriptors }: GoogleFace): void {
+    const preview = this.previews.get(id);
+
+    // Released while its stylesheet came in: the next draw asks again
+    if (!preview) return;
+
+    preview.faces.push(lazyFace(previewFamily(id), url, descriptors));
+
+    this.web.memory.previews.put(id, preview.faces.length, () =>
+      this.forget(id),
+    );
+  }
+
+  /** Take a family's preview off the page. */
+  private forget(id: string): void {
+    removeFaces(this.previews.get(id)?.faces ?? []);
+    this.previews.delete(id);
+  }
 }
 
-function previewFamily(family: Family): string {
-  return `${cssFamily(family.id)}-preview`;
-}
-
-/** Fetch a Google stylesheet, with its families renamed. */
-async function fetchCss(
-  url: string,
-  names: ReadonlyMap<string, string>,
-): Promise<string> {
+/** @throws If the CSS API doesn't answer with a stylesheet. */
+async function fetchCss(url: string): Promise<string> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`Google Fonts: HTTP ${response.status}`);
 
-  return renameFamilies(await response.text(), names);
+  return response.text();
 }

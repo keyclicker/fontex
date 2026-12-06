@@ -4,10 +4,11 @@ import { describe, expect, it } from "vitest";
 
 import { CATEGORIES, type Family, GoogleSource } from "../../src/catalog";
 import {
+  coversLatin,
   googleCssUrl,
   googleFamilySpec,
   googlePreviewSpec,
-  renameFamilies,
+  parseFaces,
 } from "../../src/catalog/google";
 import {
   decodeSnapshot,
@@ -125,25 +126,94 @@ describe("googleCssUrl", () => {
   });
 });
 
-describe("renameFamilies", () => {
-  it("renames each family it knows", () => {
-    const css =
-      "@font-face {\n  font-family: 'Inter';\n  src: url(a.woff2);\n}\n" +
-      "@font-face {\n  font-family: 'Source Serif 4';\n}\n" +
-      "@font-face {\n  font-family: 'Lato';\n}\n";
+describe("parseFaces", () => {
+  // As the CSS API answers, a variable family with two subsets
+  const css = `
+/* cyrillic */
+@font-face {
+  font-family: 'Source Serif 4';
+  font-style: italic;
+  font-weight: 200 900;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/sourceserif4/v8/cyrillic.woff2) format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491;
+}
+/* latin */
+@font-face {
+  font-family: 'Source Serif 4';
+  font-style: italic;
+  font-weight: 200 900;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url(https://fonts.gstatic.com/s/sourceserif4/v8/latin.woff2) format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153;
+}
+`;
 
-    const renamed = renameFamilies(
-      css,
-      new Map([
-        ["Inter", "fontex-google-inter"],
-        ["Source Serif 4", "fontex-google-source-serif-4"],
-      ]),
+  it("reads the family, the file and the descriptors of each rule", () => {
+    expect(parseFaces(css)).toEqual([
+      {
+        family: "Source Serif 4",
+        url: "https://fonts.gstatic.com/s/sourceserif4/v8/cyrillic.woff2",
+        descriptors: {
+          style: "italic",
+          weight: "200 900",
+          stretch: "100%",
+          display: "swap",
+          unicodeRange: "U+0301, U+0400-045F, U+0490-0491",
+        },
+      },
+      {
+        family: "Source Serif 4",
+        url: "https://fonts.gstatic.com/s/sourceserif4/v8/latin.woff2",
+        descriptors: {
+          style: "italic",
+          weight: "200 900",
+          stretch: "100%",
+          display: "swap",
+          unicodeRange: "U+0000-00FF, U+0131, U+0152-0153",
+        },
+      },
+    ]);
+  });
+
+  it("reads a text subset, whose file is a query", () => {
+    const [face] = parseFaces(
+      "@font-face {\n  font-family: 'Lato';\n  font-weight: 400;\n" +
+        "  src: url(https://fonts.gstatic.com/l/font?kit=abc&skey=1&v=v24)" +
+        " format('woff2');\n}\n",
     );
 
-    expect(renamed).toContain("font-family: 'fontex-google-inter';");
-    expect(renamed).toContain("font-family: 'fontex-google-source-serif-4';");
-    expect(renamed).toContain("font-family: 'Lato';");
-    expect(renamed).toContain("src: url(a.woff2);");
+    expect(face.url).toBe(
+      "https://fonts.gstatic.com/l/font?kit=abc&skey=1&v=v24",
+    );
+    expect(face.descriptors.unicodeRange).toBeUndefined();
+  });
+
+  it("skips a rule without a family or a file", () => {
+    expect(
+      parseFaces(
+        "@font-face { font-family: 'Lato'; }\n" +
+          "@font-face { src: url(a.woff2); }\n",
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("coversLatin", () => {
+  it("finds basic Latin in a range", () => {
+    expect(coversLatin("U+0000-00FF, U+0131, U+0152-0153")).toBe(true);
+    expect(coversLatin("U+0041")).toBe(true);
+  });
+
+  it("doesn't find it in another script", () => {
+    expect(coversLatin("U+0301, U+0400-045F, U+0490-0491")).toBe(false);
+    expect(coversLatin("U+0100-02BA, U+1E00-1E9F")).toBe(false);
+  });
+
+  it("takes a face without a range to cover everything", () => {
+    expect(coversLatin(undefined)).toBe(true);
   });
 });
 

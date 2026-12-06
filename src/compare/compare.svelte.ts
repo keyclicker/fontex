@@ -147,7 +147,7 @@ export class CompareStore {
   /** Settles once the saved fonts are back, or have failed. */
   readonly restored: Promise<void>;
 
-  /** Family id → the loaded font, for every family in use so far. */
+  /** Family id → the loaded font, for the families in use. */
   private readonly loaded = new SvelteMap<string, LoadedFont>();
 
   private readonly save = createSaver(STORAGE_KEY, () => this.state);
@@ -503,6 +503,7 @@ export class CompareStore {
     familyId: string,
   ): Promise<LoadedFont | null> {
     for (const target of targets) this.loading[target] = familyId;
+    this.claim();
 
     /** The targets still waiting for this family, now released. */
     const settle = (): VariantId[] => {
@@ -599,8 +600,9 @@ export class CompareStore {
   }
 
   /**
-   * Pull every variant back inside what its font allows. For changes
-   * of font or links only: a knob drag fits its own value.
+   * Pull every variant back inside what its font allows, and claim
+   * the fonts they end up on. For changes of font or links only: a
+   * knob drag fits its own value.
    */
   private fit(): void {
     for (const id of VARIANT_IDS) {
@@ -620,6 +622,29 @@ export class CompareStore {
       variant.fontId = font.id;
       variant.axes = axes;
       variant.size = clamp(variant.size, SIZE_LIMITS.min, SIZE_LIMITS.max);
+    }
+
+    this.claim();
+  }
+
+  /**
+   * Tell the fonts which families the variants show or wait for. Any
+   * other may be released from now on, so its loaded font goes too.
+   */
+  private claim(): void {
+    const used = new Set<string>();
+
+    for (const id of VARIANT_IDS) {
+      const coming = this.loading[id];
+
+      used.add(this.state.variants[id].fontId);
+      if (coming !== undefined) used.add(coming);
+    }
+
+    this.fonts.claim(this, [...used]);
+
+    for (const id of this.loaded.keys()) {
+      if (!used.has(id) && id !== this.fallback.id) this.loaded.delete(id);
     }
   }
 }

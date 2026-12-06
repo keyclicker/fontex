@@ -35,22 +35,34 @@ export async function addFace(
   return face;
 }
 
-/** Add `@font-face` rules to the page. */
-export function addCss(css: string): void {
-  const style = document.createElement("style");
+/**
+ * Register a face without fetching it: the browser does that when a
+ * text first needs it, and never for a face nothing shows.
+ *
+ * @param family - CSS `font-family` to register under.
+ * @param url - A font file; see {@link addFace} about CORS.
+ */
+export function lazyFace(
+  family: string,
+  url: string,
+  descriptors: FontFaceDescriptors,
+): FontFace {
+  const face = new FontFace(family, `url("${url}")`, descriptors);
 
-  style.dataset.fontex = "faces";
-  style.textContent = css;
-  document.head.append(style);
+  document.fonts.add(face);
+
+  return face;
+}
+
+/** Take faces off the page, so the browser can free their fonts. */
+export function removeFaces(faces: readonly FontFace[]): void {
+  for (const face of faces) document.fonts.delete(face);
 }
 
 /**
- * Fetch the faces of a stylesheet-declared family now, instead of on
+ * Load the faces of a stylesheet-declared family now, instead of on
  * first use: a knob that reaches a new weight shouldn't flash the
- * fallback font while its file downloads.
- *
- * Only the faces that cover Latin text are fetched; other scripts
- * still load when the sample first needs them.
+ * fallback font while its face loads.
  *
  * @param family - CSS `font-family` the rules were added under.
  * @param styles - One entry per face to fetch.

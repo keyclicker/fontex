@@ -11,22 +11,34 @@
  * draws an installed font at its named instances and ignores
  * `font-variation-settings` on it.
  *
+ * Learning a family's axes means reading its files, so a listing is
+ * remembered between sessions: only families whose faces changed are
+ * read again. The files of a variable family are read when it loads,
+ * and let go with it.
+ *
  * The desktop backend replaces this class later, behind the same
  * interface.
  */
 
 import { type Axis, readAxes } from "../fonts/axes";
 import { Emitter } from "./emitter";
-import { addFace } from "./faces";
+import { addFace, removeFaces } from "./faces";
+import { FontMemory } from "./memory";
 import { cssFamily, familyId, slugify } from "./names";
 import { Once } from "./once";
+import { type DocumentStorage, LocalDocumentStorage } from "./storage";
 import { knobAxes, parseStyleName, weightDescriptor } from "./style";
 import type { Family, FontSource, LoadedFont, SourceStatus } from "./types";
 
 export const SYSTEM_SOURCE_ID = "system";
 
+/** Where the browser keeps the remembered listing. */
+export const SYSTEM_LISTING_KEY = "fontex:system-fonts";
+
 /** One face, as `queryLocalFonts()` describes it. */
 export interface LocalFont {
+  /** Unique among the installed faces, e.g. `DejaVuSans-Bold`. */
+  postscriptName: string;
   family: string;
 
   /** Style name, e.g. `Bold Italic`. */
@@ -89,17 +101,27 @@ export interface LocalFamily {
   files: LocalFile[];
 }
 
-/**
- * Group faces into families, reading axes from their files.
- *
- * @param onprogress - Called after each family: reading the files is
- *   the slow part.
- * @returns Families in the order their first face appears.
- */
-export async function groupLocalFonts(
-  faces: LocalFont[],
-  onprogress?: (progress: ListingProgress) => void,
-): Promise<LocalFamily[]> {
+/** A family record, and the faces it was learned from. */
+export interface ListedFamily {
+  family: Family;
+
+  /**
+   * Names its faces; see {@link facesKey}. A listing whose key differs
+   * reads the family's files again.
+   */
+  faces: string;
+}
+
+/** The remembered listing, as stored. */
+interface ListingDocument {
+  version: typeof LISTING_VERSION;
+  families: ListedFamily[];
+}
+
+const LISTING_VERSION = 1;
+
+/** Sort faces by family name, in the order the names first appear. */
+export function groupFaces(faces: LocalFont[]): Map<string, LocalFont[]> {
   const byName = new Map<string, LocalFont[]>();
 
   for (const face of faces) {
@@ -109,34 +131,91 @@ export async function groupLocalFonts(
     byName.set(face.family, group);
   }
 
-  const families: LocalFamily[] = [];
+  return byName;
+}
 
-  for (const [name, group] of byName) {
-    const files = await readFiles(group);
-    const readable = files.flatMap((file) => (file.axes ? [file.axes] : []));
+/**
+ * What tells a family's set of faces from another: their names. The
+ * browser says nothing else about a face without reading its file, so
+ * an added, removed or renamed face changes the key, and a file
+ * swapped under the same names does not.
+ */
+export function facesKey(faces: LocalFont[]): string {
+  return faces
+    .map((face) => `${face.postscriptName}/${face.style}`)
+    .sort()
+    .join("\n");
+}
 
-    /** Distinct weights of the upright or the italic files. */
-    const weightsOf = (italic: boolean): number[] => {
-      const matching = files.filter((file) => file.italic === italic);
+/** Build a family record from its faces, reading axes from their files. */
+export async function readFamily(
+  name: string,
+  faces: LocalFont[],
+): Promise<LocalFamily> {
+  const files = await readFiles(faces);
+  const readable = files.flatMap((file) => (file.axes ? [file.axes] : []));
 
-      return [...new Set(matching.flatMap((file) => file.weights))].sort(
-        (a, b) => a - b,
-      );
-    };
+  /** Distinct weights of the upright or the italic files. */
+  const weightsOf = (italic: boolean): number[] => {
+    const matching = files.filter((file) => file.italic === italic);
 
-    families.push({
-      files,
-      family: {
-        id: familyId(SYSTEM_SOURCE_ID, slugify(name)),
-        source: SYSTEM_SOURCE_ID,
-        name,
-        axes: readable.length ? readable.reduce(mergeAxes, []) : undefined,
-        weights: weightsOf(false),
-        italics: weightsOf(true),
-      },
-    });
+    return [...new Set(matching.flatMap((file) => file.weights))].sort(
+      (a, b) => a - b,
+    );
+  };
 
-    onprogress?.({ done: families.length, total: byName.size });
+  return {
+    files,
+    family: {
+      id: familyId(SYSTEM_SOURCE_ID, slugify(name)),
+      source: SYSTEM_SOURCE_ID,
+      name,
+      axes: readable.length ? readable.reduce(mergeAxes, []) : undefined,
+      weights: weightsOf(false),
+      italics: weightsOf(true),
+    },
+  };
+}
+
+/**
+ * Group faces into families. A family an earlier listing knows, with
+ * the same faces, is taken from there; the files of the others are
+ * read.
+ *
+ * @param known - Family name → what an earlier listing learned.
+ * @param onprogress - Called after each family that had to be read:
+ *   reading the files is the slow part.
+ * @returns Families in the order their first face appears.
+ */
+export async function groupLocalFonts(
+  faces: LocalFont[],
+  known: ReadonlyMap<string, ListedFamily> = new Map(),
+  onprogress?: (progress: ListingProgress) => void,
+): Promise<ListedFamily[]> {
+  const groups = [...groupFaces(faces)].map(([name, group]) => ({
+    name,
+    group,
+    key: facesKey(group),
+  }));
+
+  const isKnown = ({ name, key }: (typeof groups)[number]): boolean =>
+    known.get(name)?.faces === key;
+
+  const total = groups.filter((group) => !isKnown(group)).length;
+  let done = 0;
+
+  const families: ListedFamily[] = [];
+
+  for (const group of groups) {
+    if (isKnown(group)) {
+      families.push(known.get(group.name)!);
+      continue;
+    }
+
+    const { family } = await readFamily(group.name, group.group);
+
+    families.push({ family, faces: group.key });
+    onprogress?.({ done: ++done, total });
   }
 
   return families;
@@ -213,8 +292,6 @@ export class SystemSource implements FontSource {
   readonly id = SYSTEM_SOURCE_ID;
   readonly label = "System";
 
-  /** Family id → its files, as of the last listing. */
-  private readonly files = new Map<string, LocalFile[]>();
   private readonly loads = new Once<LoadedFont>();
   private readonly changes = new Emitter();
 
@@ -224,7 +301,17 @@ export class SystemSource implements FontSource {
   private reading: ListingProgress | undefined;
   private readonly progressed = new Emitter();
 
-  constructor(private readonly api: LocalFontsApi = browserApi()) {}
+  /**
+   * @param memory - The catalog's one {@link FontMemory}.
+   * @param storage - Where the listing is remembered.
+   */
+  constructor(
+    private readonly api: LocalFontsApi = browserApi(),
+    private readonly memory: FontMemory = new FontMemory(),
+    private readonly storage: DocumentStorage = new LocalDocumentStorage(
+      SYSTEM_LISTING_KEY,
+    ),
+  ) {}
 
   /**
    * How far the listing in flight has got. `undefined` between
@@ -275,10 +362,14 @@ export class SystemSource implements FontSource {
   async list(): Promise<Family[]> {
     if (!this.api.query || (await this.status()) !== "ready") return [];
 
-    let families: LocalFamily[];
+    const known = await this.remembered();
+
+    let families: ListedFamily[];
     try {
-      families = await groupLocalFonts(await this.api.query(), (progress) =>
-        this.report(progress),
+      families = await groupLocalFonts(
+        await this.api.query(),
+        known,
+        (progress) => this.report(progress),
       );
     } catch {
       return [];
@@ -286,8 +377,11 @@ export class SystemSource implements FontSource {
       this.report(undefined);
     }
 
-    this.files.clear();
-    for (const { family, files } of families) this.files.set(family.id, files);
+    const same =
+      families.length === known.size &&
+      families.every((listed) => known.get(listed.family.name) === listed);
+
+    if (!same) await this.remember(families);
 
     return families.map(({ family }) => family);
   }
@@ -303,16 +397,19 @@ export class SystemSource implements FontSource {
     // Static, or unreadable: the installed family does the job
     if (!family.axes?.length) return Promise.resolve(loaded(family.name));
 
+    this.memory.families.touch(family.id);
+
     return this.loads.run(family.id, async () => {
       const name = cssFamily(family.id);
 
-      // What our reader can't read, the browser can't register
-      const files = (this.files.get(family.id) ?? []).filter(
-        (file) => file.axes,
-      );
-      if (files.length === 0) throw new Error(`Not listed: ${family.id}`);
+      const faces = groupFaces((await this.api.query?.()) ?? []);
+      const fresh = await readFamily(family.name, faces.get(family.name) ?? []);
 
-      await Promise.all(
+      // What our reader can't read, the browser can't register
+      const files = fresh.files.filter((file) => file.axes);
+      if (files.length === 0) throw new Error(`Not installed: ${family.name}`);
+
+      const added = await Promise.all(
         files.map(async ({ blob, italic, weights, axes = [] }) =>
           addFace(name, await blob.arrayBuffer(), {
             style: italic ? "italic" : "normal",
@@ -321,8 +418,28 @@ export class SystemSource implements FontSource {
         ),
       );
 
+      const size = files.reduce((sum, { blob }) => sum + blob.size, 0);
+
+      this.memory.families.put(family.id, size, () => {
+        removeFaces(added);
+        this.loads.forget(family.id);
+      });
+
+      // A file swapped under the same names: list this family again
+      if (!sameAxes(fresh.family.axes, family.axes)) {
+        void this.relist(family.name);
+      }
+
       return loaded(name);
     });
+  }
+
+  /**
+   * Forget the remembered listing: the next one reads every installed
+   * font again.
+   */
+  async forget(): Promise<void> {
+    await this.remember([]);
   }
 
   /**
@@ -345,4 +462,47 @@ export class SystemSource implements FontSource {
     this.reading = progress;
     this.progressed.emit();
   }
+
+  /**
+   * What the last listing learned, by family name. Never fails: a
+   * missing or damaged document is an empty one.
+   */
+  private async remembered(): Promise<Map<string, ListedFamily>> {
+    try {
+      const document = JSON.parse(
+        (await this.storage.read()) ?? "null",
+      ) as ListingDocument | null;
+
+      if (document?.version !== LISTING_VERSION) return new Map();
+
+      return new Map(
+        document.families.map((listed) => [listed.family.name, listed]),
+      );
+    } catch {
+      return new Map();
+    }
+  }
+
+  private async remember(families: ListedFamily[]): Promise<void> {
+    const document: ListingDocument = { version: LISTING_VERSION, families };
+
+    try {
+      await this.storage.write(JSON.stringify(document));
+    } catch {
+      // Storage is full or blocked: the next listing reads it all again
+    }
+  }
+
+  /** Drop one family from the remembered listing, and list again. */
+  private async relist(name: string): Promise<void> {
+    const known = await this.remembered();
+    known.delete(name);
+
+    await this.remember([...known.values()]);
+    this.changes.emit();
+  }
+}
+
+function sameAxes(a: Axis[] | undefined, b: Axis[] | undefined): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
 }
