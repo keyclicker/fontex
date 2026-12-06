@@ -1,22 +1,18 @@
 <!--
 @component
-The Library toolbar: how the list draws its fonts. Preview text and
-order on top; size, weight and italic below. What narrows the list is
-in the sidebar.
+The Library toolbar: what to find. The search and the order on top;
+under them how many fonts are left, what narrows them, and a way to
+drop it all. How the fonts are drawn and the filters are in the
+sidebar.
 -->
 <script lang="ts">
-  import { shortcut } from "../keys/commands";
+  import { ANCHOR, shortcut } from "../keys/commands";
   import Button from "../ui/Button.svelte";
-  import { IconPreviewText } from "../ui/icons";
+  import { IconSearch } from "../ui/icons";
   import Select, { type Choice } from "../ui/Select.svelte";
-  import Slider from "../ui/Slider.svelte";
   import TextField from "../ui/TextField.svelte";
-  import {
-    type LibraryStore,
-    PREVIEW_SIZE_LIMITS,
-    PREVIEW_WEIGHT_LIMITS,
-    type Sort,
-  } from "./library.svelte";
+  import { tooltip } from "../ui/tooltip.svelte";
+  import type { LibraryStore, Sort } from "./library.svelte";
 
   interface Props {
     store: LibraryStore;
@@ -29,24 +25,20 @@ in the sidebar.
     { value: "popularity", label: "By popularity" },
     { value: "rating", label: "By rating" },
   ];
-
-  /** Every hundred of the weight scale: where the slider stops. */
-  const WEIGHTS = Array.from(
-    { length: 9 },
-    (_, i) => PREVIEW_WEIGHT_LIMITS.min + i * PREVIEW_WEIGHT_LIMITS.step,
-  );
-
-  const style = $derived(store.state.previewStyle);
 </script>
 
 <header class="toolbar">
-  <div class="group">
+  <div class="find">
     <TextField
-      label="Preview text"
-      icon={IconPreviewText}
-      placeholder="Preview text: each font's name when empty"
-      value={store.state.previewText}
-      onchange={(text) => store.setPreviewText(text)}
+      label="Search fonts"
+      type="search"
+      icon={IconSearch}
+      placeholder="Search fonts"
+      value={store.text}
+      onchange={(text) => store.setText(text)}
+      oncancel={store.text ? () => store.setText("") : undefined}
+      anchor={ANCHOR.search}
+      keys={shortcut("library.search")}
     />
 
     <div class="order">
@@ -59,36 +51,32 @@ in the sidebar.
     </div>
   </div>
 
-  <div class="group">
-    <span class="label">Size</span>
-    <div class="slider">
-      <Slider
-        label="Preview size"
-        {...PREVIEW_SIZE_LIMITS}
-        step={1}
-        value={store.state.previewSize}
-        onchange={(size) => store.setPreviewSize(size)}
-      />
-    </div>
+  <!-- Always this tall: the list never moves under the pointer -->
+  <div class="status">
+    <p class="said">
+      <span class="total" role="status">
+        {#if store.filtered}
+          {store.results.length.toLocaleString()} of
+        {/if}
+        {store.everything.total.toLocaleString()} fonts
+      </span>
 
-    <span class="label">Weight</span>
-    <div class="slider">
-      <Slider
-        label="Preview weight"
-        {...PREVIEW_WEIGHT_LIMITS}
-        stops={WEIGHTS}
-        value={style.weight}
-        onchange={(weight) => store.setPreviewWeight(weight)}
-      />
-    </div>
+      <!-- One line, cut short: the tooltip and the sidebar say the rest -->
+      {#if store.active}
+        <span class="active" {@attach tooltip(store.active)}>
+          {store.active}
+        </span>
+      {/if}
+    </p>
 
     <Button
-      pressed={style.italic}
-      hint="Preview in italic, where a font has one"
-      keys={shortcut("library.italic")}
-      onclick={() => store.setPreviewItalic(!style.italic)}
+      size="sm"
+      disabled={!store.filtered}
+      hint="Clear the search and every filter"
+      keys={shortcut("library.clear-filters")}
+      onclick={() => store.clearFilters()}
     >
-      Italic
+      Clear
     </Button>
   </div>
 </header>
@@ -96,14 +84,14 @@ in the sidebar.
 <style>
   .toolbar {
     display: grid;
-    gap: var(--space-md);
-    padding: var(--space-md) var(--space-lg);
+    gap: var(--space-sm);
+    padding: var(--space-md) var(--space-lg) var(--space-sm);
     border-bottom: var(--hairline) solid var(--line);
 
     background: var(--panel);
   }
 
-  .group {
+  .find {
     display: flex;
     align-items: center;
     gap: var(--space-md);
@@ -116,19 +104,39 @@ in the sidebar.
     width: 136px;
   }
 
-  .label {
+  .status {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    min-width: 0;
+    min-height: var(--control-sm);
+  }
+
+  /* How many are left and why: the room Clear leaves */
+  .said {
+    display: flex;
+    flex: 1;
+    align-items: baseline;
+    gap: var(--space-md);
+    min-width: 0;
+    margin: 0;
+  }
+
+  .total {
     flex: none;
 
     color: var(--ink-muted);
     font-size: var(--text-sm);
   }
 
-  /* The sliders share what the label and the button leave */
-  .slider {
-    display: flex;
-    flex: 1;
+  .active {
     min-width: 0;
-    max-width: 240px;
-    margin-right: var(--space-md);
+    overflow: hidden;
+
+    color: var(--accent);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 </style>

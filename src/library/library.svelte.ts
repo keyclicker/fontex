@@ -15,6 +15,7 @@ import {
   type Rating,
   type RatingRange,
   styleName,
+  type WeightNeed,
 } from "../catalog";
 import type { Fonts } from "../fonts/fonts.svelte";
 import { createSaver, loadSaved } from "../persist";
@@ -50,6 +51,10 @@ export const CATEGORY_LABELS: Record<Category, string> = {
   handwriting: "Handwriting",
 };
 
+/** Whether two rating ranges are the same; unset is a range too. */
+export const sameRange = (a?: RatingRange, b?: RatingRange): boolean =>
+  a?.min === b?.min && a?.max === b?.max;
+
 /** Names of the registered variation axes; others go by their tag. */
 export const AXIS_LABELS: Record<string, string> = {
   wght: "Weight",
@@ -69,11 +74,75 @@ const SCRIPT_LABELS: Record<string, string> = {
   symbols2: "Symbols 2",
 };
 
+/** An axis's name, from its tag: `wght` → `Weight`. */
+export const axisLabel = (tag: string): string => AXIS_LABELS[tag] ?? tag;
+
+/** A weight by name and number: `Extra light 200`. */
+export const weightLabel = (weight: number): string =>
+  `${styleName({ weight, italic: false })} ${weight}`;
+
 /** A script's name, from its id: `old-italic` → `Old italic`. */
 export function scriptLabel(script: string): string {
   const words = script.replace(/-/g, " ");
 
   return SCRIPT_LABELS[script] ?? words[0].toUpperCase() + words.slice(1);
+}
+
+/** What a set filter says, in a few words, by filter. */
+export type FilterWords = Partial<Record<FilterId, string>>;
+
+/** Each set filter of `filters` in a few words. */
+function describeFilters(filters: Filters, fonts: Fonts): FilterWords {
+  const words: FilterWords = {};
+  const { sources, rating, list, categories, variable } = filters;
+  const { italic, weights, axes, scripts } = filters;
+
+  if (sources) {
+    words.sources = sources
+      .map((id) => fonts.source(id)?.label ?? id)
+      .join(", ");
+  }
+
+  if (rating) {
+    const scope = RATING_SCOPES.find(({ range }) => sameRange(range, rating));
+
+    words.rating = `★ ${scope?.label ?? `${rating.min}–${rating.max}`}`;
+  }
+
+  if (list) words.list = fonts.userData.list(list)?.name ?? "A list";
+
+  if (categories) {
+    words.categories = categories.map((c) => CATEGORY_LABELS[c]).join(", ");
+  }
+
+  if (variable !== undefined) {
+    words.variable = variable ? "Variable" : "Static";
+  }
+
+  if (italic !== undefined) {
+    words.italic = italic ? "Italics" : "No italics";
+  }
+
+  if (weights) words.weights = describeWeights(weights);
+  if (axes) words.axes = axes.map(axisLabel).join(", ");
+  if (scripts) words.scripts = scripts.map(scriptLabel).join(", ");
+
+  return words;
+}
+
+/** `Light 300 to Black 900, 4+ weights`: what the weights must reach. */
+function describeWeights({ lightest, boldest, count }: WeightNeed): string {
+  const light = lightest && weightLabel(lightest);
+  const bold = boldest && weightLabel(boldest);
+
+  const reach =
+    light && bold
+      ? `${light} to ${bold}`
+      : light
+        ? `Down to ${light}`
+        : bold && `Up to ${bold}`;
+
+  return [reach, count && `${count}+ weights`].filter(Boolean).join(", ");
 }
 
 /** Everything that survives a reload. */
@@ -207,6 +276,14 @@ export class LibraryStore {
   /** What each filter's choices would show; see {@link Catalog.facets}. */
   readonly facets: Facets = $derived.by(() => this.fonts.facets(this.query));
 
+  /** The whole catalog, unfiltered: its size, and what is common. */
+  readonly everything: Facets = $derived.by(() => this.fonts.facets());
+
+  /** Each set filter in a few words. */
+  readonly described: FilterWords = $derived.by(() =>
+    describeFilters(this.state.filters, this.fonts),
+  );
+
   /** Rows the list shows at once, for paging; the list keeps it. */
   page = 1;
 
@@ -239,6 +316,22 @@ export class LibraryStore {
     const { catalog } = this.fonts;
 
     return this.state.pins.flatMap((id) => catalog.get(id) ?? []);
+  }
+
+  /** The words of some filters, joined; none of them set: nothing. */
+  summarize(...ids: FilterId[]): string | undefined {
+    const words = ids.flatMap((id) => this.described[id] ?? []);
+
+    return words.join(" · ") || undefined;
+  }
+
+  /** The search and every set filter in a few words; none: empty. */
+  get active(): string {
+    const text = this.text.trim();
+    const ids = Object.keys(this.described) as FilterId[];
+    const filters = this.summarize(...ids);
+
+    return [text && `“${text}”`, filters].filter(Boolean).join(" · ");
   }
 
   isPinned(familyId: string): boolean {
