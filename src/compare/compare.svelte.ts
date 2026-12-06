@@ -6,7 +6,6 @@
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
 
 import {
-  DEFAULT_FONT_ID,
   type FaceInfo,
   faceKey,
   type FaceStyle,
@@ -113,11 +112,16 @@ export interface Notice {
 const STATE_VERSION = 7;
 const STORAGE_KEY = "fontex:compare";
 
-// Why a saved font isn't in the catalog: in practice, a dropped file
-const GONE = new Error(
-  "It is gone from the catalog: a font loaded from a file lasts " +
-    "for one session.",
-);
+/**
+ * The family a fresh Compare shows, and where a variant goes whose
+ * saved family can't be had: the curated Inter. It comes over the
+ * network once, then from the font cache.
+ */
+export const DEFAULT_FONT_ID = "registry:inter";
+
+// Why a saved font isn't in the catalog: a file dropped in another
+// session, or a family its source no longer lists
+const GONE = new Error("It is no longer in the catalog.");
 
 export const SIZE_LIMITS = { min: 6, max: 320 } as const;
 
@@ -197,8 +201,9 @@ export function loadCompareState(): CompareState | null {
  * components read `state` and the getters, which are reactive.
  *
  * A variant names its family by catalog id. Loading one takes a
- * moment: until it is here the variant keeps showing what it had, or
- * after a reload the default font, and `loading` says what is coming.
+ * moment: until it is here the variant keeps showing what it had, and
+ * `loading` says what is coming. After a reload it has nothing to show
+ * until its font is in: see {@link CompareStore.font}.
  */
 export class CompareStore {
   readonly state: CompareState;
@@ -226,28 +231,14 @@ export class CompareStore {
 
   private readonly save = createSaver(STORAGE_KEY, () => this.state);
 
-  /**
-   * @param fallback - The loaded default font: what a variant shows
-   *   when its own font isn't there.
-   */
+  /** Starts loading the fonts `saved` names, or the default font. */
   constructor(
     private readonly fonts: Fonts,
-    private readonly fallback: LoadedFont,
     saved: CompareState | null,
   ) {
     this.state = $state(saved ?? defaultState());
-    this.loaded.set(fallback.id, fallback);
 
     this.restored = this.restore();
-    this.fit();
-  }
-
-  /** Load the default font, then build the store on it. */
-  static async open(
-    fonts: Fonts,
-    saved: CompareState | null,
-  ): Promise<CompareStore> {
-    return new CompareStore(fonts, await fonts.load(DEFAULT_FONT_ID), saved);
   }
 
   // --- Reads ---------------------------------------------------------
@@ -295,20 +286,29 @@ export class CompareStore {
 
   /** Axis tags of the fonts on screen, in first-seen order. */
   get axisTags(): string[] {
-    const tags = this.visible.flatMap((id) =>
-      this.font(id).axes.map((axis) => axis.tag),
+    const tags = this.visible.flatMap(
+      (id) => this.font(id)?.axes.map((axis) => axis.tag) ?? [],
     );
 
     return [...new Set(tags)];
   }
 
-  /** The font a variant renders in: its own, else the default. */
-  font(id: VariantId): LoadedFont {
-    return this.loaded.get(this.state.variants[id].fontId) ?? this.fallback;
+  /**
+   * The font a variant renders in. `undefined` while it has none: its
+   * saved family is still on its way, or couldn't be had; `loading`
+   * tells the two apart.
+   */
+  font(id: VariantId): LoadedFont | undefined {
+    return this.loaded.get(this.state.variants[id].fontId);
+  }
+
+  /** Name of a variant's family, whether its font is here or not. */
+  fontName(id: VariantId): string {
+    return this.font(id)?.label ?? this.nameOf(this.state.variants[id].fontId);
   }
 
   axis(id: VariantId, tag: string): FontAxis | undefined {
-    return this.font(id).axes.find((axis) => axis.tag === tag);
+    return this.font(id)?.axes.find((axis) => axis.tag === tag);
   }
 
   /** Whether `id` leaves `opsz` to the browser. */
@@ -354,7 +354,7 @@ export class CompareStore {
    * it has; nothing is synthesized.
    */
   missingStyle(id: VariantId): string | undefined {
-    const family = this.fonts.catalog.get(this.font(id).id);
+    const family = this.fonts.catalog.get(this.state.variants[id].fontId);
 
     // Only separate faces can be missing: an axis covers its range
     const snaps = (tag: string): boolean => !!this.axis(id, tag)?.stops;
@@ -374,7 +374,7 @@ export class CompareStore {
    * A drag along a variation axis stays on one face.
    */
   face(id: VariantId): FaceStyle {
-    const family = this.fonts.catalog.get(this.font(id).id);
+    const family = this.fonts.catalog.get(this.state.variants[id].fontId);
     if (!family) return { italic: false };
 
     return faceStyle(family, this.state.variants[id].axes);
@@ -386,7 +386,7 @@ export class CompareStore {
    */
   get faces(): readonly VariantId[] {
     const key = (id: VariantId): string =>
-      infoKey(this.font(id).id, this.face(id));
+      infoKey(this.state.variants[id].fontId, this.face(id));
 
     return this.visible.filter(
       (id, i, visible) =>
@@ -417,11 +417,11 @@ export class CompareStore {
    * the part that is known is returned.
    */
   info(id: VariantId, whole = false): KnownInfo {
-    const fontId = this.font(id).id;
-    const style = this.face(id);
+    // No font to read: it is on its way, or couldn't be had
+    if (!this.font(id)) return this.loading[id] ? undefined : null;
 
-    // The default font is standing in: the variant's own is on its way
-    if (fontId !== this.state.variants[id].fontId) return undefined;
+    const { fontId } = this.state.variants[id];
+    const style = this.face(id);
 
     const key = infoKey(fontId, style);
     const known = this.infos.get(key);
@@ -771,21 +771,19 @@ export class CompareStore {
       return font;
     } catch (error) {
       settle();
+      this.claim();
 
-      // A variant restored onto this family is back on the default
-      this.fit();
-      this.save();
-
-      const family = this.fonts.catalog.get(familyId);
-
-      if (family) this.fail(family.name, error);
-      else this.fail(familyId.slice(familyId.indexOf(":") + 1), GONE);
+      const gone = !this.fonts.catalog.get(familyId);
+      this.fail(this.nameOf(familyId), gone ? GONE : error);
 
       return null;
     }
   }
 
-  /** Load the fonts the saved variants name. */
+  /**
+   * Load the fonts the saved variants name. A variant whose family
+   * can't be had goes to the default one, as a fresh Compare starts.
+   */
   private async restore(): Promise<void> {
     const wanted = new Map<string, VariantId[]>();
 
@@ -797,7 +795,32 @@ export class CompareStore {
     }
 
     await Promise.all(
-      [...wanted].map(([fontId, targets]) => this.apply(targets, fontId)),
+      [...wanted].map(async ([fontId, targets]) => {
+        const font = await this.apply(targets, fontId);
+        if (font || fontId === DEFAULT_FONT_ID) return;
+
+        // Unless a font was picked for it in the meantime
+        const stranded = targets.filter(
+          (id) =>
+            this.state.variants[id].fontId === fontId && !this.loading[id],
+        );
+        if (stranded.length === 0) return;
+
+        for (const id of stranded) {
+          this.state.variants[id].fontId = DEFAULT_FONT_ID;
+        }
+
+        this.save();
+        await this.apply(stranded, DEFAULT_FONT_ID);
+      }),
+    );
+  }
+
+  /** A family's name; for one the catalog lacks, its id's slug. */
+  private nameOf(familyId: string): string {
+    return (
+      this.fonts.catalog.get(familyId)?.name ??
+      familyId.slice(familyId.indexOf(":") + 1)
     );
   }
 
@@ -890,11 +913,10 @@ export class CompareStore {
   private fit(): void {
     for (const id of VARIANT_IDS) {
       const variant = this.state.variants[id];
-
-      // Its saved font is still on the way: the values wait for it
-      if (this.loading[id] === variant.fontId) continue;
-
       const font = this.font(id);
+
+      // Its font is on its way, or couldn't be had: the values wait
+      if (!font) continue;
 
       const axes: Record<string, number> = {};
       for (const axis of font.axes) {
@@ -902,7 +924,6 @@ export class CompareStore {
         axes[axis.tag] = snapToAxis(axis, value);
       }
 
-      variant.fontId = font.id;
       variant.axes = axes;
       variant.size = clamp(variant.size, SIZE_LIMITS.min, SIZE_LIMITS.max);
     }
@@ -927,10 +948,10 @@ export class CompareStore {
     this.fonts.claim(this, [...used]);
 
     for (const id of this.loaded.keys()) {
-      if (!used.has(id) && id !== this.fallback.id) this.loaded.delete(id);
+      if (!used.has(id)) this.loaded.delete(id);
     }
 
-    this.forgetInfo((id) => !used.has(id) && id !== this.fallback.id);
+    this.forgetInfo((id) => !used.has(id));
   }
 }
 

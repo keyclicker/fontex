@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -22,16 +20,9 @@ import {
   family,
   feature,
   fontInfo,
+  interFile,
 } from "./fixtures";
 
-/** A real web font: one script subset of the bundled Inter. */
-function inter(subset: string): Uint8Array<ArrayBuffer> {
-  const dir = "node_modules/@fontsource-variable/inter/files";
-
-  return new Uint8Array(
-    readFileSync(`${dir}/inter-${subset}-opsz-normal.woff2`),
-  );
-}
 
 // ---------------------------------------------------------------------
 // Faces
@@ -219,8 +210,8 @@ describe("mergeInfo", () => {
   });
 
   it("reads the script subsets of a real web font as one face", async () => {
-    const latin = await readFace([inter("latin")]);
-    const both = await readFace([inter("latin"), inter("cyrillic")]);
+    const latin = await readFace([interFile("latin")]);
+    const both = await readFace([interFile("latin"), interFile("cyrillic")]);
 
     const cyrillic = both.coverage.count - latin.coverage.count;
 
@@ -256,7 +247,7 @@ describe("WebFonts.info", () => {
     vi.stubGlobal("fetch", async (url: string) => {
       requests.push(url);
 
-      return new Response(inter(url === CYRILLIC ? "cyrillic" : "latin"));
+      return new Response(interFile(url === CYRILLIC ? "cyrillic" : "latin"));
     });
 
     const storage = new FakeCacheStorage();
@@ -295,7 +286,7 @@ describe("WebFonts.info", () => {
   it("says so when the family has no such face", async () => {
     const fonts = new WebFonts();
 
-    vi.stubGlobal("fetch", async () => new Response(inter("latin")));
+    vi.stubGlobal("fetch", async () => new Response(interFile("latin")));
 
     await expect(
       fonts.info(

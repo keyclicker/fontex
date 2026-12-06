@@ -13,7 +13,6 @@ the font cache holds.
   import {
     IconAdd,
     IconAllFonts,
-    IconBundled,
     type IconComponent,
     IconCurated,
     IconDelete,
@@ -58,7 +57,6 @@ the font cache holds.
     google: IconGoogle,
     system: IconSystem,
     user: IconUserFonts,
-    bundled: IconBundled,
   };
 
   /** What stands in for the count of a source that can't list. */

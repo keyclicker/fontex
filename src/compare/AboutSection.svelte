@@ -71,7 +71,10 @@ Its named instances are actions: picking one moves the axis knobs.
   /** A variant's axis values as its text is drawn, auto `opsz` included. */
   function valuesOf(id: VariantId): Record<string, number> {
     return Object.fromEntries(
-      store.font(id).axes.map(({ tag }) => [tag, store.axisValue(id, tag)]),
+      (store.font(id)?.axes ?? []).map(({ tag }) => [
+        tag,
+        store.axisValue(id, tag),
+      ]),
     );
   }
 </script>

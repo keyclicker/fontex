@@ -291,7 +291,7 @@ characters scrolls like a small one.
     });
 
     return lacking
-      .map((id) => `not in ${store.font(id).label} (${id.toUpperCase()})`)
+      .map((id) => `not in ${store.fontName(id)} (${id.toUpperCase()})`)
       .join(", ");
   }
 

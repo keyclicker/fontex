@@ -24,9 +24,10 @@ npm run check:registry  # fetch every registry font, check its axes
 
 Svelte 5, TypeScript, Vite; the font reader is Rust, compiled to
 WebAssembly. `dist/index.html` is the whole app: scripts, styles, the
-bundled fonts, the font core and the Google Fonts listing are
-inlined. Web fonts are fetched when a family is shown, and stored
-once it is opened; see [Caching](#caching).
+UI's own fonts, the font core and the Google Fonts listing are
+inlined. No font to explore is: every one comes from the catalog,
+fetched when a family is shown and stored once it is opened; see
+[Caching](#caching).
 
 `dev`, `check`, `build` and `test` build the font core first, so they
 need Rust: see [Font core](#font-core).
@@ -44,7 +45,6 @@ UI reaches a font.
 | Google Fonts | 1,961 families from `google-fonts.json`            |
 | System       | Installed fonts, via the Local Font Access API     |
 | My fonts     | Files (session only) and URLs (fetched on reload)  |
-| Built in     | Inter, Literata, Source Serif 4, inlined           |
 
 - **Curated wins**: a registry family replaces the Google one it
   names. Inter is the full upstream build, not Google's cut.
@@ -62,7 +62,8 @@ UI reaches a font.
 - **User data**: a rating of one to five stars, a note and named
   lists per family, in `localStorage`. The document is versioned, and
   one from an older version is migrated when it is opened, not
-  dropped.
+  dropped. An entry for a family no source lists, such as a dropped
+  file's, stays in it unseen.
 
 ## Caching
 
@@ -150,7 +151,9 @@ Building it needs `cargo` with the `wasm32-unknown-unknown` target
 CLI at the version `core/Cargo.lock` pins, from `PATH` or from
 nixpkgs. `scripts/build-core.mjs` finds them, says what is missing,
 and writes `src/core/pkg/` (not committed). The test fonts in
-`core/tests/fixtures/` are made by `make.py` there.
+`core/tests/fixtures/` are made by `make.py` there. Tests that need a
+real web font read Inter's subsets from `@fontsource-variable/inter`,
+a package for tests alone.
 
 ## Font information
 
@@ -165,7 +168,6 @@ reactive faces.
 | Google Fonts | The same; one file per script, merged              |
 | System       | The Local Font Access API; the face's own file     |
 | My fonts     | Read once, when the file or URL was added          |
-| Built in     | The page's own `@font-face` rules                  |
 
 - **A face, not a family**: the upright and the italic, and each
   weight of a static family, are files of their own with features
@@ -217,7 +219,13 @@ reactive faces.
   and Escape work. Recent families come first, then those with three
   stars or more, best first; one- and two-star families come last.
   The font loads, then lands on A, B or both, as the knob is
-  linked. A and B come back after a reload.
+  linked. A and B come back after a reload; one whose family can't
+  be had goes to the default.
+- **Default**: a fresh Compare shows the curated Inter. The first
+  time it comes over the network, then from the font cache.
+- **No font yet**: a variant shows nothing until its own font is in,
+  never another font in its place. With no font on screen the stage
+  says which family is loading, or why none came.
 - **Static families**: the weight knob snaps to the weights the
   family has, italic is a switch. Nothing is synthesized; a missing
   style is named under the knob.
@@ -419,6 +427,9 @@ keymap, and `npm test` fails when they are out of step.
 - **After a clear**, a family that was on screen stays loaded, and is
   stored again only when it next loads from the network. Kept
   families download again when they are opened, not by themselves.
+- **A first run offline** has nothing to show in Compare: the
+  default font isn't stored yet. A system font, a file or a reload
+  once the network is back gets past it.
 - **The browser owns the disk**: under storage pressure it may drop
   the cache, kept fonts included.
 - **An installed static font** swapped under the same names keeps its
@@ -471,8 +482,8 @@ The UI is set in Geist and Geist Mono. Both themes are defined in
 
 ## License
 
-[AGPL-3.0-only](LICENSE). Bundled fonts (Geist, Geist Mono, Inter,
-Literata, Source Serif 4) are under the SIL Open Font License 1.1.
+[AGPL-3.0-only](LICENSE). The UI's fonts (Geist, Geist Mono) are
+under the SIL Open Font License 1.1.
 Icons are [Lucide](https://lucide.dev), ISC.
 
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->

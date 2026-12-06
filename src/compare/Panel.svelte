@@ -179,7 +179,7 @@ switch, and facts to read.
 
     return (
       without &&
-      `${store.font(without).label} states no ${height}: sizes stay as set.`
+      `${store.fontName(without)} states no ${height}: sizes stay as set.`
     );
   });
 

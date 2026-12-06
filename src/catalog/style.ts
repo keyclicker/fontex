@@ -146,25 +146,6 @@ export function weightDescriptor(
 }
 
 /**
- * One style per font file of a family: every static weight, upright
- * and italic, or one per variable face.
- */
-export function faceStyles(
-  family: Family,
-): { weight: number; italic: boolean }[] {
-  const variable = family.axes?.some((axis) => axis.tag === "wght");
-
-  /** A variable face holds every weight: any one of them names it. */
-  const faces = (weights: number[], italic: boolean) =>
-    (variable ? weights.slice(0, 1) : weights).map((weight) => ({
-      weight,
-      italic,
-    }));
-
-  return [...faces(family.weights, false), ...faces(family.italics, true)];
-}
-
-/**
  * The weights a variable family is usually named at: every hundred
  * its `wght` axis covers, or regular alone without one.
  */

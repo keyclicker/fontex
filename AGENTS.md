@@ -10,6 +10,9 @@ reader compiled to WebAssembly. Overview: `README.md`.
 - Check UI changes in a real browser, in both themes.
 - Build UI from `src/ui/`: its tokens, icons and components, one
   component per job.
+- No font to explore is compiled into the app: every one comes from
+  the catalog. The app imports only Geist (the UI's fonts);
+  `@fontsource-variable/inter` is for tests alone (`interFile`).
 - Reach fonts through `Fonts` (`src/fonts/fonts.svelte.ts`) only.
   `src/catalog/` stays free of Svelte and of UI.
 - Whatever draws in a family's own font claims it with `Fonts.claim`,

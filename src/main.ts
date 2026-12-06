@@ -4,11 +4,6 @@
 import "@fontsource-variable/geist/wght.css";
 import "@fontsource-variable/geist-mono/wght.css";
 
-// One `opsz.css` per entry of the catalog's `BUNDLED_FONTS`
-import "@fontsource-variable/inter/opsz.css";
-import "@fontsource-variable/literata/opsz.css";
-import "@fontsource-variable/source-serif-4/opsz.css";
-
 import "./ui/tokens.css";
 import "./ui/base.css";
 
@@ -30,7 +25,7 @@ async function main(): Promise<void> {
   const shell = new Shell();
 
   const fonts = await Fonts.open();
-  const compare = await CompareStore.open(fonts, loadCompareState());
+  const compare = new CompareStore(fonts, loadCompareState());
   const library = new LibraryStore(fonts);
 
   const grace = new Promise((done) => setTimeout(done, RESTORE_GRACE_MS));
