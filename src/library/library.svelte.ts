@@ -91,6 +91,16 @@ export function scriptLabel(script: string): string {
 /** What a set filter says, in a few words, by filter. */
 export type FilterWords = Partial<Record<FilterId, string>>;
 
+// The search's id among the things that narrow the list
+const SEARCH = "search";
+
+/** One thing that narrows the list: the search, or a set filter. */
+export interface Narrowing {
+  id: FilterId | typeof SEARCH;
+  /** In a few words, e.g. `Sans serif, Serif`. */
+  label: string;
+}
+
 /** Each set filter of `filters` in a few words. */
 function describeFilters(filters: Filters, fonts: Fonts): FilterWords {
   const words: FilterWords = {};
@@ -325,13 +335,19 @@ export class LibraryStore {
     return words.join(" · ") || undefined;
   }
 
-  /** The search and every set filter in a few words; none: empty. */
-  get active(): string {
+  /** The search, then every set filter: what narrows the list. */
+  get narrowing(): Narrowing[] {
     const text = this.text.trim();
     const ids = Object.keys(this.described) as FilterId[];
-    const filters = this.summarize(...ids);
 
-    return [text && `“${text}”`, filters].filter(Boolean).join(" · ");
+    const search: Narrowing[] = text
+      ? [{ id: SEARCH, label: `“${text}”` }]
+      : [];
+
+    return [
+      ...search,
+      ...ids.map((id) => ({ id, label: this.described[id] ?? "" })),
+    ];
   }
 
   isPinned(familyId: string): boolean {
@@ -361,6 +377,12 @@ export class LibraryStore {
   }
 
   /** Drop the search and every filter. */
+  /** Drop one thing that narrows the list; see {@link narrowing}. */
+  dropNarrowing(id: Narrowing["id"]): void {
+    if (id === SEARCH) this.setText("");
+    else this.setFilter(id, undefined);
+  }
+
   clearFilters(): void {
     this.text = "";
     this.state.filters = {};

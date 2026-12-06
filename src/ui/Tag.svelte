@@ -1,21 +1,42 @@
 <!--
 @component
 A small label that classifies the thing beside it, e.g. a font's
-source.
+source. With `onremove` it also holds a setting that can be dropped,
+e.g. a filter in force.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+
+  import Icon from "./Icon.svelte";
+  import { IconClear } from "./icons";
 
   interface Props {
     children: Snippet;
     /** `accent` marks the one that deserves a second look. */
     tone?: "plain" | "accent";
+    /** Adds a button that drops what the tag stands for. */
+    onremove?: () => void;
+    /** Names that button, e.g. `Remove the filter Serif`. */
+    removeLabel?: string;
   }
 
-  let { children, tone = "plain" }: Props = $props();
+  let { children, tone = "plain", onremove, removeLabel }: Props = $props();
 </script>
 
-<span class="tag" data-tone={tone}>{@render children()}</span>
+<span class="tag" data-tone={tone} class:removable={onremove}>
+  {@render children()}
+
+  {#if onremove}
+    <button
+      type="button"
+      class="remove"
+      aria-label={removeLabel}
+      onclick={onremove}
+    >
+      <Icon icon={IconClear} size="sm" />
+    </button>
+  {/if}
+</span>
 
 <style>
   .tag {
@@ -36,5 +57,42 @@ source.
     border-color: transparent;
     background: var(--accent-wash);
     color: var(--accent);
+  }
+
+  /* --- Removable ---------------------------------------------------- */
+
+  .removable {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2xs);
+    padding-right: 0;
+
+    font-size: var(--text-sm);
+    line-height: 18px;
+  }
+
+  .remove {
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+
+    background: none;
+    color: inherit;
+    cursor: pointer;
+    opacity: 0.7;
+  }
+
+  .remove:hover {
+    background: color-mix(in srgb, currentColor 14%, transparent);
+    opacity: 1;
+  }
+
+  .remove :global(svg.icon) {
+    width: 10px;
+    height: 10px;
   }
 </style>
