@@ -209,7 +209,8 @@ reactive faces.
   canvas, transforms or forced smoothing, and none of the UI's own
   type settings. Knobs write `font-variation-settings`, `font-weight`,
   `font-style`, `font-size` and `font-optical-sizing`, at most once
-  per frame, and never recreate an element.
+  per frame, and never recreate an element. The legend above the
+  text is written in that frame too.
 - **A/B**: each knob holds a value per variant. The link button on a
   knob shares one value; unlinked, the knob splits into two lanes.
 - **Font picker**: type to search the whole catalog; arrows, Enter
@@ -226,6 +227,26 @@ reactive faces.
 - **Overlay**: `Tint` and `Difference` blend the two layers, which may
   cost subpixel antialiasing. `Flip` shows one at a time, untouched;
   `X` flips.
+- **Align**: while A and B both show, their text can be laid out
+  together. `Lines`: a line holds the same words in both, each font
+  spacing them its own way. `Words`: a word starts at the same place
+  in both. `Letters`: a character sits in the same slot in both,
+  centred, with no kerning or ligatures across slots. In all three
+  the lines and baselines of A and B coincide: every line is set in
+  both fonts, one of them unseen. `Natural`, the default, leaves
+  each to wrap alone.
+- **How it aligns**: the browser shapes and draws all of it. Every
+  distinct word or character sits once per variant in a hidden probe,
+  measured once per frame before the frame's styles are written. The
+  shared line breaks and the room a narrower twin needs follow from
+  that, so the sample is laid out once per frame. `Lines` keeps a
+  paragraph one run of text and takes any sample. `Words` and
+  `Letters` need an element per unit and stop at 240 words and 300
+  characters, where a knob drag still holds the display rate; the
+  stage says how much it left out.
+- **Size matching**: `x-height` or `Cap height` sets B at the font
+  size where that height equals A's, by the fonts' own metrics. The
+  legend shows the size B is set in.
 - **Own fonts**: load a file (button or drop) or a URL: TTF, OTF,
   WOFF, WOFF2, or a collection's first face. Axes come from the
   font's `fvar` table, so every axis gets a knob.
@@ -335,6 +356,11 @@ keymap, and `npm test` fails when they are out of step.
 | `F` | Overlay as flip |
 | `X` | Flip between A and B |
 | `Shift+X` | Swap A and B |
+| `1` | Align naturally, each on its own |
+| `2` | Align by lines |
+| `3` | Align by words |
+| `4` | Align by letters |
+| `M` | Match B's size to A: off, x-height, cap height |
 | `A` | Pick the font of A |
 | `B` | Pick the font of B |
 | `E` | Edit the sample text |
@@ -371,6 +397,11 @@ keymap, and `npm test` fails when they are out of step.
 - **A variable face past the first of a collection** can't be
   registered from its file: Chromium takes only the first. It renders
   as installed, at its named instances, without axis knobs.
+- **A word wider than a line** wraps by itself in A and in B while
+  the text is aligned: its paragraph stays as tall in both, its lines
+  don't pair up. `Letters` breaks such a word at the same places.
+- **Size matching reads the font's static metrics** (`OS/2`): an axis
+  that moves the x-height, such as optical size, isn't followed.
 - **Characters have no names**: the Unicode name table weighs more
   than the font core. A character is identified by code point, block
   and general category.
@@ -425,7 +456,8 @@ The UI is set in Geist and Geist Mono. Both themes are defined in
 | `core/`            | Font core: the Rust crate and its tests   |
 | `src/core/`        | Font core: `readFont` and its types       |
 | `src/library/`     | Library mode: store, sidebar, list, pane  |
-| `src/compare/`     | Compare mode: store, panel, knobs, stage  |
+| `src/compare/`     | Compare mode: store, panel, knobs, stage, |
+|                    | alignment (`align.ts`, `fit.ts`)          |
 | `src/persist.ts`   | Versioned state in `localStorage`         |
 | `scripts/`         | Snapshot writers, font core build         |
 | `tests/`           | Catalog, cache, stores, keymap, reader    |

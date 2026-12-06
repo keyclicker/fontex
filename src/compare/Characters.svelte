@@ -81,7 +81,7 @@ characters scrolls like a small one.
   let width = $state(0);
 
   const size = $derived(
-    Math.max(...ids.map((id) => store.state.variants[id].size)),
+    Math.max(...ids.map((id) => store.size(id))),
   );
 
   // A split draws the two variants apart, in the direction it is set to

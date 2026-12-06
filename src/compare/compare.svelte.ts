@@ -17,6 +17,7 @@ import {
 } from "../catalog";
 import type { Fonts } from "../fonts/fonts.svelte";
 import { createSaver, loadSaved } from "../persist";
+import { type AlignMode, matchedSize, type SizeMatch } from "./align";
 import { DEFAULT_TEXT } from "./samples";
 
 // ---------------------------------------------------------------------
@@ -69,6 +70,10 @@ export interface CompareState {
   overlay: OverlayStyle;
   /** The variant the Flip overlay currently shows. */
   shown: VariantId;
+  /** How A's text is laid against B's while both show. */
+  align: AlignMode;
+  /** The height B is scaled to share with A while both show. */
+  match: SizeMatch;
   /** Knob key → whether A and B share its value. Missing: linked. */
   links: Record<string, boolean>;
   variants: Record<VariantId, Variant>;
@@ -93,7 +98,7 @@ export interface Notice {
   failed: boolean;
 }
 
-const STATE_VERSION = 5;
+const STATE_VERSION = 6;
 const STORAGE_KEY = "fontex:compare";
 
 // Why a saved font isn't in the catalog: in practice, a dropped file
@@ -147,6 +152,8 @@ function defaultState(): CompareState {
     split: "columns",
     overlay: "tint",
     shown: "a",
+    align: "natural",
+    match: "off",
 
     // Start with something to compare: auto against the axis default
     links: { [axisKey("opsz")]: false },
@@ -243,6 +250,31 @@ export class CompareStore {
     return compare === "overlay" ? overlay : compare;
   }
 
+  /** How the sample is aligned: each variant on its own unless both show. */
+  get alignment(): AlignMode {
+    return this.comparing ? this.state.align : "natural";
+  }
+
+  /**
+   * The size that size matching sets B in, so that it stands as tall
+   * as A. `undefined` while matching is off, B is not on screen, or a
+   * font's metrics are unread or don't state the height.
+   */
+  get matchedSize(): number | undefined {
+    const { match, variants } = this.state;
+    if (!this.comparing || match === "off") return undefined;
+
+    const a = this.info("a")?.metrics;
+    const b = this.info("b")?.metrics;
+
+    return a && b && matchedSize(variants.a.size, a, b, match);
+  }
+
+  /** The font size a variant is set in: its own, or B's matched one. */
+  size(id: VariantId): number {
+    return (id === "b" && this.matchedSize) || this.state.variants[id].size;
+  }
+
   /** The variants on screen. */
   get visible(): readonly VariantId[] {
     return this.comparing ? VARIANT_IDS : VARIANT_IDS.slice(0, 1);
@@ -277,7 +309,7 @@ export class CompareStore {
     const axis = this.axis(id, tag);
 
     if (axis && tag === "opsz" && variant.autoOpsz) {
-      return clamp(variant.size, axis.min, axis.max);
+      return clamp(this.size(id), axis.min, axis.max);
     }
 
     return variant.axes[tag] ?? 0;
@@ -418,6 +450,16 @@ export class CompareStore {
 
   show(id: VariantId): void {
     this.state.shown = id;
+    this.save();
+  }
+
+  setAlign(mode: AlignMode): void {
+    this.state.align = mode;
+    this.save();
+  }
+
+  setMatch(match: SizeMatch): void {
+    this.state.match = match;
     this.save();
   }
 
