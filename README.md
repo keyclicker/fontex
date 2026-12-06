@@ -1,7 +1,7 @@
 # Fontex
 
 Variable font tester: text, weight, size and optical size knobs, with
-A/B compare side by side or overlaid.
+A/B compare split or overlaid.
 
 ```sh
 npm install
@@ -21,11 +21,16 @@ fonts (Inter, Literata, Source Serif 4) are inlined.
   at most once per frame.
 - **A/B**: each knob holds a value per variant. `A = B` links them;
   `A ≠ B` splits the knob into two lanes.
+- **Split**: `Columns` puts A left of B, `Rows` puts A above B. A
+  stage under 720px wide shows rows either way. Column A is a whole
+  number of pixels wide, so both sides rasterize alike.
 - **Overlay**: `Tint` and `Difference` blend the two layers, which may
   cost subpixel antialiasing. `Flip` shows one at a time, untouched.
 - **Fonts**: load a file (button or drop) or a URL. Axes come from the
   font's `fvar` table, so every axis gets a knob. URL fonts are
   fetched again on reload; file fonts last for the session.
+- **Panel**: drag the line beside it to resize (arrow keys work too),
+  `Dock left`/`Dock right` moves it. Below 760px it sits on top.
 - **WOFF2** needs a browser whose `DecompressionStream` knows Brotli.
   TTF, OTF and WOFF work everywhere.
 
@@ -35,7 +40,7 @@ fonts (Inter, Literata, Source Serif 4) are inlined.
 | ----------------- | --------------------------------------- |
 | `src/fonts/`      | `fvar` reader, font library             |
 | `src/state.ts`    | State model, store, persistence         |
-| `src/ui/`         | Panel, knobs, stage, drop target        |
+| `src/ui/`         | Panel, knobs, divider, stage, drop zone |
 | `tests/`          | Reader tests, bundled-axes check        |
 
 ## License

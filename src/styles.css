@@ -2,8 +2,9 @@
 /* Tokens                                                             */
 /* ------------------------------------------------------------------ */
 
+/* `--panel-width` and the `data-*` choices on the root come from JS */
 :root {
-  --panel-width: 336px;
+  --stage-min: 360px;
   --gutter: 48px;
   --ui-font: "Inter Variable", system-ui, sans-serif;
 }
@@ -63,8 +64,7 @@
 }
 
 body {
-  display: grid;
-  grid-template-columns: var(--panel-width) minmax(0, 1fr);
+  display: flex;
   height: 100dvh;
   margin: 0;
 
@@ -92,8 +92,9 @@ textarea {
 /* ------------------------------------------------------------------ */
 
 .panel {
+  flex: none;
+  width: min(var(--panel-width), 100% - var(--stage-min));
   overflow-y: auto;
-  border-right: 1px solid var(--line);
 }
 
 .panel > * {
@@ -133,6 +134,9 @@ textarea {
 .stack {
   display: grid;
   gap: 10px;
+
+  /* Let the content shrink with a narrow panel */
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .knobs {
@@ -241,7 +245,8 @@ textarea {
 }
 
 .chips,
-.loaders {
+.loaders,
+.head-tools {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -264,6 +269,7 @@ textarea {
 .knob {
   display: grid;
   gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .knob-head {
@@ -404,12 +410,40 @@ textarea {
 }
 
 /* ------------------------------------------------------------------ */
+/* Divider                                                            */
+/* ------------------------------------------------------------------ */
+
+.divider {
+  position: relative;
+  z-index: 2;
+
+  flex: none;
+  width: 1px;
+  background: var(--line);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+/* A grab area wider than the line */
+.divider::before {
+  position: absolute;
+  inset: 0 -4px;
+  content: "";
+}
+
+.divider:is(:hover, :active) {
+  background: var(--muted);
+}
+
+/* ------------------------------------------------------------------ */
 /* Stage                                                              */
 /* ------------------------------------------------------------------ */
 
 .stage {
   display: flex;
+  flex: 1;
   flex-direction: column;
+  min-width: 0;
   overflow: auto;
   container-type: inline-size;
 
@@ -477,13 +511,7 @@ textarea {
   display: none;
 }
 
-/* --- Side by side ------------------------------------------------- */
-
-.stage[data-view="split"] :is(.legend, .sheet) {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  padding: 0;
-}
+/* --- Split: rows -------------------------------------------------- */
 
 .stage[data-view="split"] .sheet {
   align-content: stretch;
@@ -491,32 +519,36 @@ textarea {
 
 .stage[data-view="split"] .layer {
   grid-area: auto;
+  padding-bottom: 40px;
 }
 
-.stage[data-view="split"] .chip {
-  padding-inline: var(--gutter);
+.stage[data-view="split"] .layer[data-variant="b"] {
+  border-top: 1px solid var(--stage-line);
 }
 
-.stage[data-view="split"] :is(.layer, .chip)[data-variant="b"] {
-  border-left: 1px solid var(--stage-line);
-}
+/* --- Split: columns, in a stage wide enough for two ------------- */
 
-/* Too narrow for columns: stack the variants */
-@container (max-width: 720px) {
-  .stage[data-view="split"] :is(.legend, .sheet) {
-    grid-template-columns: 1fr;
+@container (width > 720px) {
+  .stage[data-view="split"][data-split="columns"] :is(.legend, .sheet) {
+    display: grid;
+    padding: 0;
+
+    /* Whole pixels for A, so B rasterizes at the same subpixel phase */
+    grid-template-columns: round(down, 50%, 1px) 1fr;
   }
 
-  .stage[data-view="split"] .layer {
-    padding-bottom: 40px;
+  .stage[data-view="split"][data-split="columns"] .layer {
+    padding-bottom: 96px;
   }
 
-  .stage[data-view="split"] :is(.layer, .chip)[data-variant="b"] {
-    border-left: 0;
+  .stage[data-view="split"][data-split="columns"] .chip {
+    padding-inline: var(--gutter);
   }
 
-  .stage[data-view="split"] .layer[data-variant="b"] {
-    border-top: 1px solid var(--stage-line);
+  .stage[data-view="split"][data-split="columns"]
+    :is(.layer, .chip)[data-variant="b"] {
+    border-top: 0;
+    border-left: 1px solid var(--stage-line);
   }
 }
 
@@ -576,6 +608,16 @@ textarea {
 }
 
 /* ------------------------------------------------------------------ */
+/* Wide screens: panel on its chosen side                             */
+/* ------------------------------------------------------------------ */
+
+@media (width > 760px) {
+  :root[data-panel-side="right"] body {
+    flex-direction: row-reverse;
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* Narrow screens: panel on top                                       */
 /* ------------------------------------------------------------------ */
 
@@ -585,14 +627,19 @@ textarea {
   }
 
   body {
-    grid-template-columns: minmax(0, 1fr);
+    flex-direction: column;
     height: auto;
     min-height: 100dvh;
   }
 
   .panel {
+    width: auto;
     overflow: visible;
-    border-right: 0;
+  }
+
+  .divider,
+  .dock-toggle {
+    display: none;
   }
 
   .stage {
