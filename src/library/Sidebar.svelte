@@ -7,14 +7,15 @@ deleted here), and what the fonts are: category, styles, axes and
 scripts. Last, what the font cache holds. The search is above the
 list.
 
-Each choice counts what it would show, the other filters as they are.
+A listed choice counts what it would show, the other filters as they
+are.
 -->
 <script lang="ts">
   import {
     CATEGORIES,
     type FilterId,
     type Filters,
-    type RatingRange,
+    type Rating,
     styleName,
     UNKNOWN,
     type WeightNeed,
@@ -35,7 +36,6 @@ Each choice counts what it would show, the other filters as they are.
     IconList,
     IconLocked,
     IconRename,
-    IconStar,
     IconSystem,
     IconUnavailable,
     IconUnrated,
@@ -46,6 +46,7 @@ Each choice counts what it would show, the other filters as they are.
   import Segmented, { type Segment } from "../ui/Segmented.svelte";
   import Select, { type Choice } from "../ui/Select.svelte";
   import Spinner from "../ui/Spinner.svelte";
+  import Stars from "../ui/Stars.svelte";
   import TextField from "../ui/TextField.svelte";
   import { tooltip } from "../ui/tooltip.svelte";
   import {
@@ -53,9 +54,14 @@ Each choice counts what it would show, the other filters as they are.
     axisLabel,
     CATEGORY_LABELS,
     type LibraryStore,
-    RATING_SCOPES,
+    RATING_SIGNS,
+    type RatingRule,
+    ratingRange,
+    ratingRule,
+    ratingStars,
     sameRange,
     scriptLabel,
+    UNRATED,
     weightLabel,
   } from "./library.svelte";
   import Preview from "./Preview.svelte";
@@ -120,15 +126,44 @@ Each choice counts what it would show, the other filters as they are.
   // Rating
   // -------------------------------------------------------------------
 
-  /** Families rated within a range, the other filters as they are. */
-  function rated({ min, max }: RatingRange): number {
-    let total = 0;
+  const RULES: readonly Segment<RatingRule>[] = [
+    { value: "min", label: RATING_SIGNS.min, hint: "At least this many stars" },
+    {
+      value: "max",
+      label: RATING_SIGNS.max,
+      hint: "At most this many stars, of the rated fonts",
+    },
+    { value: "exact", label: RATING_SIGNS.exact, hint: "Exactly this many" },
+  ];
 
-    for (let stars = min; stars <= max; stars++) {
-      total += count("rating", String(stars));
-    }
+  // The rule outlives its stars: clearing them keeps the sign chosen
+  let rule = $state<RatingRule>(savedRule() ?? "min");
 
-    return total;
+  /** The rule the saved filter reads as, when the app opens. */
+  function savedRule(): RatingRule | undefined {
+    const { rating } = store.state.filters;
+
+    return rating && ratingRule(rating);
+  }
+
+  const unrated = $derived(sameRange(filters.rating, UNRATED));
+
+  /** The stars the filter asks for; none while it is off or on unrated. */
+  const stars = $derived(
+    filters.rating && !unrated ? ratingStars(filters.rating, rule) : 0,
+  );
+
+  /** Ask for `rating` stars under the rule; 0 drops the filter. */
+  function setStars(rating: Rating): void {
+    store.setFilter("rating", rating ? ratingRange(rule, rating) : undefined);
+  }
+
+  /** Change the rule, and read the stars that are set under it. */
+  function setRule(next: RatingRule): void {
+    const set = stars;
+
+    rule = next;
+    if (set) setStars(set);
   }
 
   // -------------------------------------------------------------------
@@ -352,19 +387,31 @@ Each choice counts what it would show, the other filters as they are.
   </div>
 </PanelSection>
 
-<PanelSection title="Rating" {...section("rating")}>
-  <div class="nav">
-    {#each RATING_SCOPES as { label, range } (label)}
-      {@const current = sameRange(filters.rating, range)}
+<PanelSection
+  title="Rating"
+  summary={sectionSummary("rating")}
+  {...section("rating")}
+>
+  {#snippet actions()}
+    <IconButton
+      icon={IconUnrated}
+      label="Only fonts without a rating"
+      size="sm"
+      pressed={unrated}
+      onclick={() => toggle("rating", UNRATED, unrated)}
+    />
+  {/snippet}
 
-      <NavItem
-        icon={range.max ? IconStar : IconUnrated}
-        {label}
-        count={rated(range)}
-        {current}
-        onclick={() => toggle("rating", range, current)}
-      />
-    {/each}
+  <!-- One row, as a photo library filters: a rule, then its stars -->
+  <div class="rating">
+    <Segmented
+      label="Rating is"
+      segments={RULES}
+      value={rule}
+      onchange={setRule}
+    />
+
+    <Stars value={stars} onchange={setStars} />
   </div>
 </PanelSection>
 
@@ -563,6 +610,19 @@ Each choice counts what it would show, the other filters as they are.
   }
 
   /* --- Filters ------------------------------------------------------- */
+
+  /* One row; a sidebar at its narrowest puts the stars under the rule */
+  .rating {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-xs) var(--space-md);
+  }
+
+  /* The rule is as wide as its three signs, not the row */
+  .rating :global(.segmented) {
+    flex: none;
+  }
 
   .needs {
     display: grid;

@@ -12,7 +12,13 @@ import {
   UserSource,
 } from "../src/catalog";
 import { Fonts } from "../src/fonts/fonts.svelte";
-import { LibraryStore, RATING_SCOPES } from "../src/library/library.svelte";
+import {
+  LibraryStore,
+  ratingRange,
+  ratingRule,
+  ratingStars,
+  UNRATED,
+} from "../src/library/library.svelte";
 import { FakeSource, family } from "./catalog/fixtures";
 
 const WGHT = { tag: "wght", min: 100, default: 400, max: 900 };
@@ -259,14 +265,39 @@ describe("LibraryStore", () => {
     ]);
   });
 
-  it("offers rating scopes that leave no rating out", () => {
-    for (const rating of [0, ...RATINGS]) {
-      const scopes = RATING_SCOPES.filter(
-        ({ range }) => rating >= range.min && rating <= range.max,
-      );
+  it("reads a rating filter back as the rule and stars that made it", () => {
+    for (const rule of ["min", "max", "exact"] as const) {
+      for (const stars of RATINGS) {
+        const range = ratingRange(rule, stars);
+        const read = ratingRule(range);
 
-      expect(scopes.length, `${rating} stars`).toBeGreaterThan(0);
+        // Two rules can give one range: the reading must give it again
+        expect(read, `${rule} ${stars}`).toBeDefined();
+        expect(ratingRange(read!, ratingStars(range, read!))).toEqual(range);
+
+        expect(range.min, "no rule shows unrated fonts").toBeGreaterThan(0);
+      }
     }
+
+    expect(ratingRule(UNRATED)).toBeUndefined();
+  });
+
+  it("names a rating filter by its sign and stars", async () => {
+    const { store } = await openLibrary();
+    const label = (): string | undefined =>
+      store.narrowing.find(({ id }) => id === "rating")?.label;
+
+    store.setFilter("rating", ratingRange("min", 4));
+    expect(label()).toBe("★ ≥ 4");
+
+    store.setFilter("rating", ratingRange("max", 2));
+    expect(label()).toBe("★ ≤ 2");
+
+    store.setFilter("rating", ratingRange("exact", 3));
+    expect(label()).toBe("★ = 3");
+
+    store.setFilter("rating", UNRATED);
+    expect(label()).toBe("Unrated");
   });
 
   it("rates a family, and clears the rating with 0", async () => {
