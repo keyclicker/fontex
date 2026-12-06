@@ -218,7 +218,7 @@ The header adds a layer, by the font picker, a font file or a URL.
     </SortableList>
   {:else}
     <p class="hint">
-      No layers. Add a font with +, or pin one in the Library.
+      No layers. Add a font with +, or put one on a slot in the Library.
     </p>
   {/if}
 

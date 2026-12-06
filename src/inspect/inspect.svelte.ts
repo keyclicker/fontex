@@ -51,6 +51,15 @@ export type LayerLetter = (typeof LAYER_LETTERS)[number];
 export const LAYER_LIMIT = LAYER_LETTERS.length;
 
 /**
+ * A place a family can be put, as the Library offers it: a layer, or
+ * the next free letter. `action` is what a press on it does for the
+ * family; see {@link InspectStore.slots}.
+ */
+export type Slot =
+  | { letter: LayerLetter; action: "add" }
+  | { letter: LayerLetter; action: "replace" | "remove"; layer: LayerId };
+
+/**
  * The modes that show the store, each a view of the same layers: the
  * selected layer's text, every visible layer's text, every visible
  * layer's characters.
@@ -331,14 +340,24 @@ export class InspectStore {
     return this.state.layers.length >= LAYER_LIMIT;
   }
 
-  /** Every family on a layer, once, in list order: the Library's pins. */
-  get families(): string[] {
-    return [...new Set(this.state.layers.map((layer) => layer.fontId))];
-  }
+  /**
+   * The slots a family can be put on: every layer, by its letter, then
+   * the next free letter while there is room. Two layers give `Z` `X`
+   * `C`. A layer that holds the family is taken off by a press; any
+   * other gets the family in place of its font.
+   */
+  slots(familyId: string): Slot[] {
+    const slots: Slot[] = this.state.layers.map((layer, index) => ({
+      letter: LAYER_LETTERS[index],
+      action: layer.fontId === familyId ? "remove" : "replace",
+      layer: layer.id,
+    }));
 
-  /** Whether a family is on a layer. */
-  holds(familyId: string): boolean {
-    return this.state.layers.some((layer) => layer.fontId === familyId);
+    if (!this.full) {
+      slots.push({ letter: LAYER_LETTERS[slots.length], action: "add" });
+    }
+
+    return slots;
   }
 
   // --- Reads: the screen ---------------------------------------------
@@ -717,23 +736,24 @@ export class InspectStore {
     this.save();
   }
 
-  /** Take every layer away. */
-  clearLayers(): void {
-    for (const { id } of [...this.state.layers]) this.removeLayer(id);
-  }
-
   /**
-   * Add a family as a layer, or take every layer it is on away: what
-   * the Library's pin does.
+   * Press a family's slot at `index` of {@link slots}: add a layer
+   * with it, put it on that layer in place of its font, or take that
+   * layer away. Past the next free letter, nothing.
    */
-  toggleFamily(familyId: string): void {
-    if (!this.holds(familyId)) {
-      void this.addLayer(familyId);
-      return;
-    }
+  pressSlot(index: number, familyId: string): void {
+    const slot = this.slots(familyId)[index];
 
-    for (const layer of [...this.state.layers]) {
-      if (layer.fontId === familyId) this.removeLayer(layer.id);
+    switch (slot?.action) {
+      case "add":
+        void this.addLayer(familyId);
+        break;
+      case "replace":
+        void this.pickFont(slot.layer, familyId);
+        break;
+      case "remove":
+        this.removeLayer(slot.layer);
+        break;
     }
   }
 

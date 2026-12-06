@@ -1114,7 +1114,7 @@ describe("InspectStore layers", () => {
     expect(store.usesAutoOpsz(3)).toBe(true);
   });
 
-  it("stops at the most layers, and says so to the Library", async () => {
+  it("stops at the most layers", async () => {
     const store = await freshStore();
 
     while (!store.full) await store.addLayer(LITERATA.id);
@@ -1123,7 +1123,7 @@ describe("InspectStore layers", () => {
 
     await store.addLayer(LATO.id);
     expect(store.layers).toHaveLength(LAYER_LIMIT);
-    expect(store.holds(LATO.id)).toBe(false);
+    expect(store.layers.map((layer) => layer.fontId)).not.toContain(LATO.id);
   });
 
   it("takes a layer away again when its font can't be had", async () => {
@@ -1153,7 +1153,7 @@ describe("InspectStore layers", () => {
 
   it("reads sensibly with no layers at all", async () => {
     const store = await freshStore();
-    store.clearLayers();
+    for (const { id } of [...store.layers]) store.removeLayer(id);
 
     expect(store.visible).toEqual([]);
     expect(store.drawn).toEqual([]);
@@ -1312,19 +1312,93 @@ describe("InspectStore layers", () => {
     ]);
   });
 
-  it("holds the Library's pins: one family per layer, once", async () => {
-    const store = await freshStore();
+  describe("slots", () => {
+    /** What a press on each of a family's slots does, by letter. */
+    const actions = (store: InspectStore, familyId: string): string[] =>
+      store.slots(familyId).map(({ letter, action }) => `${letter} ${action}`);
 
-    expect(store.families).toEqual([DEFAULT_FONT_ID]);
+    const fontIds = (store: InspectStore): string[] =>
+      store.layers.map((layer) => layer.fontId);
 
-    store.toggleFamily(LITERATA.id);
-    await settle();
-    expect(store.families).toEqual([DEFAULT_FONT_ID, LITERATA.id]);
+    it("offer every layer, then the next free letter", async () => {
+      const store = await freshStore();
 
-    // Unpinned: every layer of the family goes
-    store.toggleFamily(DEFAULT_FONT_ID);
-    expect(order(store)).toEqual([3]);
-    expect(store.families).toEqual([LITERATA.id]);
+      expect(actions(store, LITERATA.id)).toEqual([
+        "Z replace",
+        "X replace",
+        "C add",
+      ]);
+
+      // The family's own layers take it off
+      expect(actions(store, DEFAULT_FONT_ID)).toEqual([
+        "Z remove",
+        "X remove",
+        "C add",
+      ]);
+    });
+
+    it("offer the layers alone once there is no room", async () => {
+      const store = await freshStore();
+      while (!store.full) await store.addLayer(LITERATA.id);
+
+      expect(actions(store, LATO.id)).toEqual([
+        "Z replace",
+        "X replace",
+        "C replace",
+        "V replace",
+      ]);
+    });
+
+    it("offer a first layer while there is none", async () => {
+      const store = await freshStore();
+      for (const { id } of [...store.layers]) store.removeLayer(id);
+
+      expect(actions(store, LITERATA.id)).toEqual(["Z add"]);
+    });
+
+    it("add a layer on the next free letter", async () => {
+      const store = await freshStore();
+
+      store.pressSlot(2, LITERATA.id);
+      await settle();
+
+      expect(order(store)).toEqual([1, 2, 3]);
+      expect(fontIds(store)).toEqual([
+        DEFAULT_FONT_ID,
+        DEFAULT_FONT_ID,
+        LITERATA.id,
+      ]);
+    });
+
+    it("put the family on another layer, in its place", async () => {
+      const store = await freshStore();
+      store.select(2);
+
+      store.pressSlot(0, LITERATA.id);
+      await settle();
+
+      expect(order(store)).toEqual([1, 2]);
+      expect(fontIds(store)).toEqual([LITERATA.id, DEFAULT_FONT_ID]);
+      expect(store.selected).toBe(2);
+    });
+
+    it("take the family's own layer away, and only that one", async () => {
+      const store = await freshStore();
+
+      store.pressSlot(1, DEFAULT_FONT_ID);
+
+      expect(order(store)).toEqual([1]);
+    });
+
+    it("do nothing past the next free letter", async () => {
+      const store = await freshStore();
+
+      store.pressSlot(3, LITERATA.id);
+      await settle();
+
+      expect(order(store)).toEqual([1, 2]);
+      expect(fontIds(store)).toEqual([DEFAULT_FONT_ID, DEFAULT_FONT_ID]);
+    });
   });
 
   it("restores the layers, their order and the selection", async () => {

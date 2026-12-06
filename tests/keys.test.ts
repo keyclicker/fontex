@@ -518,6 +518,48 @@ describe("COMMANDS", () => {
     }
   });
 
+  it("puts the selected font on slots Z to V, up to the next free", () => {
+    const pressed: number[] = [];
+
+    // Two layers: C adds a third, V has no slot
+    const app = {
+      library: {
+        selected: {},
+        state: { selected: "google:lato" },
+        layers: {
+          slots: () => [{}, {}, {}],
+          pressSlot: (index: number) => pressed.push(index),
+        },
+      },
+    } as unknown as App;
+
+    for (const key of ["KeyZ", "KeyX", "KeyC", "KeyV"]) {
+      const command = KEYMAP.find(press(key), {
+        app,
+        mode: "library",
+        target: BODY,
+        mac: false,
+      });
+
+      void command?.run(app);
+    }
+
+    expect(pressed).toEqual([0, 1, 2]);
+  });
+
+  it("puts nothing on a slot while no font is selected", () => {
+    const app = { library: { selected: undefined } } as unknown as App;
+
+    const command = KEYMAP.find(press("KeyZ"), {
+      app,
+      mode: "library",
+      target: BODY,
+      mac: false,
+    });
+
+    expect(command).toBeUndefined();
+  });
+
   it("leaves the bare digits to the modes", () => {
     for (const command of COMMANDS) {
       if (command.scope !== "app") continue;

@@ -86,7 +86,7 @@ UI reaches a font.
 
 Text set in a family's font is drawn in that font or not at all: no
 system or default font stands in, for the text or for a character.
-Rows, pins, the specimen, the font picker and the stage share one
+Rows, the specimen, the font picker and the stage share one
 mechanism, in `src/catalog/marks.ts`.
 
 - **Marks**: every font stack ends in a mark font instead of the
@@ -122,7 +122,7 @@ they share in `eviction.ts`.
 
 - **In use is never released.** A view claims the families it shows:
   the layers in every mode, every row and the detail pane in the
-  Library. Pinned families are layers, claimed in either mode.
+  Library. A family on a layer is claimed in either mode.
   Past the bound the rest goes, least recently used first, a moment
   after the font that tipped it came in.
 - **Stored**: a family put on a layer, given three stars or more,
@@ -259,32 +259,34 @@ selected font.
   own font file lists no styles. Such a family drops out while that
   filter is set, never in by guess; the section header says how many
   it left out.
-- **Preview style**: rows, pins and the specimen draw the weight and
+- **Preview style**: rows and the specimen draw the weight and
   italic chosen. A family without them draws its nearest real style,
   never a faked one, and names it on its caption, e.g. `≈ Semibold`.
   While the weight or the text changes, rows show what they have;
   once it holds still for a moment, each fetches its new style.
 - **List**: virtualized. The selected row is kept in view. A row
-  shows its stars, a list and a pin button; a note shows as an icon.
+  shows its layer slots, stars and a list button; a note shows as an
+  icon.
   A double click or `Enter` opens the family in Font, on the
   selected layer; the first layer when there is none.
-- **Pinned**: the pins are the layers. `P` or the pin button adds a
-  family as a layer, and its unpin takes every layer of it away; a
-  layer added or removed in the panel pins or unpins its family. The
-  strip above the list shows each family on a layer once, in layer
-  order; its row stays where it was, marked. The strip ignores the
-  search and the filters, draws like the rows, and scrolls past 40%
-  of the height. Its entries select and open like rows. `Shift+P`
-  unpins every font: no layers are left. With four layers, the pin
-  says there is no room. Pins are not a list.
+- **Layer slots**: a row and the detail pane show the badge of
+  every layer that holds the family, a family on several layers
+  included. On the selected or hovered row, outlines stand for the
+  other layers and the next free letter: two layers offer `Z` `X`
+  `C`, four offer all four. A press on an outline puts the family
+  there, in place of that layer's font, its place kept, or on a new
+  layer; a press on a badge takes that layer away. `Z` `X` `C` `V`
+  press the selected family's slots; a key past the next free letter
+  does nothing. One helper, `InspectStore.pressSlot`, does both.
+  The Library stays on screen.
 - **Rating**: click a star to give that many, click the last lit one
   to take the rating back; `1` to `5` and `0` do the same for the
   selected family. One or two stars dim the row. When a rating takes
   the selected family out of the list, as in `Unrated`, the selection
   moves to the row that took its place.
-- **Detail pane**: the rating, pin, specimen, facts, the note, list
-  membership, and `Open in Font`, like `Enter`. It is the Library's
-  inspector; see [Shell](#shell).
+- **Detail pane**: the rating, layer slots, specimen, facts, the
+  note, list membership, and `Open in Font`, like `Enter`. It is the
+  Library's inspector; see [Shell](#shell).
 
 ## Font, Compare and Characters
 
@@ -473,9 +475,11 @@ keymap, and `npm test` fails when they are out of step.
 | `N` | Edit the note |
 | `L` | Add the font to a list |
 | `Enter` | Open the font in Font, on the selected layer |
-| `P` | Pin the font as a layer, or unpin it |
-| `Shift+P` | Unpin every font: no layers left |
-| `V` | Variable fonts only, on or off |
+| `Z` | Put the font on layer Z, or take it off |
+| `X` | Put the font on layer X, or take it off |
+| `C` | Put the font on layer C, or take it off |
+| `V` | Put the font on layer V, or take it off |
+| `Shift+V` | Variable fonts only, on or off |
 | `Shift+Backspace` | Clear the search and every filter |
 | `[` | Preview smaller |
 | `]` | Preview larger |

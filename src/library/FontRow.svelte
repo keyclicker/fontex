@@ -1,18 +1,19 @@
 <!--
 @component
-One family in the Library list or the pinned strip: its name and
-what it is on a caption line, the preview text in its own font below.
-The stars, the list and the pin buttons show while the row has
-attention, or once they are set. A double click opens the family.
+One family in the Library list: its name and what it is on a caption
+line, the preview text in its own font below. The layer slots, the
+stars and the list button show while the row has attention, or once
+they are set. A double click opens the family.
 -->
 <script lang="ts">
   import { type Family, isLowRating } from "../catalog";
   import type { Fonts } from "../fonts/fonts.svelte";
-  import { ratingShortcut, shortcut } from "../keys/commands";
+  import LayerSlots from "../inspect/LayerSlots.svelte";
+  import { ratingShortcut } from "../keys/commands";
   import FontSample from "../ui/FontSample.svelte";
   import Icon from "../ui/Icon.svelte";
   import IconButton from "../ui/IconButton.svelte";
-  import { IconAddToList, IconNote, IconPin } from "../ui/icons";
+  import { IconAddToList, IconNote } from "../ui/icons";
   import Stars from "../ui/Stars.svelte";
   import Tag from "../ui/Tag.svelte";
   import { tooltip } from "../ui/tooltip.svelte";
@@ -42,7 +43,6 @@ attention, or once they are set. A double click opens the family.
   const note = $derived(fonts.userData.note(family.id));
   const listed = $derived(fonts.userData.listsOf(family.id).length > 0);
 
-  const pinned = $derived(store.isPinned(family.id));
   const nearest = $derived(nearestNote(family, store.state.previewStyle));
 
   const selected = $derived(store.state.selected === family.id);
@@ -90,6 +90,12 @@ attention, or once they are set. A double click opens the family.
 
     <span class="actions">
       <!-- The keys act on the selected font: only its row shows them -->
+      <LayerSlots
+        store={store.layers}
+        familyId={family.id}
+        keys={selected}
+      />
+
       <Stars
         value={rating}
         size="sm"
@@ -104,18 +110,6 @@ attention, or once they are set. A double click opens the family.
           size="sm"
           pressed={listed}
           onclick={(event) => onlists(event.currentTarget as HTMLElement)}
-        />
-      </span>
-
-      <span class="toggle" class:set={pinned}>
-        <IconButton
-          icon={IconPin}
-          label={store.pinLabel(family.id)}
-          size="sm"
-          pressed={pinned}
-          disabled={!store.canPin(family.id)}
-          keys={selected ? shortcut("library.pin") : undefined}
-          onclick={() => store.togglePin(family.id)}
         />
       </span>
     </span>
@@ -196,6 +190,7 @@ attention, or once they are set. A double click opens the family.
     margin-left: auto;
 
     /* What isn't set waits for the row to get attention */
+    --slots-free: hidden;
     --stars-unlit: hidden;
   }
 
@@ -204,6 +199,7 @@ attention, or once they are set. A double click opens the family.
   }
 
   .font:is(:hover, :focus-within, [aria-selected="true"]) .actions {
+    --slots-free: visible;
     --stars-unlit: visible;
   }
 
