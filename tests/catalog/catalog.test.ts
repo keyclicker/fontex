@@ -213,6 +213,18 @@ describe("search", () => {
     ]);
   });
 
+  it("ranks a family as the one it replaces, when it has no rank", async () => {
+    const catalog = await buildCatalog();
+    const google = catalog.get("google:inter")!;
+
+    expect(google.popularity).toBeDefined();
+    expect(catalog.get("registry:inter")!.popularity).toBe(google.popularity);
+
+    // So the registry's Inter is not left behind the ranked ones
+    const sans = catalog.search({ sort: "popularity", categories: ["sans"] });
+    expect(ids(sans)).toEqual(["registry:inter", "google:lato"]);
+  });
+
   it("filters by rating and list", async () => {
     const userData = await memoryUserData();
     const catalog = await buildCatalog(userData);
