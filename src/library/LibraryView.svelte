@@ -8,7 +8,6 @@ row opens that font's lists here.
 <script lang="ts">
   import { type Family, HIGH_RATING } from "../catalog";
   import type { Fonts } from "../fonts/fonts.svelte";
-  import type { VariantId } from "../inspect/inspect.svelte";
   import type { Shell } from "../shell/shell.svelte";
   import Button from "../ui/Button.svelte";
   import Empty from "../ui/Empty.svelte";
@@ -41,13 +40,11 @@ row opens that font's lists here.
     shell: Shell;
     store: LibraryStore;
     fonts: Fonts;
-    /** Show a family on its own, in Specimen. */
+    /** Show a family in Font, on the selected layer. */
     onopen: (familyId: string) => void;
-    /** Hold a family against the other variant, in Versus. */
-    oncompare: (familyId: string, variant: VariantId) => void;
   }
 
-  let { shell, store, fonts, onopen, oncompare }: Props = $props();
+  let { shell, store, fonts, onopen }: Props = $props();
 
   const SYSTEM = "system";
   const USER = "user";
@@ -73,7 +70,7 @@ row opens that font's lists here.
         title: "No fonts of your own yet",
         text:
           "Drop a font file on the window, or load a file or a URL in " +
-          "Specimen. Files last for the session; URLs come back.",
+          "the layers of Font. Files last for the session; URLs come back.",
       };
     }
 
@@ -155,7 +152,7 @@ row opens that font's lists here.
           {store}
           {fonts}
           family={store.selected}
-          oncompare={(variant) => oncompare(store.selected!.id, variant)}
+          onopen={() => onopen(store.selected!.id)}
         />
       {:else}
         <Empty

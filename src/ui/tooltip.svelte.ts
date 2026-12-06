@@ -1,5 +1,5 @@
 /**
- * Tooltips: `{@attach tooltip("Swap A and B")}` on any element. One
+ * Tooltips: `{@attach tooltip("Show the layer")}` on any element. One
  * `Tooltip.svelte`, mounted once by the app, draws whichever is open.
  */
 

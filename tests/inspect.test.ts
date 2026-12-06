@@ -14,17 +14,20 @@ import { Fonts } from "../src/fonts/fonts.svelte";
 import {
   axisKey,
   DEFAULT_FONT_ID,
-  FONT_KEY,
   type InspectMode,
   type InspectState,
   InspectStore,
   PANEL_LIMITS,
   SIZE_KEY,
   SIZE_LIMITS,
+  LAYER_LIMIT,
 } from "../src/inspect/inspect.svelte";
 import { FakeSource, family, feature, fontInfo } from "./catalog/fixtures";
 
 const WGHT = axisKey("wght");
+
+// Where a fresh store keeps its two layers
+const LAYER_INDEX = { a: 0, b: 1 } as const;
 const OPSZ = axisKey("opsz");
 
 // ---------------------------------------------------------------------
@@ -102,7 +105,7 @@ async function openStore(
     memory,
   });
 
-  const screen = { mode: "specimen" as InspectMode | null };
+  const screen = { mode: "font" as InspectMode | null };
   const store = new InspectStore(fonts, saved, () => screen.mode);
   screens.set(store, screen);
   await settle();
@@ -142,24 +145,28 @@ describe("InspectStore", () => {
     expect(curated).toContain(DEFAULT_FONT_ID);
   });
 
-  it("starts both variants on the default font, at its defaults", async () => {
-    const { state } = await freshStore();
+  it("starts with two layers of the default font at its defaults", async () => {
+    const store = await freshStore();
 
-    for (const variant of [state.variants.a, state.variants.b]) {
-      expect(variant.fontId).toBe(DEFAULT_FONT_ID);
-      expect(variant.axes).toEqual({ opsz: 14, wght: 400 });
+    expect(store.layers.map((layer) => layer.id)).toEqual(["a", "b"]);
+    expect(store.selected).toBe("a");
+
+    for (const layer of store.layers) {
+      expect(layer.fontId).toBe(DEFAULT_FONT_ID);
+      expect(layer.axes).toEqual({ opsz: 14, wght: 400 });
+      expect(layer.visible).toBe(true);
     }
   });
 
-  it("writes a linked knob to both variants", async () => {
+  it("writes a linked knob to every layer", async () => {
     const store = await freshStore();
 
     store.setAxis("a", "wght", 650);
     store.setSize("b", 40);
 
-    expect(store.state.variants.a.axes.wght).toBe(650);
-    expect(store.state.variants.b.axes.wght).toBe(650);
-    expect(store.state.variants.a.size).toBe(40);
+    expect(store.layer("a")!.axes.wght).toBe(650);
+    expect(store.layer("b")!.axes.wght).toBe(650);
+    expect(store.layer("a")!.size).toBe(40);
   });
 
   it("writes an unlinked knob to one variant", async () => {
@@ -168,18 +175,18 @@ describe("InspectStore", () => {
     store.setLinked(WGHT, false);
     store.setAxis("b", "wght", 650);
 
-    expect(store.state.variants.a.axes.wght).toBe(400);
-    expect(store.state.variants.b.axes.wght).toBe(650);
+    expect(store.layer("a")!.axes.wght).toBe(400);
+    expect(store.layer("b")!.axes.wght).toBe(650);
   });
 
-  it("copies A onto B when a knob is linked again", async () => {
+  it("copies the selected layer onto the others when linked", async () => {
     const store = await freshStore();
 
     store.setLinked(SIZE_KEY, false);
     store.setSize("b", 96);
     store.setLinked(SIZE_KEY, true);
 
-    expect(store.state.variants.b.size).toBe(store.state.variants.a.size);
+    expect(store.layer("b")!.size).toBe(store.layer("a")!.size);
   });
 
   it("keeps values inside the knob's range", async () => {
@@ -188,41 +195,38 @@ describe("InspectStore", () => {
     store.setAxis("a", "wght", 5000);
     store.setSize("a", 0);
 
-    expect(store.state.variants.a.axes.wght).toBe(900);
-    expect(store.state.variants.a.size).toBe(SIZE_LIMITS.min);
+    expect(store.layer("a")!.axes.wght).toBe(900);
+    expect(store.layer("a")!.size).toBe(SIZE_LIMITS.min);
   });
 
-  it("clamps a linked axis to each variant's own font", async () => {
+  it("clamps a linked axis to each layer's own font", async () => {
     const store = await freshStore();
 
-    store.setLinked(FONT_KEY, false);
     await store.pickFont("b", LITERATA.id);
     store.setAxis("a", "wght", 100);
 
     // Inter goes down to 100, Literata stops at 200
-    expect(store.state.variants.a.axes.wght).toBe(100);
-    expect(store.state.variants.b.axes.wght).toBe(200);
+    expect(store.layer("a")!.axes.wght).toBe(100);
+    expect(store.layer("b")!.axes.wght).toBe(200);
   });
 
   it("refits the axes when the font changes", async () => {
     const store = await freshStore();
-    store.setLinked(FONT_KEY, true);
 
     store.setAxis("a", "opsz", 14);
     await store.pickFont("a", LITERATA.id);
 
-    // Literata's `opsz` runs 7 to 72: 14 survives, on both variants
-    expect(store.state.variants.b.fontId).toBe(LITERATA.id);
-    expect(store.state.variants.a.axes).toEqual({ opsz: 14, wght: 400 });
+    // Literata's `opsz` runs 7 to 72: 14 survives
+    expect(store.layer("a")!.axes).toEqual({ opsz: 14, wght: 400 });
   });
 
-  it("starts with the families apart", async () => {
+  it("puts a picked font on its layer alone", async () => {
     const store = await freshStore();
 
     await store.pickFont("a", LITERATA.id);
 
-    expect(store.isLinked(FONT_KEY)).toBe(false);
-    expect(store.state.variants.b.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.layer("a")!.fontId).toBe(LITERATA.id);
+    expect(store.layer("b")!.fontId).toBe(DEFAULT_FONT_ID);
   });
 
   it("derives auto optical size from the font size", async () => {
@@ -255,12 +259,27 @@ describe("InspectStore", () => {
     expect(store.visible).toEqual(["a"]);
     expect(store.axisTags).toEqual(["opsz", "wght"]);
 
-    show(store, "versus");
+    show(store, "compare");
     store.setCompare("overlay");
     store.setOverlay("difference");
 
     expect(store.visible).toEqual(["a", "b"]);
     expect(store.layout).toBe("difference");
+  });
+
+  it("draws the top two visible layers in Difference", async () => {
+    const store = await freshStore();
+    await store.addLayer(LITERATA.id);
+
+    show(store, "compare");
+    expect(store.drawn).toEqual(["a", "b", "c"]);
+
+    store.setCompare("overlay");
+    store.setOverlay("difference");
+    expect(store.drawn).toEqual(["a", "b"]);
+
+    store.setVisible("a", false);
+    expect(store.drawn).toEqual(["b", "c"]);
   });
 
   it("rounds and clamps the panel width", async () => {
@@ -275,23 +294,24 @@ describe("InspectStore", () => {
 });
 
 describe("InspectStore in each mode", () => {
-  it("shows one variant in Specimen, A first", async () => {
+  it("shows the selected layer in Font, hidden or not", async () => {
     const store = await freshStore();
 
-    expect(store.mode).toBe("specimen");
+    expect(store.mode).toBe("font");
     expect(store.comparing).toBe(false);
     expect(store.layout).toBe("single");
-    expect(store.alone).toBe("a");
+    expect(store.drawn).toEqual(["a"]);
 
-    store.setSpecimen("b");
+    store.select("b");
+    store.setVisible("b", false);
     expect(store.visible).toEqual(["b"]);
-    expect(store.alone).toBe("b");
+    expect(store.drawn).toEqual(["b"]);
   });
 
-  it("shows A and B in Versus and in Glyphs, split first", async () => {
+  it("shows the visible layers in Compare and Characters, split", async () => {
     const store = await freshStore();
 
-    for (const mode of ["versus", "glyphs"] as const) {
+    for (const mode of ["compare", "characters"] as const) {
       show(store, mode);
 
       expect(store.comparing).toBe(true);
@@ -303,14 +323,13 @@ describe("InspectStore in each mode", () => {
   it("keeps what is selected through a change of mode", async () => {
     const store = await freshStore();
 
-    store.setLinked(FONT_KEY, false);
     await store.pickFont("b", LITERATA.id);
     store.setSize("a", 40);
     store.setText("Hamburgefonstiv");
 
     const before = JSON.stringify(store.state);
 
-    for (const mode of ["versus", "glyphs", "specimen"] as const) {
+    for (const mode of ["compare", "characters", "font"] as const) {
       show(store, mode);
 
       expect(JSON.stringify(store.state)).toBe(before);
@@ -325,21 +344,21 @@ describe("InspectStore in each mode", () => {
     expect(store.visible).toEqual([]);
     expect(store.axisTags).toEqual([]);
 
-    // A and B stay claimed: they come back as they were
+    // The layers stay claimed: they come back as they were
     expect(store.font("a")?.id).toBe(DEFAULT_FONT_ID);
   });
 });
 
 describe("InspectStore from the keyboard", () => {
-  it("nudges a linked knob on both variants", async () => {
+  it("nudges a linked knob on every layer", async () => {
     const store = await freshStore();
 
     store.nudgeSize(2);
     store.nudgeAxis("wght", 10);
 
-    for (const variant of Object.values(store.state.variants)) {
-      expect(variant.size).toBe(30);
-      expect(variant.axes.wght).toBe(410);
+    for (const layer of store.layers) {
+      expect(layer.size).toBe(30);
+      expect(layer.axes.wght).toBe(410);
     }
   });
 
@@ -347,50 +366,50 @@ describe("InspectStore from the keyboard", () => {
     const store = await freshStore();
 
     // Literata's weight starts at 200, Inter's at 100
-    show(store, "versus");
-    store.setLinked(FONT_KEY, false);
+    show(store, "compare");
     await store.pickFont("b", LITERATA.id);
 
     store.nudgeAxis("wght", -1000);
-    expect(store.state.variants.a.axes.wght).toBe(100);
-    expect(store.state.variants.b.axes.wght).toBe(200);
+    expect(store.layer("a")!.axes.wght).toBe(100);
+    expect(store.layer("b")!.axes.wght).toBe(200);
 
     store.nudgeAxis("wght", 150);
-    expect(store.state.variants.a.axes.wght).toBe(250);
-    expect(store.state.variants.b.axes.wght).toBe(250);
+    expect(store.layer("a")!.axes.wght).toBe(250);
+    expect(store.layer("b")!.axes.wght).toBe(250);
   });
 
-  it("nudges each variant on screen, keeping their difference", async () => {
+  it("nudges the selected layer alone once its knob is unlinked", async () => {
     const store = await freshStore();
 
-    show(store, "versus");
+    show(store, "compare");
     store.setLinked(SIZE_KEY, false);
     store.setSize("b", 40);
+    store.select("b");
 
     store.nudgeSize(-10);
 
-    expect(store.state.variants.a.size).toBe(18);
-    expect(store.state.variants.b.size).toBe(30);
+    expect(store.layer("a")!.size).toBe(28);
+    expect(store.layer("b")!.size).toBe(30);
   });
 
-  it("leaves a hidden B alone once its knob is unlinked", async () => {
+  it("leaves the other layers alone once a knob is unlinked", async () => {
     const store = await freshStore();
 
     store.setLinked(WGHT, false);
     store.nudgeAxis("wght", 100);
 
-    expect(store.state.variants.a.axes.wght).toBe(500);
-    expect(store.state.variants.b.axes.wght).toBe(400);
+    expect(store.layer("a")!.axes.wght).toBe(500);
+    expect(store.layer("b")!.axes.wght).toBe(400);
   });
 
   it("stops a nudge at the end of the range", async () => {
     const store = await freshStore();
 
     store.nudgeSize(-1000);
-    expect(store.state.variants.a.size).toBe(SIZE_LIMITS.min);
+    expect(store.layer("a")!.size).toBe(SIZE_LIMITS.min);
 
     store.nudgeAxis("wght", 1000);
-    expect(store.state.variants.a.axes.wght).toBe(900);
+    expect(store.layer("a")!.axes.wght).toBe(900);
   });
 
   it("nudges a static family to its next weight", async () => {
@@ -398,105 +417,13 @@ describe("InspectStore from the keyboard", () => {
     await store.pickFont("a", LATO.id);
 
     store.nudgeAxis("wght", 10);
-    expect(store.state.variants.a.axes.wght).toBe(700);
+    expect(store.layer("a")!.axes.wght).toBe(700);
 
     store.nudgeAxis("wght", 10);
-    expect(store.state.variants.a.axes.wght).toBe(700);
+    expect(store.layer("a")!.axes.wght).toBe(700);
 
     store.nudgeAxis("wght", -100);
-    expect(store.state.variants.a.axes.wght).toBe(400);
-  });
-
-  it("shows one variant alone over an overlay, then the overlay", async () => {
-    const store = await freshStore();
-
-    show(store, "glyphs");
-    store.setCompare("overlay");
-    store.setOverlay("difference");
-
-    store.toggleSolo("a");
-    expect(store.layout).toBe("solo");
-    expect(store.alone).toBe("a");
-
-    store.toggleSolo("b");
-    expect(store.alone).toBe("b");
-
-    store.toggleSolo("b");
-    expect(store.layout).toBe("difference");
-  });
-
-  it("shows nobody alone outside an overlay, or once it changes", async () => {
-    const store = await freshStore();
-
-    show(store, "versus");
-    store.toggleSolo("a");
-    expect(store.layout).toBe("split");
-
-    store.setCompare("overlay");
-    store.toggleSolo("b");
-    store.setOverlay("tint");
-    expect(store.layout).toBe("tint");
-
-    store.toggleSolo("b");
-    store.setCompare("split");
-    expect(store.solo).toBeNull();
-
-    // Specimen shows its own variant, an overlay's solo aside
-    store.setCompare("overlay");
-    store.toggleSolo("b");
-    show(store, "specimen");
-    store.toggleSolo("a");
-
-    expect(store.layout).toBe("single");
-    expect(store.alone).toBe("a");
-    expect(store.solo).toBe("b");
-  });
-
-  it("swaps everything A and B are set to", async () => {
-    const store = await freshStore();
-
-    show(store, "versus");
-    store.setLinked(FONT_KEY, false);
-    store.setLinked(SIZE_KEY, false);
-
-    await store.pickFont("b", LATO.id);
-    store.setSize("b", 40);
-
-    const { a, b } = JSON.parse(JSON.stringify(store.state.variants));
-    store.swap();
-
-    expect(store.state.variants).toEqual({ a: b, b: a });
-    expect(store.font("a")?.id).toBe(LATO.id);
-  });
-
-  it("doesn't swap with B off screen or a font on its way", async () => {
-    const { store, google } = await openStore();
-
-    expect(store.swappable).toBe(false);
-
-    show(store, "versus");
-    expect(store.swappable).toBe(true);
-
-    store.setLinked(FONT_KEY, false);
-    const picking = store.pickFont("b", LATO.id);
-    expect(store.swappable).toBe(false);
-
-    store.swap();
-    expect(store.state.variants.b.fontId).toBe(DEFAULT_FONT_ID);
-
-    google.release();
-    await picking;
-
-    expect(store.swappable).toBe(true);
-  });
-
-  it("gives B a font knob of its own", async () => {
-    const store = await freshStore();
-
-    store.setLinked(FONT_KEY, true);
-    store.separateFont();
-
-    expect(store.isLinked(FONT_KEY)).toBe(false);
+    expect(store.layer("a")!.axes.wght).toBe(400);
   });
 });
 
@@ -509,10 +436,10 @@ describe("InspectStore with a static family", () => {
     expect(store.axis("a", "ital")?.stops).toEqual([0, 1]);
 
     store.setAxis("a", "wght", 590);
-    expect(store.state.variants.a.axes.wght).toBe(700);
+    expect(store.layer("a")!.axes.wght).toBe(700);
 
     store.setAxis("a", "wght", 310);
-    expect(store.state.variants.a.axes.wght).toBe(300);
+    expect(store.layer("a")!.axes.wght).toBe(300);
   });
 
   it("snaps the weight it arrives with", async () => {
@@ -521,7 +448,7 @@ describe("InspectStore with a static family", () => {
     store.setAxis("a", "wght", 650);
     await store.pickFont("a", LATO.id);
 
-    expect(store.state.variants.a.axes).toEqual({ wght: 700, ital: 0 });
+    expect(store.layer("a")!.axes).toEqual({ wght: 700, ital: 0 });
   });
 
   it("names the style the family lacks", async () => {
@@ -556,14 +483,13 @@ describe("InspectStore loading fonts", () => {
     expect(store.notice).toMatchObject({ failed: false });
   });
 
-  it("puts a picked font on B alone once the knob is unlinked", async () => {
+  it("puts a picked font on B alone", async () => {
     const store = await freshStore();
 
-    store.setLinked(FONT_KEY, false);
     await store.pickFont("b", LATO.id);
 
-    expect(store.state.variants.a.fontId).toBe(DEFAULT_FONT_ID);
-    expect(store.state.variants.b.fontId).toBe(LATO.id);
+    expect(store.layer("a")!.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.layer("b")!.fontId).toBe(LATO.id);
   });
 
   it("lets the last pick win", async () => {
@@ -575,7 +501,7 @@ describe("InspectStore loading fonts", () => {
     google.release();
     await Promise.all([first, second]);
 
-    expect(store.state.variants.a.fontId).toBe(LITERATA.id);
+    expect(store.layer("a")!.fontId).toBe(LITERATA.id);
   });
 
   it("says so when a font can't be loaded, and stays put", async () => {
@@ -583,16 +509,16 @@ describe("InspectStore loading fonts", () => {
 
     await store.pickFont("a", BROKEN.id);
 
-    expect(store.state.variants.a.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.layer("a")!.fontId).toBe(DEFAULT_FONT_ID);
     expect(store.notice).toEqual({
       text: "Couldn't load Broken. HTTP 404",
       failed: true,
     });
   });
 
-  it("claims the fonts on its variants, and the one on its way", async () => {
+  it("claims the fonts on its layers, and the one on its way", async () => {
     const { store, google, memory } = await openStore();
-    store.setLinked(FONT_KEY, true);
+    store.removeLayer("b");
 
     const picked = store.pickFont("a", LATO.id);
 
@@ -607,7 +533,7 @@ describe("InspectStore loading fonts", () => {
     expect(memory.holds(DEFAULT_FONT_ID)).toBe(false);
   });
 
-  it("lets go of a font that left both variants", async () => {
+  it("lets go of a font that left every layer", async () => {
     const { store, google, memory } = await openStore();
     google.release();
 
@@ -638,15 +564,14 @@ describe("InspectStore loading fonts", () => {
     expect(memory.holds(BROKEN.id)).toBe(false);
   });
 
-  it("opens a font as B alone, the font knob linked or not", async () => {
+  it("opens a font on the selected layer", async () => {
     const store = await freshStore();
 
-    store.setLinked(FONT_KEY, true);
-    await store.openFont("b", LATO.id);
+    store.select("b");
+    await store.openFont(LATO.id);
 
-    expect(store.isLinked(FONT_KEY)).toBe(false);
-    expect(store.state.variants.a.fontId).toBe(DEFAULT_FONT_ID);
-    expect(store.state.variants.b.fontId).toBe(LATO.id);
+    expect(store.layer("a")!.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.layer("b")!.fontId).toBe(LATO.id);
   });
 
   it("restores saved fonts with the values they had", async () => {
@@ -661,23 +586,23 @@ describe("InspectStore loading fonts", () => {
     // Not here yet: nothing stands in, the values wait
     expect(store.font("a")).toBeUndefined();
     expect(store.loadingName("a")).toBe("Lato");
-    expect(store.state.variants.a.axes).toEqual({ wght: 700, ital: 1 });
+    expect(store.layer("a")!.axes).toEqual({ wght: 700, ital: 1 });
 
     google.release();
     await store.restored;
 
     expect(store.font("a")?.id).toBe(LATO.id);
-    expect(store.state.variants.a.axes).toEqual({ wght: 700, ital: 1 });
+    expect(store.layer("a")!.axes).toEqual({ wght: 700, ital: 1 });
   });
 
   it("falls back to the default font when a saved one is gone", async () => {
     const saved = await savedAfter(() => {});
-    saved.variants.a.fontId = "user:gone.ttf";
+    saved.layers[LAYER_INDEX.a].fontId = "user:gone.ttf";
 
     const { store } = await openStore(saved);
     await store.restored;
 
-    expect(store.state.variants.a.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.layer("a")!.fontId).toBe(DEFAULT_FONT_ID);
     expect(store.font("a")?.id).toBe(DEFAULT_FONT_ID);
     expect(store.notice).toEqual({
       text: "Couldn't load gone.ttf. It is no longer in the catalog.",
@@ -687,14 +612,14 @@ describe("InspectStore loading fonts", () => {
 
   it("falls back from a source that is gone, as the built-in one", async () => {
     const saved = await savedAfter(() => {});
-    saved.variants.a.fontId = "bundled:inter";
-    saved.variants.b.fontId = "bundled:literata";
+    saved.layers[LAYER_INDEX.a].fontId = "bundled:inter";
+    saved.layers[LAYER_INDEX.b].fontId = "bundled:literata";
 
     const { store } = await openStore(saved);
     await store.restored;
 
-    expect(store.state.variants.a.fontId).toBe(DEFAULT_FONT_ID);
-    expect(store.state.variants.b.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.layer("a")!.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.layer("b")!.fontId).toBe(DEFAULT_FONT_ID);
     expect(store.font("b")?.id).toBe(DEFAULT_FONT_ID);
   });
 
@@ -711,7 +636,7 @@ describe("InspectStore loading fonts", () => {
     await store.restored;
 
     expect(store.font("a")?.id).toBe(DEFAULT_FONT_ID);
-    expect(store.state.variants.a.axes).toEqual({ opsz: 14, wght: 400 });
+    expect(store.layer("a")!.axes).toEqual({ opsz: 14, wght: 400 });
   });
 
   it("names a variant whose font can't be had, and reads nothing", async () => {
@@ -753,27 +678,30 @@ describe("InspectStore features", () => {
     expect(store.features("b")).toEqual({ zero: true });
   });
 
-  it("copies the other's choices that its own font has", async () => {
-    const { store, registry } = await openStore();
+  it("gives every other layer its choices that their fonts have", async () => {
+    const { store, registry, google } = await openStore();
+    google.release();
     registry.infos.set(
       INTER.id,
       fontInfo({ features: [feature("ss01"), feature("liga")] }),
     );
 
+    await store.addLayer(LITERATA.id);
     store.setFeature("a", "ss01", true);
     store.setFeature("a", "ss05", true);
     store.setFeature("b", "liga", false);
+    expect(store.sharesFeatures("a")).toBe(false);
 
-    // B's features aren't read yet: every choice comes over
-    expect(store.otherFeatures("b")).toEqual({ ss01: true, ss05: true });
-
+    // C's features aren't read yet: every choice comes over
     store.info("b");
     await settle();
-    store.copyFeatures("b");
+    store.shareFeatures("a");
 
     expect(store.features("b")).toEqual({ ss01: true });
+    expect(store.features("c")).toEqual({ ss01: true, ss05: true });
+    expect(store.sharesFeatures("a")).toBe(true);
 
-    // A copy: the two variants don't share one record
+    // A copy: the layers don't share one record
     store.setFeature("b", "ss01", undefined);
     expect(store.features("a")).toEqual({ ss01: true, ss05: true });
   });
@@ -788,7 +716,7 @@ describe("InspectStore features", () => {
     expect(store.features("b")).toEqual({});
   });
 
-  it("resets every choice of one variant", async () => {
+  it("resets every choice of one layer", async () => {
     const store = await freshStore();
 
     store.setFeature("a", "ss01", true);
@@ -799,24 +727,24 @@ describe("InspectStore features", () => {
     expect(store.features("b")).toEqual({ zero: true });
   });
 
-  it("keeps the choices through a change of font, a swap and a reload", async () => {
+  it("keeps choices through a change of font, a move, a reload", async () => {
     const saved = await savedAfter(async (store) => {
-      show(store, "versus");
-      store.setLinked(FONT_KEY, false);
+      show(store, "compare");
       store.setFeature("a", "onum", true);
 
       await store.pickFont("a", LATO.id);
-      store.swap();
+      store.move("a", 1);
     });
 
-    expect(saved.variants.b.features).toEqual({ onum: true });
+    expect(saved.layers[LAYER_INDEX.b].features).toEqual({ onum: true });
+    expect(saved.layers[LAYER_INDEX.b].id).toBe("a");
 
     const { store, google } = await openStore(saved);
     google.release();
     await store.restored;
 
-    expect(store.features("b")).toEqual({ onum: true });
-    expect(store.features("a")).toEqual({});
+    expect(store.features("a")).toEqual({ onum: true });
+    expect(store.features("b")).toEqual({});
   });
 });
 
@@ -826,7 +754,7 @@ describe("InspectStore instances", () => {
 
     store.applyInstance("a", { wght: 600, opsz: 32 });
 
-    expect(store.state.variants.a.axes).toEqual({ opsz: 32, wght: 600 });
+    expect(store.layer("a")!.axes).toEqual({ opsz: 32, wght: 600 });
   });
 
   it("takes optical size out of the browser's hands", async () => {
@@ -845,36 +773,35 @@ describe("InspectStore instances", () => {
     store.setLinked(WGHT, false);
     store.applyInstance("b", { wght: 700, slnt: -10 });
 
-    expect(store.state.variants.a.axes.wght).toBe(400);
-    expect(store.state.variants.b.axes).toEqual({ opsz: 14, wght: 700 });
+    expect(store.layer("a")!.axes.wght).toBe(400);
+    expect(store.layer("b")!.axes).toEqual({ opsz: 14, wght: 700 });
   });
 });
 
 describe("InspectStore characters", () => {
   it("remembers the character filter", async () => {
-    const saved = await savedAfter((store) => store.setCharacters("only-b"));
+    const saved = await savedAfter((store) => store.setCharacters("gaps"));
 
-    expect(saved.characters).toBe("only-b");
+    expect(saved.characters).toBe("gaps");
   });
 
-  it("filters the characters only while A and B differ", async () => {
+  it("filters the characters only while the layers' faces differ", async () => {
     const { store, google } = await openStore();
     google.release();
 
-    store.setCharacters("both");
+    store.setCharacters("common");
     expect(store.filtersCharacters).toBe(false);
     expect(store.characterFilter).toBe("all");
 
     // A and B on one font: still one face
-    show(store, "glyphs");
+    show(store, "characters");
     expect(store.characterFilter).toBe("all");
 
-    store.setLinked(FONT_KEY, false);
     await store.pickFont("b", LATO.id);
     expect(store.filtersCharacters).toBe(true);
-    expect(store.characterFilter).toBe("both");
+    expect(store.characterFilter).toBe("common");
 
-    show(store, "specimen");
+    show(store, "font");
     expect(store.characterFilter).toBe("all");
   });
 
@@ -882,20 +809,19 @@ describe("InspectStore characters", () => {
     const store = await freshStore();
     const seen = [store.state.characters];
 
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 3; i++) {
       store.cycleCharacters();
       seen.push(store.state.characters);
     }
 
-    expect(seen).toEqual(["all", "both", "only-a", "only-b", "all"]);
+    expect(seen).toEqual(["all", "common", "gaps", "all"]);
   });
 
   it("starts with the reference sections closed", async () => {
     const { state } = await freshStore();
 
     expect(state.collapsed).toMatchObject({
-      "features:a": true,
-      "features:b": true,
+      features: true,
       about: true,
     });
     expect(state.collapsed.style).toBeUndefined();
@@ -918,8 +844,8 @@ describe("InspectStore alignment and size matching", () => {
       fontInfo({ metrics: { ...metrics, xHeight: 500, capHeight: 700 } }),
     );
 
-    show(store, "versus");
-    await store.openFont("b", LITERATA.id);
+    show(store, "compare");
+    await store.pickFont("b", LITERATA.id);
 
     store.info("a");
     store.info("b");
@@ -941,11 +867,11 @@ describe("InspectStore alignment and size matching", () => {
 
     expect(store.alignment).toBe("natural");
 
-    show(store, "versus");
+    show(store, "compare");
     store.setCompare("overlay");
     expect(store.alignment).toBe("words");
 
-    show(store, "glyphs");
+    show(store, "characters");
     expect(store.alignment).toBe("natural");
   });
 
@@ -953,7 +879,7 @@ describe("InspectStore alignment and size matching", () => {
     const store = await comparing();
     store.setSize("a", 40);
 
-    expect(store.matchedSize).toBeUndefined();
+    expect(store.matchedSize("b")).toBeUndefined();
     expect(store.size("b")).toBe(40);
 
     store.setMatch("x-height");
@@ -967,24 +893,24 @@ describe("InspectStore alignment and size matching", () => {
   it("matches nothing while B is off the stage", async () => {
     const store = await comparing();
     store.setMatch("x-height");
-    show(store, "specimen");
+    show(store, "font");
 
     expect(store.size("b")).toBe(28);
 
     // Glyphs sets the characters at the matched size too
-    show(store, "glyphs");
+    show(store, "characters");
     expect(store.size("b")).not.toBe(28);
   });
 
   it("keeps the sizes set when a font states no such height", async () => {
     const store = await freshStore();
-    show(store, "versus");
+    show(store, "compare");
     store.setMatch("x-height");
 
     store.info("a");
     await settle();
 
-    expect(store.matchedSize).toBeUndefined();
+    expect(store.matchedSize("b")).toBeUndefined();
     expect(store.size("b")).toBe(28);
   });
 
@@ -1099,7 +1025,7 @@ describe("InspectStore font information", () => {
     expect(asked).toBe(1);
   });
 
-  it("forgets a font that left both variants", async () => {
+  it("forgets a font that left every layer", async () => {
     const { store, google, registry } = await openStore();
     google.release();
 
@@ -1145,7 +1071,7 @@ describe("InspectStore font information", () => {
 
     expect(store.faces).toEqual(["a"]);
 
-    show(store, "versus");
+    show(store, "compare");
     expect(store.faces).toEqual(["a"]);
 
     // Another weight of a variable font is the same face
@@ -1153,8 +1079,224 @@ describe("InspectStore font information", () => {
     store.setAxis("b", "wght", 700);
     expect(store.faces).toEqual(["a"]);
 
-    store.setLinked(FONT_KEY, false);
     await store.pickFont("b", LATO.id);
     expect(store.faces).toEqual(["a", "b"]);
+  });
+});
+
+describe("InspectStore layers", () => {
+  /** The ids of the layers, top first. */
+  const order = (store: InspectStore) => store.layers.map((layer) => layer.id);
+
+  it("adds a layer at the bottom, selected, on a free letter", async () => {
+    const store = await freshStore();
+
+    await store.addLayer(LITERATA.id);
+
+    expect(order(store)).toEqual(["a", "b", "c"]);
+    expect(store.selected).toBe("c");
+    expect(store.font("c")?.id).toBe(LITERATA.id);
+
+    // A letter freed is taken again
+    store.removeLayer("b");
+    await store.addLayer(LATO.id);
+    expect(order(store)).toEqual(["a", "c", "b"]);
+  });
+
+  it("gives a new layer the linked values, defaults for the rest", async () => {
+    const store = await freshStore();
+
+    store.setAxis("a", "wght", 700);
+    store.setSize("a", 40);
+    store.setLinked(SIZE_KEY, false);
+    store.setSize("a", 60);
+
+    await store.addLayer(LITERATA.id);
+
+    // Linked weight follows; unlinked size and opsz start afresh
+    expect(store.layer("c")!.axes.wght).toBe(700);
+    expect(store.layer("c")!.size).toBe(28);
+    expect(store.usesAutoOpsz("c")).toBe(true);
+  });
+
+  it("stops at the most layers, and says so to the Library", async () => {
+    const store = await freshStore();
+
+    while (!store.full) await store.addLayer(LITERATA.id);
+
+    expect(store.layers).toHaveLength(LAYER_LIMIT);
+
+    await store.addLayer(LATO.id);
+    expect(store.layers).toHaveLength(LAYER_LIMIT);
+    expect(store.holds(LATO.id)).toBe(false);
+  });
+
+  it("takes a layer away again when its font can't be had", async () => {
+    const store = await freshStore();
+
+    await store.addLayer(BROKEN.id);
+
+    expect(order(store)).toEqual(["a", "b"]);
+    expect(store.notice).toMatchObject({ failed: true });
+  });
+
+  it("selects the layer that takes a removed one's place", async () => {
+    const store = await freshStore();
+    await store.addLayer(LITERATA.id);
+
+    store.select("b");
+    store.removeLayer("b");
+    expect(store.selected).toBe("c");
+
+    store.removeLayer("c");
+    expect(store.selected).toBe("a");
+
+    store.removeLayer("a");
+    expect(store.selected).toBeNull();
+    expect(store.layers).toEqual([]);
+  });
+
+  it("reads sensibly with no layers at all", async () => {
+    const store = await freshStore();
+    store.clearLayers();
+
+    expect(store.visible).toEqual([]);
+    expect(store.drawn).toEqual([]);
+    expect(store.axisTags).toEqual([]);
+
+    show(store, "compare");
+    expect(store.reference).toBeUndefined();
+
+    // Nothing to nudge, select or move
+    store.nudgeSize(2);
+    store.selectNext(1);
+    store.moveSelected(1);
+
+    // The Library's hand-off makes the first layer
+    await store.openFont(LITERATA.id);
+    expect(order(store)).toEqual(["a"]);
+    expect(store.selected).toBe("a");
+  });
+
+  it("reorders by drag and by step, stopping at the ends", async () => {
+    const store = await freshStore();
+    await store.addLayer(LITERATA.id);
+
+    store.move("c", 0);
+    expect(order(store)).toEqual(["c", "a", "b"]);
+
+    store.select("a");
+    store.moveSelected(1);
+    expect(order(store)).toEqual(["c", "b", "a"]);
+
+    store.moveSelected(1);
+    expect(order(store)).toEqual(["c", "b", "a"]);
+  });
+
+  it("selects the layer above or below, stopping at the ends", async () => {
+    const store = await freshStore();
+    await store.addLayer(LITERATA.id);
+
+    store.selectNext(-1);
+    expect(store.selected).toBe("b");
+
+    store.selectNext(-1);
+    store.selectNext(-1);
+    expect(store.selected).toBe("a");
+  });
+
+  it("hides a layer from Compare and Characters, not from Font", async () => {
+    const store = await freshStore();
+
+    store.toggleVisible("a");
+    expect(store.layer("a")!.visible).toBe(false);
+    expect(store.drawn).toEqual(["a"]);
+
+    show(store, "characters");
+    expect(store.drawn).toEqual(["b"]);
+
+    store.toggleVisible("a");
+    expect(store.drawn).toEqual(["a", "b"]);
+  });
+
+  it("matches sizes to the first visible layer, as ordered", async () => {
+    const { store, registry } = await openStore();
+    const metrics = fontInfo().metrics;
+
+    registry.infos.set(
+      INTER.id,
+      fontInfo({ metrics: { ...metrics, xHeight: 546 } }),
+    );
+    registry.infos.set(
+      LITERATA.id,
+      fontInfo({ metrics: { ...metrics, xHeight: 500 } }),
+    );
+
+    show(store, "compare");
+    await store.pickFont("b", LITERATA.id);
+    store.setMatch("x-height");
+    store.info("a");
+    store.info("b");
+    await settle();
+
+    expect(store.reference).toBe("a");
+    expect(store.size("a")).toBe(28);
+    expect(store.size("b")).toBe(30.58);
+
+    store.move("b", 0);
+    expect(store.reference).toBe("b");
+    expect(store.size("b")).toBe(28);
+    expect(store.size("a")).toBe(25.64);
+
+    // A hidden reference hands over to the next
+    store.setVisible("b", false);
+    expect(store.reference).toBe("a");
+    expect(store.size("a")).toBe(28);
+  });
+
+  it("links a knob from the selected layer", async () => {
+    const store = await freshStore();
+    await store.addLayer(LITERATA.id);
+
+    store.setLinked(WGHT, false);
+    store.setAxis("c", "wght", 300);
+    store.select("c");
+    store.setLinked(WGHT, true);
+
+    expect(store.layers.map((layer) => layer.axes.wght)).toEqual([
+      300, 300, 300,
+    ]);
+  });
+
+  it("holds the Library's pins: one family per layer, once", async () => {
+    const store = await freshStore();
+
+    expect(store.families).toEqual([DEFAULT_FONT_ID]);
+
+    store.toggleFamily(LITERATA.id);
+    await settle();
+    expect(store.families).toEqual([DEFAULT_FONT_ID, LITERATA.id]);
+
+    // Unpinned: every layer of the family goes
+    store.toggleFamily(DEFAULT_FONT_ID);
+    expect(order(store)).toEqual(["c"]);
+    expect(store.families).toEqual([LITERATA.id]);
+  });
+
+  it("restores the layers, their order and the selection", async () => {
+    const saved = await savedAfter(async (store) => {
+      await store.addLayer(LITERATA.id);
+      store.move("c", 0);
+      store.setVisible("a", false);
+      store.select("b");
+    });
+
+    const { store } = await openStore(saved);
+    await store.restored;
+
+    expect(order(store)).toEqual(["c", "a", "b"]);
+    expect(store.layer("a")!.visible).toBe(false);
+    expect(store.selected).toBe("b");
+    expect(store.font("c")?.id).toBe(LITERATA.id);
   });
 });

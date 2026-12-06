@@ -1,8 +1,9 @@
 <!--
 @component
 Picks one font family out of the whole catalog. A button shows the
-current one; it opens a searchable list where every family is drawn
-in its own font.
+current one, as a field or as plain text, or an icon alone for a
+picker that adds a family; it opens a searchable list where every
+family is drawn in its own font.
 
 Recently used and high-rated families come first, low-rated ones
 last. Type to search; arrows, Page Up/Down and Enter work from the
@@ -24,7 +25,12 @@ search field; Escape closes.
   import type { Fonts } from "../fonts/fonts.svelte";
   import FontSample from "./FontSample.svelte";
   import Icon from "./Icon.svelte";
-  import { IconCheck, IconSearch, IconSelect } from "./icons";
+  import {
+    IconCheck,
+    type IconComponent,
+    IconSearch,
+    IconSelect,
+  } from "./icons";
   import Kbd from "./Kbd.svelte";
   import { keyTarget } from "./list-keys";
   import Popover from "./Popover.svelte";
@@ -37,12 +43,23 @@ search field; Escape closes.
 
   interface Props {
     fonts: Fonts;
-    /** Names the picker for screen readers, e.g. `Family, B`. */
+    /** Names the picker for screen readers, e.g. `Font of layer B`. */
     label: string;
-    /** Id of the current family. */
-    value: string;
+    /** Id of the current family; none for a picker that adds one. */
+    value?: string;
     /** What the button shows: the current family's name. */
-    name: string;
+    name?: string;
+    /**
+     * How the button looks: a field, text that blends into what holds
+     * it, or `icon` alone.
+     */
+    look?: "field" | "plain" | "icon";
+    /** The icon of an `icon` button. */
+    icon?: IconComponent;
+    /** Can't be opened now; `hint` says why. */
+    disabled?: boolean;
+    /** Tooltip text, the label by default. */
+    hint?: string;
     /** Name of a family being loaded; the button shows it, busy. */
     loading?: string;
     onpick: (family: Family) => void;
@@ -52,8 +69,25 @@ search field; Escape closes.
     keys?: string;
   }
 
-  let { fonts, label, value, name, loading, onpick, anchor, keys }: Props =
-    $props();
+  let {
+    fonts,
+    label,
+    value,
+    name = "",
+    look = "field",
+    icon,
+    disabled = false,
+    hint,
+    loading,
+    onpick,
+    anchor,
+    keys,
+  }: Props = $props();
+
+  // A button with no text to read always gets a tooltip
+  const tip = $derived(
+    keys || hint || look === "icon" ? tooltip(hint ?? label, keys) : undefined,
+  );
 
   const WIDTH = 340;
   const HEIGHT = 440;
@@ -206,19 +240,27 @@ search field; Escape closes.
 <button
   type="button"
   class="trigger"
+  data-look={look}
   aria-label={label}
   aria-haspopup="listbox"
   aria-expanded={open}
   aria-busy={!!loading}
+  {disabled}
   data-anchor={anchor}
   bind:this={trigger}
   onclick={() => (open ? close() : show())}
   onkeydown={triggerKeys}
-  {@attach keys ? tooltip(label, keys) : undefined}
+  {@attach tip}
 >
-  {#if loading}<Spinner />{/if}
-  <span class="name" class:busy={!!loading}>{loading ?? name}</span>
-  <span class="arrow"><Icon icon={IconSelect} size="sm" /></span>
+  {#if look === "icon" && icon}
+    <Icon {icon} size="sm" />
+  {:else}
+    {#if loading}<Spinner />{/if}
+    <span class="name" class:busy={!!loading}>{loading ?? name}</span>
+    {#if look === "field"}
+      <span class="arrow"><Icon icon={IconSelect} size="sm" /></span>
+    {/if}
+  {/if}
 </button>
 
 <Popover
@@ -327,6 +369,47 @@ search field; Escape closes.
   .trigger[aria-expanded="true"] {
     border-color: var(--line-strong);
     background: var(--raised-hover);
+  }
+
+  /* Text that blends in: the row it sits in is the field */
+  .trigger[data-look="plain"] {
+    height: var(--control-sm);
+    padding: 0 var(--space-xs);
+    border-color: transparent;
+
+    background: transparent;
+    color: inherit;
+  }
+
+  .trigger[data-look="plain"]:hover,
+  .trigger[data-look="plain"][aria-expanded="true"] {
+    border-color: transparent;
+    background: var(--hover);
+  }
+
+  /* An icon alone, as an `IconButton` of size `sm` */
+  .trigger[data-look="icon"] {
+    flex: none;
+    justify-content: center;
+    width: var(--control-sm);
+    height: var(--control-sm);
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-sm);
+
+    background: transparent;
+    color: var(--ink-muted);
+  }
+
+  .trigger[data-look="icon"]:hover:enabled,
+  .trigger[data-look="icon"][aria-expanded="true"] {
+    background: var(--hover);
+    color: var(--ink);
+  }
+
+  .trigger:disabled {
+    color: var(--ink-faint);
+    cursor: default;
   }
 
   .name {

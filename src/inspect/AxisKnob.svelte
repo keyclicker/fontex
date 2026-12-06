@@ -10,11 +10,7 @@ browser.
   import Button from "../ui/Button.svelte";
   import Segmented, { type Segment } from "../ui/Segmented.svelte";
   import Slider from "../ui/Slider.svelte";
-  import {
-    axisKey,
-    type InspectStore,
-    type VariantId,
-  } from "./inspect.svelte";
+  import { axisKey, type InspectStore, type LayerId } from "./inspect.svelte";
   import Knob from "./Knob.svelte";
 
   interface Props {
@@ -42,14 +38,16 @@ browser.
   ];
 
   /**
-   * The variant a lane shows. A lane of its own shows its variant; a
-   * shared one shows the first variant on screen whose font has the
-   * axis, since A's font may lack what B's has.
+   * The layer the control shows: the selected one, or, while the knob
+   * is linked and its font lacks the axis, the first layer on screen
+   * whose font has it.
    */
-  function shown(lane: VariantId): VariantId {
-    if (store.comparing && !store.isLinked(axisKey(tag))) return lane;
+  function shown(selected: LayerId): LayerId {
+    if (store.axis(selected, tag) || !store.isLinked(axisKey(tag))) {
+      return selected;
+    }
 
-    return store.visible.find((id) => store.axis(id, tag)) ?? lane;
+    return store.visible.find((id) => store.axis(id, tag)) ?? selected;
   }
 
   // The keys that nudge an axis, for the ones that have them
@@ -73,8 +71,8 @@ browser.
   keys={AXIS_KEYS[tag]}
   note={tag === "wght" ? (id) => store.missingStyle(id) : undefined}
 >
-  {#snippet lane(laneId, label)}
-    {@const id = shown(laneId)}
+  {#snippet control(selected, label)}
+    {@const id = shown(selected)}
     {@const axis = store.axis(id, tag)}
     {@const auto = store.usesAutoOpsz(id)}
 

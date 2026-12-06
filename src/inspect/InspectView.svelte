@@ -1,6 +1,6 @@
 <!--
 @component
-Specimen, Versus and Glyphs: the stage, and the panel of the open mode
+Font, Compare and Characters: the stage, and the panel of the open mode
 as its inspector. One view for the three, so a switch between them
 keeps every element.
 -->

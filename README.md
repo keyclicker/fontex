@@ -4,17 +4,18 @@ Variable font explorer. Four modes, switched from the top bar:
 
 - **Library**: the font catalog. Browse, rate, list and annotate
   2,000+ families, each drawn in its own font.
-- **Specimen**: one font up close. Text, weight, size and optical
-  size knobs, OpenType features to switch, the font's names and
-  metrics.
-- **Versus**: font A against font B in running text, split or
-  overlaid, aligned and matched in size.
-- **Glyphs**: every character A and B cover, side by side or
-  overlaid, filtered by who has them.
+- **Font**: one font up close, the selected layer. Text, weight,
+  size and optical size knobs, OpenType features to switch, the
+  font's names and metrics.
+- **Compare**: up to four fonts in running text, split or overlaid,
+  aligned and matched in size.
+- **Characters**: every character the fonts cover, side by side or
+  overlaid, filtered by whether every font has them.
 
-Specimen, Versus and Glyphs are three views of one state: the same
-fonts A and B, axis values, features, sample text and size. A switch
-between them changes the view, never what is selected.
+Font, Compare and Characters are three views of one state: the
+layers, a list of fonts like a design tool's, each with its axis
+values and features, and the sample text. A switch between them
+changes the view, never what is selected.
 
 ```sh
 npm install
@@ -120,17 +121,17 @@ they share in `eviction.ts`.
 | System fonts | `localStorage`            | One record per family       |
 
 - **In use is never released.** A view claims the families it shows:
-  A and B in every mode, every row and the detail pane in the Library.
-  Pinned families are claimed while pinned, in either mode.
+  the layers in every mode, every row and the detail pane in the
+  Library. Pinned families are layers, claimed in either mode.
   Past the bound the rest goes, least recently used first, a moment
   after the font that tipped it came in.
-- **Stored**: a family put on A or B, given three stars or more,
+- **Stored**: a family put on a layer, given three stars or more,
   or put on a list. The Latin files come with it; a file for another
   script is added once a sample needs it. A row scrolled past stores
   nothing.
 - **Kept**: families with three stars or more, or on a list, are
   never evicted and don't count toward the 100 MB. The others go
-  beyond it, least recently used first; the fonts on A and B stay.
+  beyond it, least recently used first; the layers' fonts stay.
 - **Offline**: a stored family loads from the cache alone, no request
   made. Library rows of stored families draw with those files.
 - **System fonts**: what reading a family's files taught is
@@ -214,7 +215,7 @@ reactive faces.
 
 - **A face, not a family**: the upright and the italic, and each
   weight of a static family, are files of their own with features
-  and metrics of their own. `faceStyle` picks the face a variant
+  and metrics of their own. `faceStyle` picks the face a layer
   draws with; a drag along a variation axis stays on one.
 - **Merged**: features and coverage are the union over the face's
   files, the glyph count their sum; names and metrics are the first
@@ -223,7 +224,7 @@ reactive faces.
   A Google family keeps the scripts no text has needed in files that
   were never fetched; they are counted in `unread`, and fetched (and
   stored) only for the character view, which shows them.
-- **When**: once the page is idle, for the fonts on A and B, so the
+- **When**: once the page is idle, for the layers' fonts, so the
   section headers can say what is inside. Never per frame: a face is
   read once and remembered, 24 faces at most.
 - **Collections**: a system `.ttc` is read face by face, once for all
@@ -265,131 +266,145 @@ selected font.
   once it holds still for a moment, each fetches its new style.
 - **List**: virtualized. The selected row is kept in view. A row
   shows its stars, a list and a pin button; a note shows as an icon.
-  A double click or `Enter` opens the family as variant A, in
-  Specimen.
-- **Pinned**: `P` or the pin button puts a family in a strip above
-  the list; its row stays where it was, marked. The strip ignores the
+  A double click or `Enter` opens the family in Font, on the
+  selected layer; the first layer when there is none.
+- **Pinned**: the pins are the layers. `P` or the pin button adds a
+  family as a layer, and its unpin takes every layer of it away; a
+  layer added or removed in the panel pins or unpins its family. The
+  strip above the list shows each family on a layer once, in layer
+  order; its row stays where it was, marked. The strip ignores the
   search and the filters, draws like the rows, and scrolls past 40%
-  of the height. Its entries select and open like rows. Pins come
-  back after a reload until unpinned or cleared (`Shift+P`). They are
-  not a list.
+  of the height. Its entries select and open like rows. `Shift+P`
+  unpins every font: no layers are left. With four layers, the pin
+  says there is no room. Pins are not a list.
 - **Rating**: click a star to give that many, click the last lit one
   to take the rating back; `1` to `5` and `0` do the same for the
   selected family. One or two stars dim the row. When a rating takes
   the selected family out of the list, as in `Unrated`, the selection
   moves to the row that took its place.
 - **Detail pane**: the rating, pin, specimen, facts, the note, list
-  membership, and `Compare as A` / `Compare as B`, like `A` and `B`:
-  the family goes onto that side, in Versus. It is the Library's
+  membership, and `Open in Font`, like `Enter`. It is the Library's
   inspector; see [Shell](#shell).
 
-## Specimen, Versus and Glyphs
+## Font, Compare and Characters
 
-One store, `InspectStore` in `src/inspect/`, holds A and B; the mode
-on screen says what its getters show. The three modes share one view,
-so a switch keeps every element: no font loads again, nothing
+One store, `InspectStore` in `src/inspect/`, holds the layers; the
+mode on screen says what its getters show. The three modes share one
+view, so a switch keeps every element: no font loads again, nothing
 flashes.
 
-- **Specimen** shows one variant, A unless `X` (or a click on B's
-  label above the text) picks B; `Z` goes back. Its panel: `Font`,
-  `Sample`, `Style`, `Features` and `About`, for that variant alone.
-- **Versus** shows A and B: `Font`, `Compare`, `Align`, `Sample`,
-  `Style`, a `Features` section each, `About`.
-- **Glyphs** shows their characters: `Font`, `Compare`, `Align` (size
-  matching only), `Style`, a `Features` section each.
+- **Layers**: the top of the panel, held in place while the sections
+  under it scroll. A row is a font: its letter and colour, its name,
+  an eye and a bin. A click selects a layer, and a click on its name
+  picks its font; `+` adds a layer through the same picker, the
+  folder and cloud buttons from a file or a URL. Drag a row to
+  reorder, or `Shift+Z` and `Shift+X`; `Z` and `X` select the layer
+  above or below. Four layers at most: past that a knob drag over an
+  aligned 2.6k-character sample drops frames, and `+` says so. The
+  layers and the selection come back after a reload; a layer whose
+  family can't be had goes to the default.
+- **Order**: the top layer is first in a split, left or above, and
+  on top in an overlay. Layers keep their letter and colour through a
+  reorder; a new one takes the first letter free.
+- **Font** shows the selected layer, hidden or not. Its panel:
+  `Layers`, `Sample`, `Style`, `Features` and `About`.
+- **Compare** shows every visible layer: `Layers`, `Compare`,
+  `Align`, `Sample`, `Style`, `Features`, `About`.
+- **Characters** shows their characters: `Layers`, `Compare`,
+  `Align` (size matching only), `Style`, `Features`.
+- **Eye**: `V` or the eye hides a layer from Compare and Characters.
 
 - **Rendering**: the sample is plain DOM text in the real font. No
   canvas, transforms or forced smoothing, and none of the UI's own
   type settings. Knobs write `font-variation-settings`, `font-weight`,
   `font-style`, `font-size` and `font-optical-sizing`, at most once
   per frame, and never recreate an element. The legend above the
-  text is written in that frame too.
-- **A/B**: each knob holds a value per variant. The link button on a
-  knob shares one value; unlinked, the knob splits into two lanes.
-  Specimen shows its variant's lane alone, without the button; a
-  linked value still holds for both.
+  text is written in that frame too. Each layer's text stands in a
+  fixed place in the page: a selection, a reorder, a hidden or a
+  shown layer moves it with CSS, never builds it again.
+- **Knobs follow the selection**: `Style`, `Features` and `About` show
+  the selected layer's values, one row per knob. A knob's link button
+  makes one value drive every layer; linking takes the selected
+  layer's value. Unlinked, the row writes the selected layer alone
+  and wears its badge. Optical size starts unlinked, the rest linked.
 - **Font picker**: type to search the whole catalog; arrows, Enter
   and Escape work. Recent families come first, then those with three
   stars or more, best first; one- and two-star families come last.
-  The font loads, then lands on A, B or both, as the knob is
-  linked. A and B come back after a reload; one whose family can't
-  be had goes to the default.
-- **Default**: a fresh start shows the curated Inter. The first
-  time it comes over the network, then from the font cache.
-- **No font yet**: a variant's text is drawn in its own font or not
-  at all; see [Real fonts only](#real-fonts-only). A family on its
-  way holds the text's place and its label says `Loading …`; with no
-  font to show, the stage says why.
+  The font loads, then lands on its layer. A new layer's font that
+  can't be had takes the layer away again.
+- **Default**: a fresh start shows the curated Inter on two layers,
+  optical size auto against its default. The first time it comes
+  over the network, then from the font cache.
+- **No font yet**: a layer's text is drawn in its own font or not at
+  all; see [Real fonts only](#real-fonts-only). A family on its way
+  holds the text's place and its label says `Loading …`; with no font
+  to show, no layer, or every layer hidden, the stage says why.
 - **Static families**: the weight knob snaps to the weights the
   family has, italic is a switch. Nothing is synthesized; a missing
   style is named under the knob.
-- **Split**: `Columns` puts A left of B, `Rows` puts A above B; `C`
+- **Split**: `Columns` puts a column per layer, `Rows` a row; `C`
   flips between them. A stage under 720px wide shows rows either
-  way. Column A is a whole number of pixels wide, so both sides
-  rasterize alike.
-- **Overlay**: `Tint` and `Difference` blend the two layers, which may
-  cost subpixel antialiasing.
-- **Alone**: in either overlay of Versus or Glyphs, `Z` shows A alone
-  and `X` B alone, untouched: native text, no blending. The key of the
-  one showing brings the overlay back; so do the A and B labels above
-  the text. Side by side in a split there is nothing to flip in place,
-  so the keys do nothing there. For a quick look, like Specimen's
-  variant: neither is saved.
-- **Align**: in Versus, the text of A and B can be laid out
-  together. `Lines`: a line holds the same words in both, each font
-  spacing them its own way. `Words`: a word starts at the same place
-  in both. `Letters`: a character sits in the same slot in both,
-  centred, with no kerning or ligatures across slots. In all three
-  the lines and baselines of A and B coincide: every line is set in
-  both fonts, one of them unseen. `Natural`, the default, leaves
-  each to wrap alone.
+  way. Every column but the last is a whole number of pixels wide,
+  so each starts on a pixel and every layer rasterizes alike.
+- **Overlay**: `Tint` draws each layer in its colour, the ones above
+  the bottom blended over it. `Difference` compares pairs: the top
+  two visible layers. Blending may cost subpixel antialiasing; one
+  visible layer is drawn unblended.
+- **Align**: in Compare, the texts of the layers can be laid out
+  together. `Lines`: a line holds the same words in every layer, each
+  font spacing them its own way. `Words`: a word starts at the same
+  place in every layer. `Letters`: a character sits in the same slot
+  in every layer, centred, with no kerning or ligatures across slots.
+  In all three the lines and baselines coincide: every line is set in
+  every layer's font, all but one unseen. `Natural`, the default,
+  leaves each to wrap alone.
 - **How it aligns**: the browser shapes and draws all of it. Every
-  distinct word or character sits once per variant in a hidden probe,
+  distinct word or character sits once per layer in a hidden probe,
   measured once per frame before the frame's styles are written. The
   shared line breaks and the room a narrower twin needs follow from
   that, so the sample is laid out once per frame. `Lines` keeps a
   paragraph one run of text and takes any sample. `Words` and
-  `Letters` need an element per unit and stop at 240 words and 300
-  characters, where a knob drag still holds the display rate; the
-  stage says how much it left out.
-- **Size matching**: `x-height` or `Cap height` sets B at the font
-  size where that height equals A's, by the fonts' own metrics. The
-  legend shows the size B is set in.
+  `Letters` need an element per unit and layer, and stop at 240 words
+  and 300 characters, where a knob drag over four layers still holds
+  the display rate; the stage says how much it left out.
+- **Size matching**: `x-height` or `Cap height` sets every layer at
+  the font size where that height equals the first visible layer's,
+  by the fonts' own metrics. A reorder changes the reference. The
+  legend shows the size each is set in.
 - **Own fonts**: load a file (button or drop) or a URL: TTF, OTF,
-  WOFF, WOFF2, or a collection's first face. Axes come from the
+  WOFF, WOFF2, or a collection's first face. It comes as a new layer,
+  or on the selected one when there are four. Axes come from the
   font's `fvar` table, so every axis gets a knob.
 - **Panel**: on the right, the mode's inspector; see [Shell](#shell).
   Drag the line beside it to resize (arrow keys work too). Sections
   collapse; `Features` and `About` start collapsed, with a summary in
-  the header. `Font` leads in every mode. A control never changes
-  what is above it.
-- **Features**: the font's OpenType features, grouped: ligatures,
-  figures, case, stylistic sets, character variants, alternates,
-  other. A switch shows whether a feature is applied; it takes the
-  accent once it is off the font's default, and only those are
-  written, as `font-feature-settings`. Each variant owns its choices:
-  while A and B both show, each has a `Features` section of its own,
-  headed by its badge, with its font's features alone. The copy
-  button there takes the other variant's choices, those this font
-  has. Features the text engine drives are listed, not switched. A
-  choice stays with the variant through a change of font.
-- **About**: names, licence, format, line metrics of `hhea`, `typo`
-  and `win`, heights, widths, classes, counts and axes, in font
-  units. Two different fonts stand side by side. A named instance
-  moves the axis knobs to it.
-- **Characters**: Glyphs shows every character the fonts cover in
-  place of the text, by Unicode block, in the variants' settings.
-  Hairlines grid the cells, and each block's name heads its grid.
-  A cell draws the character once per variant above its code point:
-  A then B, side by side or stacked in a split, a dashed line
-  between; on top of each other in an overlay. A character one font
-  lacks is a dashed box, never a fallback glyph, and its code point
-  takes the colour of the font that has it. The status line names
-  the character under the pointer; a click copies it. Rows are
-  virtualized.
-- **Coverage**: with two different fonts on screen, `All`, `Both`,
-  `Only A` and `Only B` pick the characters by who has them, each
-  with its count; `Shift+G` goes to the next. The choice is saved.
+  the header. A control never changes what is above it.
+- **Features**: the selected layer's OpenType features, grouped:
+  ligatures, figures, case, stylistic sets, character variants,
+  alternates, other. A switch shows whether a feature is applied; it
+  takes the accent once it is off the font's default, and only those
+  are written, as `font-feature-settings`. Each layer owns its
+  choices; the copy button gives every other layer the selected
+  one's, those its font has. Features the text engine drives are
+  listed, not switched. A choice stays with the layer through a
+  change of font.
+- **About**: the selected layer's names, licence, format, line
+  metrics of `hhea`, `typo` and `win`, heights, widths, classes,
+  counts and axes, in font units. A named instance moves the axis
+  knobs to it.
+- **Characters**: every character the visible layers cover in place
+  of the text, by Unicode block, in each layer's settings. Hairlines
+  grid the cells, and each block's name heads its grid. A cell draws
+  the character once per layer above its code point: in layer order,
+  side by side or stacked in a split, a dashed line between; on top
+  of each other in an overlay. A character one font lacks is a dashed
+  box, never a fallback glyph; one only one font has takes its colour
+  on the code point. The status line names the character under the
+  pointer; a click copies it. Rows are virtualized.
+- **Coverage**: with different fonts on screen, `All`, `In all` and
+  `Not in all` pick the characters by whether every layer has them,
+  each with its count; `Shift+G` goes to the next. The choice is
+  saved.
 
 ## Keyboard
 
@@ -414,8 +429,8 @@ and the tables below are drawn from the same list.
 - **Browser combos** are left alone: `Ctrl+1..9`, `Ctrl+W`, `Ctrl+T`,
   `Ctrl+N`, `Ctrl+L`, `Ctrl+R` and their kin. A test keeps the keymap
   off them, and off two commands sharing a key.
-- **A and B**: a nudge moves a linked knob as one value. Unlinked, it
-  moves each variant on screen by the same step.
+- **Layers**: a nudge moves the selected layer's value; every
+  layer's, as one value, while the knob is linked.
 
 The tables are generated: `npm run sync:keys` rewrites them from the
 keymap, and `npm test` fails when they are out of step.
@@ -427,9 +442,9 @@ keymap, and `npm test` fails when they are out of step.
 | Keys | What |
 | --- | --- |
 | `Q` | Open Library |
-| `W` | Open Specimen |
-| `E` | Open Versus |
-| `R` | Open Glyphs |
+| `W` | Open Font |
+| `E` | Open Compare |
+| `R` | Open Characters |
 | `Shift+I` | Show or hide the inspector |
 | `Shift+T` | Switch between the light and dark theme |
 | `Ctrl+K` | Find a command |
@@ -454,11 +469,9 @@ keymap, and `npm test` fails when they are out of step.
 | `0` | Clear the font's rating |
 | `N` | Edit the note |
 | `L` | Add the font to a list |
-| `Enter` | Open the font in Specimen |
-| `A` | Compare the font as A, in Versus |
-| `B` | Compare the font as B, in Versus |
-| `P` | Pin the font, or unpin it |
-| `Shift+P` | Unpin every font |
+| `Enter` | Open the font in Font, on the selected layer |
+| `P` | Pin the font as a layer, or unpin it |
+| `Shift+P` | Unpin every font: no layers left |
 | `V` | Variable fonts only, on or off |
 | `Shift+Backspace` | Clear the search and every filter |
 | `[` | Preview smaller |
@@ -469,12 +482,18 @@ keymap, and `npm test` fails when they are out of step.
 | `=` | Preview bolder |
 | `I` | Preview in italic, on or off |
 
-**Specimen, Versus and Glyphs**
+**Font, Compare and Characters**
 
 | Keys | What |
 | --- | --- |
-| `A` | Pick the font of A |
-| `B` | Pick the font of B |
+| `Z` | Select the layer above |
+| `X` | Select the layer below |
+| `Shift+Z` | Move the layer up |
+| `Shift+X` | Move the layer down |
+| `V` | Show or hide the layer in Compare and Characters |
+| `A` | Add a layer |
+| `Delete` or `Backspace` | Remove the layer |
+| `F` | Pick the layer's font |
 | `Shift+F` | Find a feature |
 | `[` | Size down |
 | `]` | Size up |
@@ -485,35 +504,25 @@ keymap, and `npm test` fails when they are out of step.
 | `Shift+-` | Weight down by 100 |
 | `Shift+=` | Weight up by 100 |
 
-**Specimen**
-
-| Keys | What |
-| --- | --- |
-| `Z` | Show A |
-| `X` | Show B |
-
-**Specimen and Versus**
+**Font and Compare**
 
 | Keys | What |
 | --- | --- |
 | `Shift+E` | Edit the sample text |
 | `I` | About the font, open or closed |
 
-**Versus and Glyphs**
+**Compare and Characters**
 
 | Keys | What |
 | --- | --- |
-| `S` | Split A and B |
+| `S` | Split the layers |
 | `C` | Split into columns or rows |
-| `O` | Overlay A and B |
+| `O` | Overlay the layers |
 | `T` | Overlay as tint |
 | `D` | Overlay as difference |
-| `Z` | A alone, or the overlay again |
-| `X` | B alone, or the overlay again |
-| `Shift+X` | Swap A and B |
-| `M` | Match B's size to A: off, x-height, cap height |
+| `M` | Match sizes to the first layer: off, x-height, cap height |
 
-**Versus**
+**Compare**
 
 | Keys | What |
 | --- | --- |
@@ -522,23 +531,23 @@ keymap, and `npm test` fails when they are out of step.
 | `3` | Align by words |
 | `4` | Align by letters |
 
-**Glyphs**
+**Characters**
 
 | Keys | What |
 | --- | --- |
-| `Shift+G` | Filter the characters: all, both, only A, only B |
+| `Shift+G` | Filter the characters: all, in every layer, not in every layer |
 
 <!-- shortcuts:end -->
 
 ## Shell
 
-- The mode is the route, `#/library`, `#/specimen`, `#/versus` or
-  `#/glyphs`, and comes back after a reload. So do the theme and
+- The mode is the route, `#/library`, `#/font`, `#/compare` or
+  `#/characters`, and comes back after a reload. So do the theme and
   whether the inspector shows. An unknown route, such as an old
-  `#/inspect`, opens the last mode.
+  `#/versus`, opens the last mode.
 - **Inspector**: the pane on the right of a mode, holding the
-  settings of what it has open: the panel of A and B in Specimen,
-  Versus and Glyphs, the detail pane in the Library. One button in
+  settings of what it has open: the layers and their panel in Font,
+  Compare and Characters, the detail pane in the Library. One button in
   the top bar and one key, `Shift+I`, hide and show it in every mode;
   hidden, its room goes to the content. A command that needs a control inside it shows it.
 - Made for a desktop window, 800px wide or more.
@@ -553,9 +562,11 @@ keymap, and `npm test` fails when they are out of step.
 - **A variable face past the first of a collection** can't be
   registered from its file: Chromium takes only the first. It renders
   as installed, at its named instances, without axis knobs.
-- **A word wider than a line** wraps by itself in A and in B while
-  the text is aligned: its paragraph stays as tall in both, its lines
-  don't pair up. `Letters` breaks such a word at the same places.
+- **A word wider than a line** wraps by itself in each layer while
+  the text is aligned: its lines don't pair up. Its paragraph stands
+  as tall as the same one of the first other layer on the stage, so
+  with three layers or more a third may still differ. `Letters`
+  breaks such a word at the same places.
 - **Size matching reads the font's static metrics** (`OS/2`): an axis
   that moves the x-height, such as optical size, isn't followed.
 - **Characters have no names**: the Unicode name table weighs more
@@ -568,7 +579,7 @@ keymap, and `npm test` fails when they are out of step.
 - **After a clear**, a family that was on screen stays loaded, and is
   stored again only when it next loads from the network. Kept
   families download again when they are opened, not by themselves.
-- **A first run offline** has nothing to show on A and B: the
+- **A first run offline** has nothing to show on the layers: the
   default font isn't stored yet. A system font, a file or a reload
   once the network is back gets past it.
 - **The browser owns the disk**: under storage pressure it may drop
@@ -591,6 +602,7 @@ mode.
 | `TextField`, `TextArea`, `Select`  | Text and choices                  |
 | `FontPicker`, `FontSample`         | Pick a family; text in its font   |
 | `VirtualList`, `list-keys.ts`      | Long lists; their arrow keys      |
+| `SortableList`                     | A short list the pointer reorders |
 | `Popover`, `tooltip`, `Tooltip`    | Floating boxes and hints          |
 | `PanelLayout`, `PanelSection`      | Resizable side panel, its blocks  |
 | `Stars`                            | A rating: shown, and set          |
@@ -620,9 +632,10 @@ HarfBuzz, kerning included, from a pinned Jost and writes the path to
 | `core/`            | Font core: the Rust crate and its tests   |
 | `src/core/`        | Font core: `readFont` and its types       |
 | `src/library/`     | Library mode: store, sidebar, list, pane  |
-| `src/inspect/`     | Specimen, Versus, Glyphs: the A/B store,  |
-|                    | panel, knobs, stage, character grid,      |
-|                    | alignment (`align.ts`, `fit.ts`)          |
+| `src/inspect/`     | Font, Compare, Characters: the layers'    |
+|                    | store, layers pane, panel, knobs, stage,  |
+|                    | character grid, alignment (`align.ts`,    |
+|                    | `fit.ts`)                                 |
 | `src/persist.ts`   | Versioned state in `localStorage`         |
 | `scripts/`         | Snapshot writers, wordmark, font core     |
 | `tests/`           | Catalog, cache, stores, keymap, reader    |

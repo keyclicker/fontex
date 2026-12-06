@@ -278,24 +278,24 @@ describe("Keymap", () => {
     command("palette", "Mod+K", { inDialogs: true }),
     command("lists", "L", { scope: ["library"] }),
     command("open", "Enter", { scope: ["library"] }),
-    command("split", "S", { scope: ["versus", "glyphs"] }),
+    command("split", "S", { scope: ["compare", "characters"] }),
     command("solo", "X", {
-      scope: ["versus", "glyphs"],
+      scope: ["compare", "characters"],
       enabled: (app) => app.overlaid,
     }),
-    command("show", "Z", { scope: ["specimen"] }),
+    command("show", "Z", { scope: ["font"] }),
     command("larger", "]", {
-      scope: ["specimen", "versus", "glyphs"],
+      scope: ["font", "compare", "characters"],
       repeat: true,
     }),
     command("next", "ArrowDown", { scope: ["library"], repeat: true }),
   ]);
 
-  /** The id of the command a press runs in Versus, or in `mode`. */
+  /** The id of the command a press runs in Compare, or in `mode`. */
   function found(
     stroke: KeyPress,
     target: FocusTarget | null = BODY,
-    mode: ModeId = "versus",
+    mode: ModeId = "compare",
     app: Fake = { overlaid: true },
   ): string | undefined {
     return keymap.find(stroke, { app, mode, target, mac: false })?.id;
@@ -315,11 +315,11 @@ describe("Keymap", () => {
     expect(found(press("KeyL"), BODY, "library")).toBe("lists");
 
     expect(found(press("KeyS"), BODY, "library")).toBeUndefined();
-    expect(found(press("KeyS"), BODY, "specimen")).toBeUndefined();
-    expect(found(press("KeyS"), BODY, "glyphs")).toBe("split");
+    expect(found(press("KeyS"), BODY, "font")).toBeUndefined();
+    expect(found(press("KeyS"), BODY, "characters")).toBe("split");
     expect(found(press("KeyT", "shift"), BODY, "library")).toBe("theme");
 
-    for (const mode of ["specimen", "versus", "glyphs"] as const) {
+    for (const mode of ["font", "compare", "characters"] as const) {
       expect(found(press("BracketRight"), BODY, mode)).toBe("larger");
     }
   });
@@ -327,7 +327,7 @@ describe("Keymap", () => {
   it("skips a command that isn't enabled", () => {
     expect(found(press("KeyX"))).toBe("solo");
     expect(
-      found(press("KeyX"), BODY, "versus", { overlaid: false }),
+      found(press("KeyX"), BODY, "compare", { overlaid: false }),
     ).toBeUndefined();
   });
 
@@ -384,13 +384,13 @@ describe("Keymap", () => {
   it("reports commands that would fight over a key", () => {
     const clashing = new Keymap<Fake>([
       command("theme", "Shift+T"),
-      command("tint", "Shift+T", { scope: ["versus"] }),
+      command("tint", "Shift+T", { scope: ["compare"] }),
       command("lists", "L", { scope: ["library"] }),
-      command("link", "L", { scope: ["specimen", "versus"] }),
-      command("show", "Z", { scope: ["specimen"] }),
-      command("solo", "Z", { scope: ["versus", "glyphs"] }),
-      command("edit", "N", { scope: ["specimen", "versus"] }),
-      command("pick", "N", { scope: ["versus", "glyphs"] }),
+      command("link", "L", { scope: ["font", "compare"] }),
+      command("show", "Z", { scope: ["font"] }),
+      command("solo", "Z", { scope: ["compare", "characters"] }),
+      command("edit", "N", { scope: ["font", "compare"] }),
+      command("pick", "N", { scope: ["compare", "characters"] }),
     ]);
 
     // Two modes are never open together: `L` and `Z` are free in each
@@ -515,9 +515,9 @@ describe("COMMANDS", () => {
         })?.id;
 
       expect(found("KeyQ")).toBe("app.library");
-      expect(found("KeyW")).toBe("app.specimen");
-      expect(found("KeyE")).toBe("app.versus");
-      expect(found("KeyR")).toBe("app.glyphs");
+      expect(found("KeyW")).toBe("app.font");
+      expect(found("KeyE")).toBe("app.compare");
+      expect(found("KeyR")).toBe("app.characters");
       expect(found("KeyI", "shift")).toBe("app.inspector");
     }
 
@@ -533,19 +533,19 @@ describe("COMMANDS", () => {
   });
 
   it("runs a letter shortcut under a Cyrillic layout", () => {
-    const app = { inspect: { overlaid: true } } as unknown as App;
+    const app = {} as App;
 
     // `ч` on a Ukrainian layout, `X` on a US one
     const stroke = { ...press("KeyX"), key: "ч" };
 
     const command = KEYMAP.find(stroke, {
       app,
-      mode: "versus",
+      mode: "compare",
       target: BODY,
       mac: false,
     });
 
-    expect(command?.id).toBe("inspect.solo-b");
+    expect(command?.id).toBe("inspect.next");
   });
 });
 

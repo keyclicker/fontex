@@ -80,7 +80,7 @@ inspector toggle, the shortcuts and the theme switch on the right.
     background: var(--bar);
   }
 
-  /* The A/B mark and the word, as tall as each other */
+  /* The two-layer mark and the word, as tall as each other */
   .logo {
     display: flex;
     align-items: center;
@@ -91,7 +91,7 @@ inspector toggle, the shortcuts and the theme switch on the right.
     color: var(--ink);
   }
 
-  /* The A/B mark, as in the favicon */
+  /* The two-layer mark, as in the favicon */
   .logo::before {
     width: 10px;
     height: 100%;
@@ -99,8 +99,8 @@ inspector toggle, the shortcuts and the theme switch on the right.
 
     background: linear-gradient(
       90deg,
-      var(--variant-a) 50%,
-      var(--variant-b) 50%
+      var(--layer-a) 50%,
+      var(--layer-b) 50%
     );
     content: "";
   }

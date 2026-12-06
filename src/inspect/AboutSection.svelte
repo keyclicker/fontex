@@ -1,9 +1,8 @@
 <!--
 @component
-The About section of the panel: what the font files of the variants on
-screen say. Names, metrics, widths, contents and axes, read-only; two
-different fonts stand side by side, so their numbers can be compared.
-Its named instances are actions: picking one moves the axis knobs.
+The About section of the panel: what the font files of the selected
+layer say. Names, metrics, widths, contents and axes, read-only. Its
+named instances are actions: picking one moves the axis knobs.
 -->
 <script lang="ts">
   import PanelSection from "../ui/PanelSection.svelte";
@@ -16,8 +15,7 @@ Its named instances are actions: picking one moves the axis knobs.
     instancesOf,
     summarize,
   } from "./about";
-  import type { InspectStore, VariantId } from "./inspect.svelte";
-  import VariantBadge from "./VariantBadge.svelte";
+  import type { InspectStore, LayerId } from "./inspect.svelte";
 
   interface Props {
     store: InspectStore;
@@ -31,8 +29,8 @@ Its named instances are actions: picking one moves the axis knobs.
   // Facts
   // -------------------------------------------------------------------
 
-  /** One variant per face on screen: A alone when B draws with it too. */
-  const columns = $derived(store.faces);
+  /** The selected layer, if there is one: the facts are its own. */
+  const columns = $derived(store.selected ? [store.selected] : []);
 
   const infos = $derived(columns.map((id) => store.info(id)));
 
@@ -48,7 +46,7 @@ Its named instances are actions: picking one moves the axis knobs.
     ready ? [...new Set(read.map(summarize))].join(" / ") : undefined,
   );
 
-  /** Files of the faces on screen that no text has needed yet. */
+  /** Files of the face that no text has needed yet. */
   const unread = $derived(read.reduce((sum, info) => sum + info.unread, 0));
 
   // -------------------------------------------------------------------
@@ -58,9 +56,9 @@ Its named instances are actions: picking one moves the axis knobs.
   // The choice that stands for values no instance is at
   const CUSTOM = "";
 
-  /** The named instances of each variant on screen that has some. */
+  /** The named instances of the selected layer, if it has some. */
   const lanes = $derived(
-    store.visible.flatMap((id) => {
+    columns.flatMap((id) => {
       const info = store.info(id);
       const instances = info ? instancesOf(info) : [];
 
@@ -68,8 +66,8 @@ Its named instances are actions: picking one moves the axis knobs.
     }),
   );
 
-  /** A variant's axis values as its text is drawn, auto `opsz` included. */
-  function valuesOf(id: VariantId): Record<string, number> {
+  /** A layer's axis values as its text is drawn, auto `opsz` included. */
+  function valuesOf(id: LayerId): Record<string, number> {
     return Object.fromEntries(
       (store.font(id)?.axes ?? []).map(({ tag }) => [
         tag,
@@ -80,20 +78,11 @@ Its named instances are actions: picking one moves the axis knobs.
 </script>
 
 <PanelSection title="About" {open} {ontoggle} {summary}>
-  {#if columns.length > 1 && ready}
-    <div class="facts columns" aria-hidden="true">
-      <span></span>
-      {#each columns as id (id)}
-        <span><VariantBadge variant={id} /></span>
-      {/each}
-    </div>
-  {/if}
-
   {#each tables as table (table.title)}
     <div class="table">
       <h3 class="title">{table.title}</h3>
 
-      <dl class="facts" data-columns={columns.length}>
+      <dl class="facts">
         {#each table.rows as row (row.label)}
           <dt {@attach row.hint ? tooltip(row.hint) : undefined}>
             {row.label}
@@ -125,12 +114,8 @@ Its named instances are actions: picking one moves the axis knobs.
         {@const current = instanceAt(instances, valuesOf(id))}
 
         <div class="lane">
-          {#if store.comparing}<VariantBadge variant={id} />{/if}
-
           <Select
-            label="Named instance{store.comparing
-              ? `, ${id.toUpperCase()}`
-              : ''}"
+            label="Named instance"
             choices={[
               { value: CUSTOM, label: "Custom" },
               ...instances.map(({ name }) => ({ value: name, label: name })),
@@ -182,10 +167,6 @@ Its named instances are actions: picking one moves the axis knobs.
     margin: 0;
 
     font-size: var(--text-sm);
-  }
-
-  .facts:is(.columns, [data-columns="2"]) {
-    grid-template-columns: 92px repeat(2, minmax(0, 1fr));
   }
 
   dt {

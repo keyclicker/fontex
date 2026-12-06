@@ -41,7 +41,7 @@ function overlap(a: Scope, b: Scope): boolean {
  * @typeParam App - What `enabled` and `run` work on.
  */
 export interface Command<App> {
-  /** Stable name, e.g. `inspect.solo-b`. */
+  /** Stable name, e.g. `inspect.next`. */
   id: string;
   /** What it does, as the cheat sheet and the palette say it. */
   title: string;
@@ -222,7 +222,7 @@ export function leavesField(code: string, target: FocusTarget): boolean {
  * const keymap = new Keymap(COMMANDS);
  *
  * keymap.find(event, { app, mode, target, mac: IS_MAC })?.run(app);
- * keymap.label("inspect.solo-b"); // "X"
+ * keymap.label("inspect.next"); // "X"
  */
 export class Keymap<App, Id extends string = string> {
   private readonly bindings = new Map<string, Binding[]>();

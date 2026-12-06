@@ -9,16 +9,14 @@
  * line.
  */
 
-import { tick } from "svelte";
-
 import type { Rating } from "../catalog";
 import type { AlignMode, SizeMatch } from "../inspect/align";
 import {
   ABOUT_SECTION,
+  type LayerId,
   type OverlayStyle,
-  type VariantId,
 } from "../inspect/inspect.svelte";
-import { type App, openSpecimen, openVersus } from "../shell/app";
+import { type App, openFont } from "../shell/app";
 import { focusAnchor, pressAnchor } from "../ui/anchors";
 import { type Command, Keymap, type Scope } from "./keymap";
 
@@ -27,18 +25,17 @@ import { type Command, Keymap, type Scope } from "./keymap";
 // ---------------------------------------------------------------------
 
 const LIBRARY: Scope = ["library"];
-const SPECIMEN: Scope = ["specimen"];
-const VERSUS: Scope = ["versus"];
-const GLYPHS: Scope = ["glyphs"];
+const COMPARE: Scope = ["compare"];
+const CHARACTERS: Scope = ["characters"];
 
-// The modes that show fonts A and B
-const INSPECTING: Scope = ["specimen", "versus", "glyphs"];
+// The modes that show the layers
+const INSPECTING: Scope = ["font", "compare", "characters"];
 
 // The modes that show the sample text
-const TEXT: Scope = ["specimen", "versus"];
+const TEXT: Scope = ["font", "compare"];
 
-// The modes that show A and B together
-const COMPARING: Scope = ["versus", "glyphs"];
+// The modes that show every visible layer together
+const COMPARING: Scope = ["compare", "characters"];
 
 // ---------------------------------------------------------------------
 // Anchors
@@ -47,8 +44,10 @@ const COMPARING: Scope = ["versus", "glyphs"];
 /** The controls commands reach for; each carries its name here. */
 export const ANCHOR = {
   sampleText: "inspect.text",
-  fontPicker: { a: "inspect.font.a", b: "inspect.font.b" },
-  features: { a: "inspect.features.a", b: "inspect.features.b" },
+  addLayer: "inspect.add",
+  /** A layer's font picker, in its row of the list. */
+  layerFont: (id: LayerId) => `inspect.font.${id}`,
+  features: "inspect.features",
   search: "library.search",
   note: "library.note",
   lists: "library.lists",
@@ -67,7 +66,7 @@ const BIG = 10;
 // One nudge of the weight axis
 const WEIGHT_STEP = 10;
 
-/** Split A and B, the other way round when they are split already. */
+/** Split the layers, the other way round when they are split already. */
 const flipSplit: Run = ({ inspect }) => {
   const { compare, split } = inspect.state;
 
@@ -90,9 +89,6 @@ const align =
   ({ inspect }) =>
     inspect.setAlign(mode);
 
-/** A and B lie on top of each other: one can show alone. */
-const overlaid: Check = ({ inspect }) => inspect.overlaid;
-
 // The order the size matching key steps through
 const MATCHES: readonly SizeMatch[] = ["off", "x-height", "cap-height"];
 
@@ -103,28 +99,24 @@ const nextMatch: Run = ({ inspect }) => {
   inspect.setMatch(MATCHES[(at + 1) % MATCHES.length]);
 };
 
-/**
- * Open a variant's font picker: Specimen shows that variant first, B
- * gets a font knob of its own.
- */
-const pickFont =
-  (id: VariantId): Run =>
-  async ({ inspect }) => {
-    if (inspect.mode === "specimen") inspect.setSpecimen(id);
-    if (id === "b") inspect.separateFont();
-    await tick();
+/** Open the selected layer's font picker. */
+const pickFont: Run = ({ inspect }) =>
+  void pressAnchor(ANCHOR.layerFont(inspect.selected!));
 
-    await pressAnchor(ANCHOR.fontPicker[id]);
-  };
+/** Open the font picker that adds a layer. */
+const addLayer: Run = () => void pressAnchor(ANCHOR.addLayer);
 
-/** Find a feature of the first variant on screen. */
-const findFeature: Run = ({ inspect }) =>
-  void focusAnchor(ANCHOR.features[inspect.visible[0]], "start");
+const hasSelectedLayer: Check = ({ inspect }) => !!inspect.selected;
 
-const showVariant =
-  (id: VariantId): Run =>
+const selectLayer =
+  (step: number): Run =>
   ({ inspect }) =>
-    inspect.setSpecimen(id);
+    inspect.selectNext(step);
+
+const moveLayer =
+  (step: number): Run =>
+  ({ inspect }) =>
+    inspect.moveSelected(step);
 
 /**
  * Open the About section, or close it when it shows. Hidden along
@@ -156,17 +148,12 @@ const select =
   ({ library }) =>
     library.step(rows(library.page));
 
-const hasSelection: Check = ({ library }) => !!library.selected;
+const hasSelectedFont: Check = ({ library }) => !!library.selected;
 
 const rate =
   (rating: Rating): Run =>
   ({ library }) =>
     library.rate(library.state.selected, rating);
-
-const versusAs =
-  (variant: VariantId): Run =>
-  (app) =>
-    openVersus(app, app.library.state.selected, variant);
 
 const nudgePreview =
   (step: number): Run =>
@@ -198,25 +185,25 @@ export const COMMANDS = [
     run: ({ shell }) => shell.setMode("library"),
   },
   {
-    id: "app.specimen",
-    title: "Open Specimen",
+    id: "app.font",
+    title: "Open Font",
     keys: ["W"],
     scope: "app",
-    run: ({ shell }) => shell.setMode("specimen"),
+    run: ({ shell }) => shell.setMode("font"),
   },
   {
-    id: "app.versus",
-    title: "Open Versus",
+    id: "app.compare",
+    title: "Open Compare",
     keys: ["E"],
     scope: "app",
-    run: ({ shell }) => shell.setMode("versus"),
+    run: ({ shell }) => shell.setMode("compare"),
   },
   {
-    id: "app.glyphs",
-    title: "Open Glyphs",
+    id: "app.characters",
+    title: "Open Characters",
     keys: ["R"],
     scope: "app",
-    run: ({ shell }) => shell.setMode("glyphs"),
+    run: ({ shell }) => shell.setMode("characters"),
   },
   {
     id: "app.inspector",
@@ -309,7 +296,7 @@ export const COMMANDS = [
     title: "Give the font 1 star",
     keys: ["1"],
     scope: LIBRARY,
-    enabled: hasSelection,
+    enabled: hasSelectedFont,
     run: rate(1),
   },
   {
@@ -317,7 +304,7 @@ export const COMMANDS = [
     title: "Give the font 2 stars",
     keys: ["2"],
     scope: LIBRARY,
-    enabled: hasSelection,
+    enabled: hasSelectedFont,
     run: rate(2),
   },
   {
@@ -325,7 +312,7 @@ export const COMMANDS = [
     title: "Give the font 3 stars",
     keys: ["3"],
     scope: LIBRARY,
-    enabled: hasSelection,
+    enabled: hasSelectedFont,
     run: rate(3),
   },
   {
@@ -333,7 +320,7 @@ export const COMMANDS = [
     title: "Give the font 4 stars",
     keys: ["4"],
     scope: LIBRARY,
-    enabled: hasSelection,
+    enabled: hasSelectedFont,
     run: rate(4),
   },
   {
@@ -341,7 +328,7 @@ export const COMMANDS = [
     title: "Give the font 5 stars",
     keys: ["5"],
     scope: LIBRARY,
-    enabled: hasSelection,
+    enabled: hasSelectedFont,
     run: rate(5),
   },
   {
@@ -349,7 +336,7 @@ export const COMMANDS = [
     title: "Clear the font's rating",
     keys: ["0"],
     scope: LIBRARY,
-    enabled: hasSelection,
+    enabled: hasSelectedFont,
     run: rate(0),
   },
   {
@@ -357,7 +344,7 @@ export const COMMANDS = [
     title: "Edit the note",
     keys: ["N"],
     scope: LIBRARY,
-    enabled: hasSelection,
+    enabled: hasSelectedFont,
     run: () => void focusAnchor(ANCHOR.note),
   },
   {
@@ -365,47 +352,32 @@ export const COMMANDS = [
     title: "Add the font to a list",
     keys: ["L"],
     scope: LIBRARY,
-    enabled: hasSelection,
+    enabled: hasSelectedFont,
     run: () => void focusAnchor(ANCHOR.lists),
   },
   {
-    id: "library.specimen",
-    title: "Open the font in Specimen",
+    id: "library.open",
+    title: "Open the font in Font, on the selected layer",
     keys: ["Enter"],
     scope: LIBRARY,
-    enabled: hasSelection,
-    run: (app) => openSpecimen(app, app.library.state.selected),
-  },
-  {
-    id: "library.versus-a",
-    title: "Compare the font as A, in Versus",
-    keys: ["A"],
-    scope: LIBRARY,
-    enabled: hasSelection,
-    run: versusAs("a"),
-  },
-  {
-    id: "library.versus-b",
-    title: "Compare the font as B, in Versus",
-    keys: ["B"],
-    scope: LIBRARY,
-    enabled: hasSelection,
-    run: versusAs("b"),
+    enabled: hasSelectedFont,
+    run: (app) => openFont(app, app.library.state.selected),
   },
   {
     id: "library.pin",
-    title: "Pin the font, or unpin it",
+    title: "Pin the font as a layer, or unpin it",
     keys: ["P"],
     scope: LIBRARY,
-    enabled: hasSelection,
+    enabled: ({ library }) =>
+      !!library.selected && library.canPin(library.selected.id),
     run: ({ library }) => library.togglePin(library.state.selected),
   },
   {
     id: "library.unpin-all",
-    title: "Unpin every font",
+    title: "Unpin every font: no layers left",
     keys: ["Shift+P"],
     scope: LIBRARY,
-    enabled: ({ library }) => library.state.pins.length > 0,
+    enabled: ({ library }) => library.pinned.length > 0,
     run: ({ library }) => library.clearPins(),
   },
   {
@@ -484,28 +456,81 @@ export const COMMANDS = [
       library.setPreviewItalic(!library.state.previewStyle.italic),
   },
 
-  // --- Specimen, Versus and Glyphs ----------------------------------
+  // --- Font, Compare and Characters ---------------------------------
 
   {
-    id: "inspect.font-a",
-    title: "Pick the font of A",
-    keys: ["A"],
+    id: "inspect.previous",
+    title: "Select the layer above",
+    keys: ["Z"],
     scope: INSPECTING,
-    run: pickFont("a"),
+    repeat: true,
+    run: selectLayer(-1),
   },
   {
-    id: "inspect.font-b",
-    title: "Pick the font of B",
-    keys: ["B"],
+    id: "inspect.next",
+    title: "Select the layer below",
+    keys: ["X"],
     scope: INSPECTING,
-    run: pickFont("b"),
+    repeat: true,
+    run: selectLayer(1),
+  },
+  {
+    id: "inspect.move-up",
+    title: "Move the layer up",
+    keys: ["Shift+Z"],
+    scope: INSPECTING,
+    repeat: true,
+    enabled: hasSelectedLayer,
+    run: moveLayer(-1),
+  },
+  {
+    id: "inspect.move-down",
+    title: "Move the layer down",
+    keys: ["Shift+X"],
+    scope: INSPECTING,
+    repeat: true,
+    enabled: hasSelectedLayer,
+    run: moveLayer(1),
+  },
+  {
+    id: "inspect.visible",
+    title: "Show or hide the layer in Compare and Characters",
+    keys: ["V"],
+    scope: INSPECTING,
+    enabled: hasSelectedLayer,
+    run: ({ inspect }) => inspect.toggleVisible(inspect.selected!),
+  },
+  {
+    id: "inspect.add",
+    title: "Add a layer",
+    keys: ["A"],
+    scope: INSPECTING,
+    enabled: ({ inspect }) => !inspect.full,
+    run: addLayer,
+  },
+  {
+    id: "inspect.remove",
+    title: "Remove the layer",
+    keys: ["Delete", "Backspace"],
+    scope: INSPECTING,
+    enabled: hasSelectedLayer,
+    run: ({ inspect }) => inspect.removeLayer(inspect.selected!),
+  },
+  {
+    id: "inspect.font",
+    title: "Pick the layer's font",
+    keys: ["F"],
+    scope: INSPECTING,
+    enabled: hasSelectedLayer,
+    run: pickFont,
   },
   {
     id: "inspect.features",
     title: "Find a feature",
     keys: ["Shift+F"],
     scope: INSPECTING,
-    run: findFeature,
+    enabled: hasSelectedLayer,
+    run: () => void focusAnchor(ANCHOR.features, "start"),
   },
   {
     id: "inspect.smaller",
@@ -576,24 +601,7 @@ export const COMMANDS = [
     run: nudgeWeight(BIG),
   },
 
-  // --- Specimen ------------------------------------------------------
-
-  {
-    id: "inspect.show-a",
-    title: "Show A",
-    keys: ["Z"],
-    scope: SPECIMEN,
-    run: showVariant("a"),
-  },
-  {
-    id: "inspect.show-b",
-    title: "Show B",
-    keys: ["X"],
-    scope: SPECIMEN,
-    run: showVariant("b"),
-  },
-
-  // --- Specimen and Versus -------------------------------------------
+  // --- Font and Compare ----------------------------------------------
 
   {
     id: "inspect.text",
@@ -610,11 +618,11 @@ export const COMMANDS = [
     run: toggleAbout,
   },
 
-  // --- Versus and Glyphs ---------------------------------------------
+  // --- Compare and Characters ----------------------------------------
 
   {
     id: "inspect.split",
-    title: "Split A and B",
+    title: "Split the layers",
     keys: ["S"],
     scope: COMPARING,
     run: ({ inspect }) => inspect.setCompare("split"),
@@ -628,7 +636,7 @@ export const COMMANDS = [
   },
   {
     id: "inspect.overlay",
-    title: "Overlay A and B",
+    title: "Overlay the layers",
     keys: ["O"],
     scope: COMPARING,
     run: ({ inspect }) => inspect.setCompare("overlay"),
@@ -648,75 +656,51 @@ export const COMMANDS = [
     run: overlay("difference"),
   },
   {
-    id: "inspect.solo-a",
-    title: "A alone, or the overlay again",
-    keys: ["Z"],
-    scope: COMPARING,
-    enabled: overlaid,
-    run: ({ inspect }) => inspect.toggleSolo("a"),
-  },
-  {
-    id: "inspect.solo-b",
-    title: "B alone, or the overlay again",
-    keys: ["X"],
-    scope: COMPARING,
-    enabled: overlaid,
-    run: ({ inspect }) => inspect.toggleSolo("b"),
-  },
-  {
-    id: "inspect.swap",
-    title: "Swap A and B",
-    keys: ["Shift+X"],
-    scope: COMPARING,
-    enabled: ({ inspect }) => inspect.swappable,
-    run: ({ inspect }) => inspect.swap(),
-  },
-  {
     id: "inspect.match",
-    title: "Match B's size to A: off, x-height, cap height",
+    title: "Match sizes to the first layer: off, x-height, cap height",
     keys: ["M"],
     scope: COMPARING,
     run: nextMatch,
   },
 
-  // --- Versus --------------------------------------------------------
+  // --- Compare -------------------------------------------------------
 
   {
     id: "inspect.align-natural",
     title: "Align naturally, each on its own",
     keys: ["1"],
-    scope: VERSUS,
+    scope: COMPARE,
     run: align("natural"),
   },
   {
     id: "inspect.align-lines",
     title: "Align by lines",
     keys: ["2"],
-    scope: VERSUS,
+    scope: COMPARE,
     run: align("lines"),
   },
   {
     id: "inspect.align-words",
     title: "Align by words",
     keys: ["3"],
-    scope: VERSUS,
+    scope: COMPARE,
     run: align("words"),
   },
   {
     id: "inspect.align-letters",
     title: "Align by letters",
     keys: ["4"],
-    scope: VERSUS,
+    scope: COMPARE,
     run: align("letters"),
   },
 
-  // --- Glyphs --------------------------------------------------------
+  // --- Characters ----------------------------------------------------
 
   {
     id: "inspect.coverage",
-    title: "Filter the characters: all, both, only A, only B",
+    title: "Filter the characters: all, in every layer, not in every layer",
     keys: ["Shift+G"],
-    scope: GLYPHS,
+    scope: CHARACTERS,
     enabled: ({ inspect }) => inspect.filtersCharacters,
     run: ({ inspect }) => inspect.cycleCharacters(),
   },

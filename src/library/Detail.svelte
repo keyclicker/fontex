@@ -2,17 +2,16 @@
 @component
 The Library detail pane: one family up close. A specimen, what is
 known about it, the user's rating, note and lists, and the way into
-Versus.
+Font.
 -->
 <script lang="ts">
   import { drawnStyle, type Family, styleName } from "../catalog";
   import type { Fonts } from "../fonts/fonts.svelte";
-  import type { VariantId } from "../inspect/inspect.svelte";
   import { ANCHOR, ratingShortcut, shortcut } from "../keys/commands";
   import Button from "../ui/Button.svelte";
   import FontSample from "../ui/FontSample.svelte";
   import IconButton from "../ui/IconButton.svelte";
-  import { IconPin, IconVersus } from "../ui/icons";
+  import { IconFont, IconPin } from "../ui/icons";
   import PanelSection from "../ui/PanelSection.svelte";
   import Stars from "../ui/Stars.svelte";
   import Tag from "../ui/Tag.svelte";
@@ -28,11 +27,11 @@ Versus.
     store: LibraryStore;
     fonts: Fonts;
     family: Family;
-    /** Hold the family against the other variant, in Versus. */
-    oncompare: (variant: VariantId) => void;
+    /** Show the family in Font, on the selected layer. */
+    onopen: () => void;
   }
 
-  let { store, fonts, family, oncompare }: Props = $props();
+  let { store, fonts, family, onopen }: Props = $props();
 
   /** Open state and toggle of the section saved under `id`. */
   const section = (id: string) => ({
@@ -109,9 +108,10 @@ Versus.
 
     <IconButton
       icon={IconPin}
-      label={pinned ? "Unpin" : "Pin"}
+      label={store.pinLabel(family.id)}
       size="sm"
       pressed={pinned}
+      disabled={!store.canPin(family.id)}
       keys={shortcut("library.pin")}
       onclick={() => store.togglePin(family.id)}
     />
@@ -123,22 +123,14 @@ Versus.
     {#if family.axes?.length}<Tag tone="accent">Variable</Tag>{/if}
   </div>
 
-  <div class="compare">
+  <div class="open">
     <Button
-      icon={IconVersus}
-      hint="Open in Versus as A"
-      keys={shortcut("library.versus-a")}
-      onclick={() => oncompare("a")}
+      icon={IconFont}
+      hint="Show it in Font, on the selected layer"
+      keys={shortcut("library.open")}
+      onclick={onopen}
     >
-      Compare as A
-    </Button>
-    <Button
-      icon={IconVersus}
-      hint="Open in Versus as B"
-      keys={shortcut("library.versus-b")}
-      onclick={() => oncompare("b")}
-    >
-      Compare as B
+      Open in Font
     </Button>
   </div>
 </header>
@@ -225,13 +217,13 @@ Versus.
   }
 
   .tags,
-  .compare {
+  .open {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-sm);
   }
 
-  .compare {
+  .open {
     margin-top: var(--space-xs);
   }
 

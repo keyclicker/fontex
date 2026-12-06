@@ -1,6 +1,6 @@
 /**
- * The About section of the A/B panel: what a font's files say of
- * it, as rows of label and value, and two fonts' rows side by side.
+ * The About section of the layers' panel: what a font's files say of
+ * it, as rows of label and value, and several fonts' rows side by side.
  */
 
 import type { FaceInfo } from "../catalog";

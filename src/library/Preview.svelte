@@ -2,7 +2,7 @@
 @component
 How the list draws its fonts: the text, its size, and the style each
 family is drawn in, where it has it. The body of the sidebar's
-Preview section; the knobs are laid out as the A/B panel's.
+Preview section; the knobs are laid out as the layers' panel's.
 -->
 <script lang="ts">
   import { shortcut } from "../keys/commands";
@@ -81,7 +81,7 @@ Preview section; the knobs are laid out as the A/B panel's.
 />
 
 <style>
-  /* A title over its slider, as a knob of the A/B panel */
+  /* A title over its slider, as a knob of the layers' panel */
   .knob {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
