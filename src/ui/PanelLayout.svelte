@@ -1,11 +1,15 @@
 <!--
 @component
-A side panel beside the main content. The line between them resizes
-the panel, by drag or arrow keys; `side` docks it left or right.
+A side panel beside the main content, on the `side` it is given. The
+line between them resizes the panel, by drag or arrow keys. A panel
+that isn't `open` leaves its room to the content, and asks to open
+when a control inside it is reached by its anchor.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { on } from "svelte/events";
 
+  import { REVEAL } from "./anchors";
   import { tooltip } from "./tooltip.svelte";
 
   interface Props {
@@ -16,12 +20,25 @@ the panel, by drag or arrow keys; `side` docks it left or right.
     width: number;
     limits: { min: number; max: number };
     onresize: (width: number) => void;
+    /** Whether the panel shows. */
+    open?: boolean;
+    /** A control inside the closed panel was reached: open it. */
+    onopen?: () => void;
     panel: Snippet;
     children: Snippet;
   }
 
-  let { label, side, width, limits, onresize, panel, children }: Props =
-    $props();
+  let {
+    label,
+    side,
+    width,
+    limits,
+    onresize,
+    open = true,
+    onopen,
+    panel,
+    children,
+  }: Props = $props();
 
   // How far an arrow key moves the divider, in CSS px
   const KEY_STEP = 16;
@@ -62,10 +79,24 @@ the panel, by drag or arrow keys; `side` docks it left or right.
     event.preventDefault();
     onresize(width + outwards * KEY_STEP);
   }
+
+  /** Open up for an anchored control in the panel. */
+  function reveals(aside: HTMLElement): () => void {
+    return on(aside, REVEAL, () => {
+      if (!open) onopen?.();
+    });
+  }
 </script>
 
 <div class="layout" data-side={side} bind:this={layout}>
-  <aside class="panel" aria-label={label} style:width="{width}px">
+  <!-- Hidden, not removed: the controls inside keep their state -->
+  <aside
+    class="panel"
+    aria-label={label}
+    style:width="{width}px"
+    hidden={!open}
+    {@attach reveals}
+  >
     {@render panel()}
   </aside>
 
@@ -81,6 +112,7 @@ the panel, by drag or arrow keys; `side` docks it left or right.
     aria-valuemin={limits.min}
     aria-valuemax={limits.max}
     aria-valuenow={width}
+    hidden={!open}
     onpointerdown={grab}
     onpointermove={drag}
     onkeydown={nudge}

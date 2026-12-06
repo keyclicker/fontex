@@ -11,7 +11,7 @@
 
 import { tick } from "svelte";
 
-import type { Verdict } from "../catalog";
+import type { Rating } from "../catalog";
 import type {
   CompareMode,
   OverlayStyle,
@@ -100,10 +100,10 @@ const select =
 
 const hasSelection: Check = ({ library }) => !!library.selected;
 
-const judge =
-  (verdict: Verdict): Run =>
-  ({ fonts, library }) =>
-    fonts.judge(library.state.selected, verdict);
+const rate =
+  (rating: Rating): Run =>
+  ({ library }) =>
+    library.rate(library.state.selected, rating);
 
 const compareAs =
   (variant: VariantId): Run =>
@@ -125,16 +125,23 @@ export const COMMANDS = [
   {
     id: "app.library",
     title: "Open Library",
-    keys: ["1"],
+    keys: ["Shift+L"],
     scope: "app",
     run: ({ shell }) => shell.setMode("library"),
   },
   {
     id: "app.compare",
     title: "Open Compare",
-    keys: ["2"],
+    keys: ["Shift+C"],
     scope: "app",
     run: ({ shell }) => shell.setMode("compare"),
+  },
+  {
+    id: "app.inspector",
+    title: "Show or hide the inspector",
+    keys: ["Shift+I"],
+    scope: "app",
+    run: ({ shell }) => shell.toggleInspector(),
   },
   {
     id: "app.theme",
@@ -216,20 +223,52 @@ export const COMMANDS = [
     run: select(() => Infinity),
   },
   {
-    id: "library.like",
-    title: "Like the font",
-    keys: ["L"],
+    id: "library.rate-1",
+    title: "Give the font 1 star",
+    keys: ["1"],
     scope: "library",
     enabled: hasSelection,
-    run: judge("liked"),
+    run: rate(1),
   },
   {
-    id: "library.dislike",
-    title: "Dislike the font",
-    keys: ["D"],
+    id: "library.rate-2",
+    title: "Give the font 2 stars",
+    keys: ["2"],
     scope: "library",
     enabled: hasSelection,
-    run: judge("disliked"),
+    run: rate(2),
+  },
+  {
+    id: "library.rate-3",
+    title: "Give the font 3 stars",
+    keys: ["3"],
+    scope: "library",
+    enabled: hasSelection,
+    run: rate(3),
+  },
+  {
+    id: "library.rate-4",
+    title: "Give the font 4 stars",
+    keys: ["4"],
+    scope: "library",
+    enabled: hasSelection,
+    run: rate(4),
+  },
+  {
+    id: "library.rate-5",
+    title: "Give the font 5 stars",
+    keys: ["5"],
+    scope: "library",
+    enabled: hasSelection,
+    run: rate(5),
+  },
+  {
+    id: "library.rate-0",
+    title: "Clear the font's rating",
+    keys: ["0"],
+    scope: "library",
+    enabled: hasSelection,
+    run: rate(0),
   },
   {
     id: "library.note",
@@ -242,7 +281,7 @@ export const COMMANDS = [
   {
     id: "library.lists",
     title: "Add the font to a list",
-    keys: ["Shift+L"],
+    keys: ["L"],
     scope: "library",
     enabled: hasSelection,
     run: () => void focusAnchor(ANCHOR.lists),
@@ -460,13 +499,6 @@ export const COMMANDS = [
     enabled: hasWeight,
     run: nudgeWeight(BIG),
   },
-  {
-    id: "compare.dock",
-    title: "Dock the panel on the other side",
-    keys: ["Shift+P"],
-    scope: "compare",
-    run: ({ shell }) => shell.flipPanelSide(),
-  },
 ] as const satisfies readonly Command<App>[];
 
 /** The id of a command of the app. */
@@ -480,4 +512,9 @@ export const KEYMAP = new Keymap<App, CommandId>(COMMANDS);
  */
 export function shortcut(id: CommandId): string | undefined {
   return KEYMAP.label(id);
+}
+
+/** The shortcut that gives the selected font a rating, or clears it. */
+export function ratingShortcut(rating: Rating): string | undefined {
+  return shortcut(`library.rate-${rating}`);
 }

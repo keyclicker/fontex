@@ -1,7 +1,6 @@
 <!--
 @component
-Tabs that switch between views. A disabled tab stays visible, with its
-`note` beside the label.
+Tabs that switch between views.
 -->
 <script lang="ts" module>
   import type { IconComponent } from "./icons";
@@ -11,9 +10,6 @@ Tabs that switch between views. A disabled tab stays visible, with its
     id: T;
     label: string;
     icon?: IconComponent;
-    disabled?: boolean;
-    /** Short tag after the label, e.g. `soon`. */
-    note?: string;
     /** Keyboard shortcut; gives the tab a tooltip to show it in. */
     keys?: string;
   }
@@ -41,13 +37,11 @@ Tabs that switch between views. A disabled tab stays visible, with its
       class="tab"
       role="tab"
       aria-selected={tab.id === value}
-      disabled={tab.disabled}
       onclick={() => onchange(tab.id)}
       {@attach tab.keys ? tooltip(tab.label, tab.keys) : undefined}
     >
       {#if tab.icon}<Icon icon={tab.icon} />{/if}
       {tab.label}
-      {#if tab.note}<span class="note">{tab.note}</span>{/if}
     </button>
   {/each}
 </div>
@@ -76,7 +70,7 @@ Tabs that switch between views. A disabled tab stays visible, with its
       color var(--ease);
   }
 
-  .tab:hover:enabled {
+  .tab:hover {
     background: var(--hover);
     color: var(--ink);
   }
@@ -85,20 +79,5 @@ Tabs that switch between views. A disabled tab stays visible, with its
     background: var(--raised);
     box-shadow: 0 0 0 var(--hairline) var(--line);
     color: var(--ink);
-  }
-
-  .tab:disabled {
-    color: var(--ink-faint);
-    cursor: default;
-  }
-
-  .note {
-    padding: 0 var(--space-xs);
-    border: var(--hairline) solid currentcolor;
-    border-radius: var(--radius-sm);
-
-    font-size: var(--text-xs);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
   }
 </style>

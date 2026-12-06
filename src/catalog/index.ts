@@ -17,7 +17,7 @@
  * // System fonts, from a click handler
  * button.onclick = () => void system.connect();
  *
- * userData.setVerdict(family.id, "liked");
+ * userData.setRating(family.id, 4);
  *
  * // A view says what it shows; the rest may be released
  * memory.claim(view, [family.id]);
@@ -64,7 +64,16 @@ export {
   type SourceStatus,
 } from "./types";
 export { UserSource } from "./user";
-export { type FontList, UserData, type Verdict } from "./userdata";
+export {
+  type FontList,
+  HIGH_RATING,
+  isHighRating,
+  isLowRating,
+  type Rating,
+  type RatingRange,
+  RATINGS,
+  UserData,
+} from "./userdata";
 export { WebFonts } from "./webfonts";
 
 /** The catalog with its standard sources, and the handles a UI needs. */
@@ -87,7 +96,7 @@ export interface OpenCatalog {
 
 /** Where the catalog keeps things between sessions. */
 export interface CatalogStorage {
-  /** Verdicts, notes and lists. */
+  /** Ratings, notes and lists. */
   userData: DocumentStorage;
 
   /** What the last system listing learned. */
@@ -145,9 +154,9 @@ export async function openCatalog(
 }
 
 /**
- * Follow the user data: a family that was just liked or put on a list
- * is loaded, which stores it, so it works offline from then on. One
- * that is no longer kept goes back under the cache's budget.
+ * Follow the user data: a family that was just rated high or put on a
+ * list is loaded, which stores it, so it works offline from then on.
+ * One that is no longer kept goes back under the cache's budget.
  */
 function keepOffline(
   userData: UserData,

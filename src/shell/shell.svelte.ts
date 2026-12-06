@@ -1,23 +1,18 @@
 /**
- * The app shell's own state: which mode is open, the theme and the
- * side panels dock on. The mode is also the route, `#/<mode>`.
+ * The app shell's own state: which mode is open, the theme and
+ * whether the inspector shows. The mode is also the route,
+ * `#/<mode>`.
  */
 
 import { createSaver, loadSaved } from "../persist";
-import {
-  IconCompare,
-  type IconComponent,
-  IconGlyphs,
-  IconLibrary,
-} from "../ui/icons";
+import { IconCompare, type IconComponent, IconLibrary } from "../ui/icons";
 
 // ---------------------------------------------------------------------
 // Model
 // ---------------------------------------------------------------------
 
-export type ModeId = "library" | "compare" | "glyphs";
+export type ModeId = "library" | "compare";
 export type Theme = "light" | "dark";
-export type PanelSide = "left" | "right";
 
 /** The app's dialogs: the shortcut cheat sheet, the command palette. */
 export type DialogId = "shortcuts" | "palette";
@@ -27,15 +22,12 @@ export interface Mode {
   id: ModeId;
   label: string;
   icon: IconComponent;
-  /** Whether the mode has a view yet. */
-  ready: boolean;
 }
 
 /** Every mode, in tab order. */
 export const MODES: readonly Mode[] = [
-  { id: "library", label: "Library", icon: IconLibrary, ready: true },
-  { id: "compare", label: "Compare", icon: IconCompare, ready: true },
-  { id: "glyphs", label: "Glyphs", icon: IconGlyphs, ready: false },
+  { id: "library", label: "Library", icon: IconLibrary },
+  { id: "compare", label: "Compare", icon: IconCompare },
 ];
 
 /** Shell state that survives a reload. */
@@ -43,11 +35,14 @@ export interface ShellState {
   version: typeof STATE_VERSION;
   mode: ModeId;
   theme: Theme;
-  /** Where side panels dock, in every mode. */
-  panelSide: PanelSide;
+  /**
+   * Whether the inspector shows: the pane on the right of every mode,
+   * which holds the settings of what the mode has open.
+   */
+  inspector: boolean;
 }
 
-const STATE_VERSION = 1;
+const STATE_VERSION = 2;
 const STORAGE_KEY = "fontex:shell";
 
 const DEFAULT_MODE: ModeId = "compare";
@@ -59,7 +54,7 @@ function defaultState(): ShellState {
     version: STATE_VERSION,
     mode: DEFAULT_MODE,
     theme: dark ? "dark" : "light",
-    panelSide: "left",
+    inspector: true,
   };
 }
 
@@ -105,14 +100,13 @@ export class Shell {
     this.setTheme(this.state.theme === "dark" ? "light" : "dark");
   }
 
-  setPanelSide(side: PanelSide): void {
-    this.state.panelSide = side;
+  setInspector(shown: boolean): void {
+    this.state.inspector = shown;
     this.save();
   }
 
-  /** Dock the panels on the other side. */
-  flipPanelSide(): void {
-    this.setPanelSide(this.state.panelSide === "left" ? "right" : "left");
+  toggleInspector(): void {
+    this.setInspector(!this.state.inspector);
   }
 
   /** Open a dialog in place of any other; close it if it is open. */
@@ -153,7 +147,7 @@ function routeOf(mode: ModeId): string {
   return `#/${mode}`;
 }
 
-/** The ready mode a location hash names, if any. */
+/** The mode a location hash names, if any. */
 function modeAt(hash: string): ModeId | undefined {
-  return MODES.find((mode) => mode.ready && routeOf(mode.id) === hash)?.id;
+  return MODES.find((mode) => routeOf(mode.id) === hash)?.id;
 }

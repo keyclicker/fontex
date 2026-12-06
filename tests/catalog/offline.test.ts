@@ -66,28 +66,42 @@ describe("openCatalog, offline", () => {
     };
   }
 
-  it("stores a family the moment it is liked", async () => {
+  it("stores a family the moment it gets three stars or more", async () => {
     const { cache, userData } = await sessions()();
 
-    userData.setVerdict("google:lato", "liked");
+    userData.setRating("google:lato", 3);
     await settle();
 
     expect(cache.has("google:lato")).toBe(true);
     expect(cache.usage().kept).toEqual({ families: 1, bytes: 1000 });
 
-    // A note is no reason to fetch anything
+    // Neither a low rating nor a note is a reason to fetch anything
     requests = [];
+    userData.setRating("google:abel", 2);
     userData.setNote("google:abel", "Maybe for captions");
     await settle();
 
     expect(requests).toEqual([]);
+    expect(cache.has("google:abel")).toBe(false);
   });
 
-  it("loads a liked family in a later session, with the network off", async () => {
+  it("moves a family under the budget once its rating drops", async () => {
+    const { cache, userData } = await sessions()();
+
+    userData.setRating("google:lato", 5);
+    await settle();
+
+    userData.setRating("google:lato", 2);
+
+    expect(cache.usage().kept.families).toBe(0);
+    expect(cache.usage().rest.families).toBe(1);
+  });
+
+  it("loads a high-rated family later, with the network off", async () => {
     const open = sessions();
 
     const first = await open();
-    first.userData.setVerdict("google:lato", "liked");
+    first.userData.setRating("google:lato", 4);
     await settle();
     await first.userData.saved();
 
@@ -119,12 +133,12 @@ describe("openCatalog, offline", () => {
     expect(cache.usage().rest.families).toBe(1);
   });
 
-  it("clears stored fonts without touching likes, notes or lists", async () => {
+  it("clears stored fonts, leaving ratings, notes and lists", async () => {
     const open = sessions();
     const { cache, userData } = await open();
     const list = userData.createList("Body text");
 
-    userData.setVerdict("google:lato", "liked");
+    userData.setRating("google:lato", 4);
     userData.setNote("google:lato", "Warm");
     userData.addToList(list.id, "google:abel");
     await settle();
@@ -135,7 +149,7 @@ describe("openCatalog, offline", () => {
     const later = await open();
 
     expect(later.cache.usage().kept.families).toBe(0);
-    expect(later.userData.verdict("google:lato")).toBe("liked");
+    expect(later.userData.rating("google:lato")).toBe(4);
     expect(later.userData.note("google:lato")).toBe("Warm");
     expect(later.userData.lists()[0].fonts).toEqual(["google:abel"]);
   });

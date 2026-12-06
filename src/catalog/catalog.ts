@@ -6,7 +6,7 @@
 import { Emitter } from "./emitter";
 import { searchKey, sourceOf } from "./names";
 import type { Category, Family, FontSource, LoadedFont } from "./types";
-import type { UserData, Verdict } from "./userdata";
+import type { Rating, RatingRange, UserData } from "./userdata";
 
 /** What to show. Every field narrows the result; all are optional. */
 export interface Query {
@@ -27,8 +27,8 @@ export interface Query {
    */
   variable?: boolean;
 
-  /** Only fonts the user gave this verdict. */
-  verdict?: Verdict;
+  /** Only fonts the user rated within this range; 0 is unrated. */
+  rating?: RatingRange;
 
   /** Only fonts on the user list with this id. */
   list?: string;
@@ -38,9 +38,10 @@ export interface Query {
 
   /**
    * `name` (default): alphabetical. `popularity`: most used first,
-   * then the families no source ranks, alphabetical.
+   * then the families no source ranks, alphabetical. `rating`: most
+   * stars first, then the unrated; alphabetical among equals.
    */
-  sort?: "name" | "popularity";
+  sort?: "name" | "popularity" | "rating";
 }
 
 /** A family with its precomputed search key. */
@@ -84,7 +85,8 @@ export class Catalog {
   /**
    * @param sources - In priority order: of two families with the same
    *   name, the earlier source's is listed first.
-   * @param userData - Needed for the `verdict` and `list` filters.
+   * @param userData - Needed for the `rating` and `list` filters, and
+   *   to sort by rating.
    */
   constructor(
     readonly sources: readonly FontSource[],
@@ -97,7 +99,7 @@ export class Catalog {
 
   /**
    * Hear about changes to the set of families, and about a source
-   * starting to list. Verdicts and lists change elsewhere: subscribe
+   * starting to list. Ratings and lists change elsewhere: subscribe
    * to the {@link UserData} too.
    */
   subscribe(listener: () => void): () => void {
@@ -170,8 +172,10 @@ export class Catalog {
         if (!family.axes || family.axes.length > 0 !== query.variable) continue;
       }
 
-      if (query.verdict !== undefined) {
-        if (this.userData?.verdict(family.id) !== query.verdict) continue;
+      if (query.rating) {
+        const rating = this.rating(family);
+
+        if (rating < query.rating.min || rating > query.rating.max) continue;
       }
 
       if (!words.every((word) => key.includes(word))) continue;
@@ -180,14 +184,10 @@ export class Catalog {
     }
 
     // Entries are in name order already, and the sort is stable
-    const byPopularity = query.sort === "popularity";
+    const order = this.order(query.sort);
 
     return matches
-      .sort(
-        (a, b) =>
-          a.rank - b.rank ||
-          (byPopularity ? popularity(a.family) - popularity(b.family) : 0),
-      )
+      .sort((a, b) => a.rank - b.rank || order(a.family, b.family))
       .map((match) => match.family);
   }
 
@@ -213,6 +213,23 @@ export class Catalog {
    */
   preview(family: Family, text?: string, fetch?: boolean): string {
     return this.source(family.source)?.preview(family, text, fetch) ?? "";
+  }
+
+  /** The user's rating of a family; 0 without user data. */
+  private rating(family: Family): Rating {
+    return this.userData?.rating(family.id) ?? 0;
+  }
+
+  /** How a sort compares two families the text ranks alike. */
+  private order(sort: Query["sort"]): (a: Family, b: Family) => number {
+    switch (sort) {
+      case "popularity":
+        return (a, b) => popularity(a) - popularity(b);
+      case "rating":
+        return (a, b) => this.rating(b) - this.rating(a);
+      default:
+        return () => 0;
+    }
   }
 
   /** List one source and merge what it answers. */

@@ -1,22 +1,18 @@
 <!--
 @component
 One family in the Library list: its name and what it is on a caption
-line, the preview text in its own font below. The verdict and list
-buttons show while the row has attention, or once they are set.
+line, the preview text in its own font below. The stars and the list
+button show while the row has attention, or once they are set.
 -->
 <script lang="ts">
-  import type { Family } from "../catalog";
+  import { type Family, isLowRating } from "../catalog";
   import type { Fonts } from "../fonts/fonts.svelte";
-  import { shortcut } from "../keys/commands";
+  import { ratingShortcut } from "../keys/commands";
   import FontSample from "../ui/FontSample.svelte";
   import Icon from "../ui/Icon.svelte";
   import IconButton from "../ui/IconButton.svelte";
-  import {
-    IconAddToList,
-    IconDislike,
-    IconLike,
-    IconNote,
-  } from "../ui/icons";
+  import { IconAddToList, IconNote } from "../ui/icons";
+  import Stars from "../ui/Stars.svelte";
   import Tag from "../ui/Tag.svelte";
   import { tooltip } from "../ui/tooltip.svelte";
   import type { LibraryStore } from "./library.svelte";
@@ -35,29 +31,27 @@ buttons show while the row has attention, or once they are set.
 
   let { store, fonts, family, id, quiet, onlists }: Props = $props();
 
-  const verdict = $derived(fonts.userData.verdict(family.id));
+  const rating = $derived(fonts.userData.rating(family.id));
   const note = $derived(fonts.userData.note(family.id));
   const listed = $derived(fonts.userData.listsOf(family.id).length > 0);
 
   const selected = $derived(store.state.selected === family.id);
-
-  // The keys act on the selected font: only its row shows them
-  const likeKeys = $derived(selected ? shortcut("library.like") : undefined);
-  const dislikeKeys = $derived(
-    selected ? shortcut("library.dislike") : undefined,
-  );
 </script>
 
-<!-- The list holds the focus and the keys -->
+<!--
+  The list holds the focus and the keys. The click is taken on its way
+  down: the row is selected before a control in it acts, so a rating
+  that takes the row out of the list moves the selection on.
+-->
 <!-- svelte-ignore a11y_click_events_have_key_events -->
 <div
   class="font"
-  class:disliked={verdict === "disliked"}
+  class:low={isLowRating(rating)}
   role="option"
   tabindex="-1"
   {id}
   aria-selected={selected}
-  onclick={() => store.select(family)}
+  onclickcapture={() => store.select(family)}
 >
   <div class="caption">
     <span class="name">{family.name}</span>
@@ -71,27 +65,15 @@ buttons show while the row has attention, or once they are set.
     {/if}
 
     <span class="actions">
-      <span class:set={verdict === "liked"}>
-        <IconButton
-          icon={IconLike}
-          label="Like"
-          size="sm"
-          pressed={verdict === "liked"}
-          keys={likeKeys}
-          onclick={() => fonts.judge(family.id, "liked")}
-        />
-      </span>
-      <span class:set={verdict === "disliked"}>
-        <IconButton
-          icon={IconDislike}
-          label="Dislike"
-          size="sm"
-          pressed={verdict === "disliked"}
-          keys={dislikeKeys}
-          onclick={() => fonts.judge(family.id, "disliked")}
-        />
-      </span>
-      <span class:set={listed}>
+      <!-- The keys act on the selected font: only its row shows them -->
+      <Stars
+        value={rating}
+        size="sm"
+        keys={selected ? ratingShortcut : undefined}
+        onchange={(stars) => store.rate(family.id, stars)}
+      />
+
+      <span class="list" class:set={listed}>
         <IconButton
           icon={IconAddToList}
           label="Add to a list"
@@ -167,16 +149,22 @@ buttons show while the row has attention, or once they are set.
 
   .actions {
     display: flex;
-    gap: var(--space-2xs);
+    gap: var(--space-md);
     margin-left: auto;
+
+    /* What isn't set waits for the row to get attention */
+    --stars-unlit: hidden;
   }
 
-  /* An unset button waits for the row to get attention */
-  .actions > span:not(.set) {
+  .list:not(.set) {
     visibility: hidden;
   }
 
-  .font:is(:hover, :focus-within, [aria-selected="true"]) .actions > span {
+  .font:is(:hover, :focus-within, [aria-selected="true"]) .actions {
+    --stars-unlit: visible;
+  }
+
+  .font:is(:hover, :focus-within, [aria-selected="true"]) .list {
     visibility: visible;
   }
 
@@ -189,7 +177,8 @@ buttons show while the row has attention, or once they are set.
     line-height: 1.3;
   }
 
-  .disliked .line {
+  /* A font rated out of the running steps back */
+  .low .line {
     opacity: 0.35;
   }
 </style>

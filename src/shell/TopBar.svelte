@@ -1,41 +1,35 @@
 <!--
 @component
-The bar across the top: the wordmark and mode tabs on the left, the
-open mode's `actions` and the theme switch on the right.
+The bar across the top: the wordmark and mode tabs on the left; the
+inspector toggle, the shortcuts and the theme switch on the right.
 -->
 <script lang="ts">
-  import type { Snippet } from "svelte";
-
   import { shortcut } from "../keys/commands";
   import IconButton from "../ui/IconButton.svelte";
-  import { IconDark, IconKeyboard, IconLight } from "../ui/icons";
+  import {
+    IconDark,
+    IconInspector,
+    IconKeyboard,
+    IconLight,
+  } from "../ui/icons";
   import Tabs from "../ui/Tabs.svelte";
-  import { type ModeId, MODES, type Shell } from "./shell.svelte";
+  import { MODES, type Shell } from "./shell.svelte";
 
   interface Props {
     shell: Shell;
-    /** Buttons of the open mode, left of the app's own. */
-    actions?: Snippet;
   }
 
-  let { shell, actions }: Props = $props();
+  let { shell }: Props = $props();
 
-  // The key that opens each mode that has one
-  const MODE_KEYS: Partial<Record<ModeId, string>> = {
-    library: shortcut("app.library"),
-    compare: shortcut("app.compare"),
-  };
-
-  const tabs = MODES.map(({ id, label, icon, ready }) => ({
+  const tabs = MODES.map(({ id, label, icon }) => ({
     id,
     label,
     icon,
-    disabled: !ready,
-    note: ready ? undefined : "soon",
-    keys: MODE_KEYS[id],
+    keys: shortcut(`app.${id}`),
   }));
 
   const dark = $derived(shell.state.theme === "dark");
+  const inspector = $derived(shell.state.inspector);
 </script>
 
 <header class="bar">
@@ -51,8 +45,13 @@ open mode's `actions` and the theme switch on the right.
   </nav>
 
   <div class="actions">
-    {@render actions?.()}
-
+    <IconButton
+      icon={IconInspector}
+      label={inspector ? "Hide the inspector" : "Show the inspector"}
+      pressed={inspector}
+      keys={shortcut("app.inspector")}
+      onclick={() => shell.toggleInspector()}
+    />
     <IconButton
       icon={IconKeyboard}
       label="Keyboard shortcuts"

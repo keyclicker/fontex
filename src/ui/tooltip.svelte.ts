@@ -1,5 +1,5 @@
 /**
- * Tooltips: `{@attach tooltip("Dock right")}` on any element. One
+ * Tooltips: `{@attach tooltip("Swap A and B")}` on any element. One
  * `Tooltip.svelte`, mounted once by the app, draws whichever is open.
  */
 

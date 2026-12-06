@@ -1,6 +1,6 @@
 <!--
 @component
-Compare mode: the panel of knobs beside the stage.
+Compare mode: the stage, and the panel of knobs as its inspector.
 -->
 <script lang="ts">
   import type { Fonts } from "../fonts/fonts.svelte";
@@ -21,10 +21,12 @@ Compare mode: the panel of knobs beside the stage.
 
 <PanelLayout
   label="Controls"
-  side={shell.state.panelSide}
+  side="right"
   width={store.state.panelWidth}
   limits={PANEL_LIMITS}
   onresize={(width) => store.setPanelWidth(width)}
+  open={shell.state.inspector}
+  onopen={() => shell.setInspector(true)}
 >
   {#snippet panel()}
     <Panel {store} {fonts} />

@@ -3,7 +3,13 @@
  * filtered and previewed, and the family under inspection.
  */
 
-import type { Category, Family, Query, Verdict } from "../catalog";
+import type {
+  Category,
+  Family,
+  Query,
+  Rating,
+  RatingRange,
+} from "../catalog";
 import type { Fonts } from "../fonts/fonts.svelte";
 import { createSaver, loadSaved } from "../persist";
 
@@ -15,10 +21,26 @@ import { createSaver, loadSaved } from "../persist";
 export type Scope =
   | { kind: "all" }
   | { kind: "source"; id: string }
-  | { kind: "verdict"; verdict: Verdict }
+  | { kind: "rating"; range: RatingRange }
   | { kind: "list"; id: string };
 
 export type Sort = NonNullable<Query["sort"]>;
+
+/** One way to narrow the list by rating. */
+export interface RatingScope {
+  /** What the sidebar calls it. */
+  label: string;
+  range: RatingRange;
+}
+
+/** The ways to narrow the list by rating, as the sidebar offers them. */
+export const RATING_SCOPES: readonly RatingScope[] = [
+  { label: "5 stars", range: { min: 5, max: 5 } },
+  { label: "4 and up", range: { min: 4, max: 5 } },
+  { label: "3 and up", range: { min: 3, max: 5 } },
+  { label: "2 and down", range: { min: 1, max: 2 } },
+  { label: "Unrated", range: { min: 0, max: 0 } },
+];
 
 /** Names of the design classes, as the UI spells them. */
 export const CATEGORY_LABELS: Record<Category, string> = {
@@ -50,7 +72,7 @@ export interface LibraryState {
   collapsed: Record<string, boolean>;
 }
 
-const STATE_VERSION = 1;
+const STATE_VERSION = 2;
 const STORAGE_KEY = "fontex:library";
 
 export const PREVIEW_SIZE_LIMITS = { min: 12, max: 96 } as const;
@@ -88,8 +110,8 @@ function scopeQuery(scope: Scope): Query {
       return {};
     case "source":
       return { sources: [scope.id] };
-    case "verdict":
-      return { verdict: scope.verdict };
+    case "rating":
+      return { rating: scope.range };
     case "list":
       return { list: scope.id };
   }
@@ -115,17 +137,9 @@ export class LibraryStore {
   typing = $state(false);
 
   /** The families the list shows, in order. */
-  readonly results: Family[] = $derived.by(() => {
-    const { scope, category, variableOnly, sort } = this.state;
-
-    return this.fonts.search({
-      ...scopeQuery(scope),
-      text: this.text,
-      categories: category === "all" ? undefined : [category],
-      variable: variableOnly || undefined,
-      sort,
-    });
-  });
+  readonly results: Family[] = $derived.by(() =>
+    this.fonts.search(this.query),
+  );
 
   /** Rows the list shows at once, for paging; the list keeps it. */
   page = 1;
@@ -136,6 +150,19 @@ export class LibraryStore {
   constructor(private readonly fonts: Fonts) {}
 
   // --- Reads ---------------------------------------------------------
+
+  /** What the list asks the catalog for. */
+  private get query(): Query {
+    const { scope, category, variableOnly, sort } = this.state;
+
+    return {
+      ...scopeQuery(scope),
+      text: this.text,
+      categories: category === "all" ? undefined : [category],
+      variable: variableOnly || undefined,
+      sort,
+    };
+  }
 
   /** The family in the detail pane, if the catalog still has it. */
   get selected(): Family | undefined {
@@ -221,6 +248,26 @@ export class LibraryStore {
     this.select(families[target]);
   }
 
+  /**
+   * Rate a family; 0 clears the rating. When that takes the selected
+   * family out of the list, the selection moves to the row that took
+   * its place, so a run of fonts can be rated without a key between.
+   */
+  rate(familyId: string, rating: Rating): void {
+    const row = this.results.findIndex(({ id }) => id === familyId);
+
+    this.fonts.userData.setRating(familyId, rating);
+
+    if (row < 0 || familyId !== this.state.selected) return;
+
+    const families = this.fonts.search(this.query);
+    if (families.length === 0 || families.some(({ id }) => id === familyId)) {
+      return;
+    }
+
+    this.select(families[Math.min(row, families.length - 1)]);
+  }
+
   setSidebarWidth(width: number): void {
     this.state.sidebarWidth = clamp(width, SIDEBAR_LIMITS);
     this.save();
@@ -247,4 +294,3 @@ export class LibraryStore {
     this.fonts.userData.deleteList(listId);
   }
 }
-

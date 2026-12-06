@@ -1,22 +1,24 @@
 <!--
 @component
 Library mode: the sidebar picks a part of the catalog, the list shows
-its families in their own fonts, the detail pane holds the selected
-one.
+its families in their own fonts, the detail pane is the inspector of
+the selected one.
 -->
 <script lang="ts">
+  import { HIGH_RATING } from "../catalog";
   import type { VariantId } from "../compare/compare.svelte";
   import type { Fonts } from "../fonts/fonts.svelte";
+  import type { Shell } from "../shell/shell.svelte";
   import Button from "../ui/Button.svelte";
   import Empty from "../ui/Empty.svelte";
   import {
     IconAllFonts,
-    IconDislike,
     IconLibrary,
-    IconLike,
     IconList,
     IconSearch,
+    IconStar,
     IconSystem,
+    IconUnrated,
     IconUserFonts,
   } from "../ui/icons";
   import PanelLayout from "../ui/PanelLayout.svelte";
@@ -32,13 +34,14 @@ one.
   import Toolbar from "./Toolbar.svelte";
 
   interface Props {
+    shell: Shell;
     store: LibraryStore;
     fonts: Fonts;
     /** Show a family in Compare, as variant A or B. */
     oncompare: (familyId: string, variant: VariantId) => void;
   }
 
-  let { store, fonts, oncompare }: Props = $props();
+  let { shell, store, fonts, oncompare }: Props = $props();
 
   const SYSTEM = "system";
   const USER = "user";
@@ -69,23 +72,18 @@ one.
       };
     }
 
-    if (scope.kind === "verdict" && scope.verdict === "liked") {
-      return {
-        icon: IconLike,
-        title: "Nothing liked yet",
-        text:
-          "Thumbs-up a font to find it again here, and on top of the " +
-          "font picker.",
-      };
+    if (scope.kind === "rating" && scope.range.max === 0) {
+      return { icon: IconUnrated, title: "Every font here is rated" };
     }
 
-    if (scope.kind === "verdict") {
+    if (scope.kind === "rating") {
       return {
-        icon: IconDislike,
-        title: "Nothing disliked",
+        icon: IconStar,
+        title: "No fonts with this rating yet",
         text:
-          "Thumbs-down a font to keep it out of the way in the font " +
-          "picker.",
+          "Rate a font with the stars on its row, or with the keys 1 " +
+          `to 5. ${HIGH_RATING} stars or more put it on top of the font ` +
+          "picker; fewer let it sink.",
       };
     }
 
@@ -124,6 +122,8 @@ one.
     width={store.state.detailWidth}
     limits={DETAIL_LIMITS}
     onresize={(width) => store.setDetailWidth(width)}
+    open={shell.state.inspector}
+    onopen={() => shell.setInspector(true)}
   >
     {#snippet panel()}
       {#if store.selected}

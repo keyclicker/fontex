@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { Catalog, type Family, UserData } from "../../src/catalog";
+import {
+  Catalog,
+  type Family,
+  type Query,
+  type Rating,
+  UserData,
+} from "../../src/catalog";
 import { FakeSource, family } from "./fixtures";
 
 const WGHT = { tag: "wght", min: 100, default: 400, max: 900 };
@@ -207,29 +213,57 @@ describe("search", () => {
     ]);
   });
 
-  it("filters by verdict and list", async () => {
+  it("filters by rating and list", async () => {
     const userData = await memoryUserData();
     const catalog = await buildCatalog(userData);
 
-    userData.setVerdict("google:lato", "liked");
-    userData.setVerdict("system:ubuntu", "disliked");
+    userData.setRating("google:lato", 5);
+    userData.setRating("registry:inter", 3);
+    userData.setRating("system:ubuntu", 1);
 
     const list = userData.createList("Body text");
     userData.addToList(list.id, "registry:inter");
     userData.addToList(list.id, "google:lato");
 
-    expect(ids(catalog.search({ verdict: "liked" }))).toEqual(["google:lato"]);
-    expect(ids(catalog.search({ verdict: "disliked" }))).toEqual([
-      "system:ubuntu",
-    ]);
+    const rated = (min: Rating, max: Rating, more: Query = {}): string[] =>
+      ids(catalog.search({ ...more, rating: { min, max } }));
+
+    expect(rated(5, 5)).toEqual(["google:lato"]);
+    expect(rated(3, 5)).toEqual(["registry:inter", "google:lato"]);
+    expect(rated(1, 2)).toEqual(["system:ubuntu"]);
+
+    // 0 is the fonts without a rating
+    const all = catalog.search().length;
+
+    expect(rated(0, 0)).toHaveLength(all - 3);
+    expect(rated(0, 0)).not.toContain("google:lato");
+    expect(rated(0, 5)).toHaveLength(all);
+
     expect(ids(catalog.search({ list: list.id }))).toEqual([
       "registry:inter",
       "google:lato",
     ]);
-    expect(ids(catalog.search({ list: list.id, verdict: "liked" }))).toEqual([
-      "google:lato",
-    ]);
+    expect(rated(4, 5, { list: list.id })).toEqual(["google:lato"]);
     expect(catalog.search({ list: "no-such-list" })).toEqual([]);
+  });
+
+  it("sorts by rating, unrated last, by name among equals", async () => {
+    const userData = await memoryUserData();
+    const catalog = await buildCatalog(userData);
+
+    userData.setRating("system:ubuntu", 5);
+    userData.setRating("google:lato", 2);
+    userData.setRating("registry:inter", 5);
+
+    const sorted = ids(catalog.search({ sort: "rating" }));
+    const unrated = ids(catalog.search({ rating: { min: 0, max: 0 } }));
+
+    expect(sorted).toEqual([
+      "registry:inter",
+      "system:ubuntu",
+      "google:lato",
+      ...unrated,
+    ]);
   });
 
   it("filters 2,000 families fast enough for every keystroke", async () => {

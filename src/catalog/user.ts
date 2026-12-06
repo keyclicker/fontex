@@ -40,7 +40,7 @@ export class UserSource implements FontSource {
 
   /**
    * Load a font from a picked or dropped file. Its id is the file
-   * name, so the same file keeps its likes and notes.
+   * name, so the same file keeps its rating and notes.
    *
    * @throws {FontFormatError} If the file isn't a usable font.
    */

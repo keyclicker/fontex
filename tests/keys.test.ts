@@ -274,7 +274,7 @@ describe("Keymap", () => {
   const keymap = new Keymap<Fake>([
     command("theme", "Shift+T"),
     command("palette", "Mod+K", { inDialogs: true }),
-    command("like", "L", { scope: "library" }),
+    command("lists", "L", { scope: "library" }),
     command("split", "S", { scope: "compare" }),
     command("flip", "X", {
       scope: "compare",
@@ -305,7 +305,7 @@ describe("Keymap", () => {
 
   it("keeps a mode's commands to that mode", () => {
     expect(found(press("KeyL"))).toBeUndefined();
-    expect(found(press("KeyL"), BODY, "library")).toBe("like");
+    expect(found(press("KeyL"), BODY, "library")).toBe("lists");
 
     expect(found(press("KeyS"), BODY, "library")).toBeUndefined();
     expect(found(press("KeyT", "shift"), BODY, "library")).toBe("theme");
@@ -334,7 +334,7 @@ describe("Keymap", () => {
     expect(found(press("ArrowDown"), BUTTON, "library")).toBe("next");
     expect(found(press("ArrowDown"), SEARCH, "library")).toBe("next");
 
-    expect(found(press("KeyL"), RANGE, "library")).toBe("like");
+    expect(found(press("KeyL"), RANGE, "library")).toBe("lists");
   });
 
   it("repeats only what asks for it", () => {
@@ -364,7 +364,7 @@ describe("Keymap", () => {
     const clashing = new Keymap<Fake>([
       command("theme", "Shift+T"),
       command("tint", "Shift+T", { scope: "compare" }),
-      command("like", "L", { scope: "library" }),
+      command("lists", "L", { scope: "library" }),
       command("link", "L", { scope: "compare" }),
     ]);
 
@@ -418,6 +418,77 @@ describe("COMMANDS", () => {
       const { code } = parseBinding(keys);
 
       expect(code, `${id}: ${keys}`).not.toMatch(/^(Enter|Space|Tab)$/);
+    }
+  });
+
+  it("rates the selected font with 1 to 5, and clears with 0", () => {
+    const rated: number[] = [];
+
+    const app = {
+      library: {
+        selected: {},
+        state: { selected: "google:lato" },
+        rate: (_id: string, rating: number) => rated.push(rating),
+      },
+    } as unknown as App;
+
+    for (const digit of [1, 2, 3, 4, 5, 0]) {
+      const command = KEYMAP.find(press(`Digit${digit}`), {
+        app,
+        mode: "library",
+        target: BODY,
+        mac: false,
+      });
+
+      void command?.run(app);
+    }
+
+    expect(rated).toEqual([1, 2, 3, 4, 5, 0]);
+  });
+
+  it("rates nothing while no font is selected, or in a field", () => {
+    const none = { library: { selected: undefined } } as unknown as App;
+    const some = { library: { selected: {} } } as unknown as App;
+
+    const found = (app: App, target: FocusTarget): string | undefined =>
+      KEYMAP.find(press("Digit3"), { app, mode: "library", target, mac: false })
+        ?.id;
+
+    expect(found(none, BODY)).toBeUndefined();
+    expect(found(some, BODY)).toBe("library.rate-3");
+    expect(found(some, SEARCH)).toBeUndefined();
+    expect(found(some, NUMBER)).toBeUndefined();
+  });
+
+  it("leaves the bare digits to the modes", () => {
+    for (const command of COMMANDS) {
+      if (command.scope !== "app") continue;
+
+      for (const keys of command.keys) {
+        const { code, mod } = parseBinding(keys);
+
+        expect(!mod && /^Digit\d$/.test(code), `${command.id}: ${keys}`).toBe(
+          false,
+        );
+      }
+    }
+  });
+
+  it("opens the modes and the inspector with the same keys everywhere", () => {
+    const app = {} as App;
+
+    for (const mode of ["library", "compare"] as const) {
+      const found = (code: string): string | undefined =>
+        KEYMAP.find(press(code, "shift"), {
+          app,
+          mode,
+          target: BODY,
+          mac: false,
+        })?.id;
+
+      expect(found("KeyL")).toBe("app.library");
+      expect(found("KeyC")).toBe("app.compare");
+      expect(found("KeyI")).toBe("app.inspector");
     }
   });
 
