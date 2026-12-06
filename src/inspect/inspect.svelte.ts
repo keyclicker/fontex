@@ -27,24 +27,26 @@ import { DEFAULT_TEXT } from "./samples";
 // ---------------------------------------------------------------------
 
 /**
- * Every layer id there can be, in the order new layers take them. The
- * id is the layer's letter and picks its colour, `--layer-<id>`; it
- * stays with the layer through a reorder.
+ * A layer's own id: a serial number from 1, the next one up for a new
+ * layer. It stays with the layer through a reorder, so that its elements and
+ * its font do too.
  */
-export const LAYER_IDS = ["a", "b", "c", "d"] as const;
+export type LayerId = number;
 
-export type LayerId = (typeof LAYER_IDS)[number];
+/**
+ * The letters of the layers, by place in the list: the top one is
+ * always `A`. Each picks its colour, `--layer-<letter>`. A reorder or a
+ * removal letters the layers again; see {@link InspectStore.letter}.
+ */
+export const LAYER_LETTERS = ["A", "B", "C", "D"] as const;
+
+export type LayerLetter = (typeof LAYER_LETTERS)[number];
 
 /**
  * The most layers at once. Past it, a knob drag over a 2.6k-character
  * sample, aligned by words, no longer holds 60 fps.
  */
-export const LAYER_LIMIT = LAYER_IDS.length;
-
-/** A layer's letter, as its badge shows it: `A`. */
-export function letterOf(id: LayerId): string {
-  return id.toUpperCase();
-}
+export const LAYER_LIMIT = LAYER_LETTERS.length;
 
 /**
  * The modes that show the store, each a view of the same layers: the
@@ -130,14 +132,7 @@ export interface InspectState {
  */
 export type KnownInfo = FaceInfo | null | undefined;
 
-/** A line about the last font load, for the panel. */
-export interface Notice {
-  text: string;
-  /** The load failed. */
-  failed: boolean;
-}
-
-const STATE_VERSION = 9;
+const STATE_VERSION = 10;
 const STORAGE_KEY = "fontex:inspect";
 
 /**
@@ -202,8 +197,8 @@ function defaultState(): InspectState {
 
     // Start with something to compare: auto against the axis default
     links: { [axisKey("opsz")]: false },
-    layers: [layer("a", true), layer("b", false)],
-    selected: "a",
+    layers: [layer(1, true), layer(2, false)],
+    selected: 1,
 
     panelWidth: 304,
 
@@ -238,8 +233,11 @@ export function loadInspectState(): InspectState | null {
 export class InspectStore {
   readonly state: InspectState;
 
-  /** About the last font load; `null` before any. */
-  notice: Notice | null = $state(null);
+  /**
+   * Why the last font load failed, for the panel; `null` before any
+   * failed, or once a load has gone through since.
+   */
+  failure: string | null = $state(null);
 
   /** Layer → id of the family on its way to it. */
   readonly loading: Partial<Record<LayerId, string>> = $state({});
@@ -302,6 +300,44 @@ export class InspectStore {
     return this.state.selected;
   }
 
+  /**
+   * A layer's letter: its place in the list, hidden or not, `A` on top.
+   * `undefined` once it is removed. Whatever shows a letter or a colour
+   * asks here, or {@link colour}.
+   */
+  letter(id: LayerId): LayerLetter | undefined {
+    return LAYER_LETTERS[this.indexOf(id)];
+  }
+
+  /** A layer's colour, its letter's, as a CSS value: `var(--layer-a)`. */
+  colour(id: LayerId): string | undefined {
+    const letter = this.letter(id);
+
+    return letter && `var(--layer-${letter.toLowerCase()})`;
+  }
+
+  /**
+   * Every layer, oldest first: the fixed order for elements that a
+   * reorder must not move or build again.
+   */
+  get byAge(): readonly LayerId[] {
+    return this.state.layers.map((layer) => layer.id).sort((a, b) => a - b);
+  }
+
+  /**
+   * The selected layer's family and axes, as the line under the list
+   * says them: `Inter: opsz 14–32, wght 100–900`. `undefined` with no
+   * selection, or while its font is on its way or couldn't be had.
+   */
+  get fontSummary(): string | undefined {
+    const { selected } = this.state;
+    if (selected === null || this.loading[selected] !== undefined) return;
+
+    const font = this.font(selected);
+
+    return font && `${font.label}: ${describeAxes(font)}`;
+  }
+
   /** Whether no layer can be added: the list holds {@link LAYER_LIMIT}. */
   get full(): boolean {
     return this.state.layers.length >= LAYER_LIMIT;
@@ -359,7 +395,7 @@ export class InspectStore {
 
     const { selected } = this.state;
 
-    return this.mode && selected ? [selected] : [];
+    return this.mode && selected !== null ? [selected] : [];
   }
 
   /**
@@ -610,15 +646,11 @@ export class InspectStore {
     this.save();
   }
 
-  /** Select the layer `step` places down the list, stopping at its ends. */
-  selectNext(step: number): void {
-    const at = this.indexOf(this.state.selected);
-    if (at < 0) return;
+  /** Select the layer at `index` of the list, if there is one. */
+  selectAt(index: number): void {
+    const layer = this.state.layers[index];
 
-    const { layers } = this.state;
-    const next = clamp(at + step, 0, layers.length - 1);
-
-    this.select(layers[next].id);
+    if (layer) this.select(layer.id);
   }
 
   /** Put a layer at `index` of the list, the others closing up. */
@@ -637,7 +669,7 @@ export class InspectStore {
   /** Move the selected layer `step` places down the list. */
   moveSelected(step: number): void {
     const { selected } = this.state;
-    if (!selected) return;
+    if (selected === null) return;
 
     this.move(selected, this.indexOf(selected) + step);
   }
@@ -672,7 +704,7 @@ export class InspectStore {
     const stranded = this.adding.has(id) && !font && !this.loading[id];
     this.adding.delete(id);
 
-    if (font) this.announce(font);
+    if (font) this.failure = null;
     if (stranded) this.removeLayer(id);
   }
 
@@ -782,7 +814,7 @@ export class InspectStore {
   setLinked(key: string, linked: boolean): void {
     this.state.links[key] = linked;
 
-    const source = this.state.selected && this.layer(this.state.selected);
+    const source = this.current;
 
     if (linked && source) {
       for (const layer of this.state.layers) {
@@ -832,7 +864,7 @@ export class InspectStore {
    * one value, while the knob is linked.
    */
   nudgeSize(step: number): void {
-    const layer = this.state.selected && this.layer(this.state.selected);
+    const layer = this.current;
 
     if (layer) this.setSize(layer.id, layer.size + step);
   }
@@ -846,7 +878,7 @@ export class InspectStore {
   nudgeAxis(tag: string, step: number): void {
     const { selected } = this.state;
     const has = (id: LayerId | null): id is LayerId =>
-      !!id && !!this.axis(id, tag);
+      id !== null && !!this.axis(id, tag);
 
     const from = has(selected)
       ? selected
@@ -933,7 +965,7 @@ export class InspectStore {
   async pickFont(id: LayerId, familyId: string): Promise<void> {
     const font = await this.apply([id], familyId);
 
-    if (font) this.announce(font);
+    if (font) this.failure = null;
   }
 
   /**
@@ -958,6 +990,13 @@ export class InspectStore {
 
   // --- Internals -----------------------------------------------------
 
+  /** The selected layer, if there is one. */
+  private get current(): Layer | undefined {
+    const { selected } = this.state;
+
+    return selected === null ? undefined : this.layer(selected);
+  }
+
   private indexOf(id: LayerId | null): number {
     return this.state.layers.findIndex((layer) => layer.id === id);
   }
@@ -967,14 +1006,15 @@ export class InspectStore {
    * it; its font isn't asked for. Linked knobs give it the selected
    * layer's values.
    *
-   * @returns Its id; `undefined` while the list is full.
+   * @returns Its id, the next serial up; `undefined` while the list is
+   *   full.
    */
   private create(fontId: string): LayerId | undefined {
-    const taken = new Set(this.state.layers.map((layer) => layer.id));
-    const id = LAYER_IDS.find((free) => !taken.has(free));
-    if (!id) return undefined;
+    if (this.full) return undefined;
 
-    const source = this.state.selected && this.layer(this.state.selected);
+    const id = Math.max(0, ...this.byAge) + 1;
+
+    const source = this.current;
 
     const axes = Object.fromEntries(
       Object.entries(source?.axes ?? {}).filter(([tag]) =>
@@ -1023,13 +1063,13 @@ export class InspectStore {
 
       const { selected } = this.state;
 
-      if (!known && !this.create(id) && selected) {
+      if (!known && !this.create(id) && selected !== null) {
         this.layer(selected)!.fontId = id;
       }
 
       this.fit();
       this.fonts.touch(id);
-      this.announce(font);
+      this.failure = null;
       this.save();
     } catch (error) {
       this.fail(source, error);
@@ -1175,18 +1215,8 @@ export class InspectStore {
     }
   }
 
-  private announce(font: LoadedFont): void {
-    this.notice = {
-      text: `${font.label}: ${describeAxes(font)}`,
-      failed: false,
-    };
-  }
-
   private fail(name: string, error: unknown): void {
-    this.notice = {
-      text: `Couldn't load ${name}. ${reasonOf(error)}`,
-      failed: true,
-    };
+    this.failure = `Couldn't load ${name}. ${reasonOf(error)}`;
   }
 
   /** The layers a write to `key` on `id` lands on. */

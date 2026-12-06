@@ -52,7 +52,7 @@ away comes below it.
       <SampleSection {store} {...section("sample")} />
     {/if}
 
-    {#if store.selected}
+    {#if store.selected !== null}
       <StyleSection {store} {...section("style")} />
       <FeaturesSection
         {store}

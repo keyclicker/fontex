@@ -56,7 +56,7 @@ function padding(room: number, centred: boolean): string {
  * Keeps the units of a sheet on shared lines and in shared slots.
  *
  * The sheet holds, per layer, a `.probe` with one child per text of the
- * cut, and a `.layer` of `.para` elements, each marked `data-layer`. A
+ * cut, and a `.layer` of `.para` elements, each marked `data-id`. A
  * paragraph holds one empty `.run` in Lines, else its `.unit` elements
  * in sample order, padded by {@link slackOf}.
  *
@@ -110,7 +110,7 @@ export class Fit {
   private all(selector: string): HTMLElement[] {
     return (this.layout?.layers ?? []).flatMap((id) => {
       const found = this.sheet?.querySelector<HTMLElement>(
-        `${selector}[data-layer="${id}"]`,
+        `${selector}[data-id="${id}"]`,
       );
 
       return found ? [found] : [];

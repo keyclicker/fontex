@@ -5,10 +5,10 @@ text in the real font, one paragraph per layer. No canvas, transforms
 or forced smoothing, so glyphs rasterize exactly as they would on any
 page. Font shows the selected layer, Compare every visible one.
 
-The paragraphs stand in a fixed order, by layer id: what shows, where
-and on top of what is written in attributes and CSS order, so that a
-selection, a reorder, a hidden or a shown layer never builds the text
-again.
+The paragraphs stand in a fixed order, oldest layer first: what shows,
+where, on top of what and in which colour is written in attributes,
+custom properties and CSS order, so that a selection, a reorder, a
+hidden or a shown layer never builds the text again.
 
 In Compare the text can be aligned: cut into units that `Fit` keeps
 on shared lines and in shared slots; see `align.ts`.
@@ -23,7 +23,7 @@ why.
   import type { Snippet } from "svelte";
 
   import { featureSettings, fontCss, type FontState } from "../catalog";
-  import { shortcut } from "../keys/commands";
+  import { layerShortcut } from "../keys/commands";
   import Empty from "../ui/Empty.svelte";
   import { IconHidden, IconUnavailable } from "../ui/icons";
   import Kbd from "../ui/Kbd.svelte";
@@ -32,12 +32,7 @@ why.
   import { cut, UNIT_LIMIT } from "./align";
   import Characters from "./Characters.svelte";
   import { Fit, slackOf } from "./fit";
-  import {
-    type InspectStore,
-    LAYER_IDS,
-    type LayerId,
-    letterOf,
-  } from "./inspect.svelte";
+  import type { InspectStore, LayerId } from "./inspect.svelte";
   import LayerBadge from "./LayerBadge.svelte";
   import { fontAlias, fontFromVars, fontVars } from "./layer-fonts";
   import { styled, written } from "./restyle";
@@ -54,7 +49,7 @@ why.
   const chars = $derived([...new Set(text)].join(""));
 
   /** Every layer, in the fixed order its elements stand in. */
-  const ids = $derived(LAYER_IDS.filter((id) => store.layer(id)));
+  const ids = $derived(store.byAge);
 
   /** The layers on the stage, top first. */
   const drawn = $derived(store.drawn);
@@ -87,7 +82,7 @@ why.
       };
     }
 
-    const why = store.notice?.failed ? store.notice.text : "";
+    const why = store.failure ?? "";
 
     return {
       icon: IconUnavailable,
@@ -216,8 +211,6 @@ why.
   /** Keeps a layer in its style, a write per frame at most. */
   const painted = (id: LayerId) => styled(() => layerStyle(id));
 
-  const SELECT_KEYS = [shortcut("inspect.previous"), shortcut("inspect.next")];
-
   // A label selects its layer: with more than one, while comparing
   const selects = $derived(store.comparing && drawn.length > 1);
 
@@ -266,6 +259,8 @@ why.
 >
   <header class="legend">
     {#each drawn as id, rank (id)}
+      {@const key = layerShortcut(store, id)}
+
       <button
         type="button"
         class="chip"
@@ -273,26 +268,19 @@ why.
         disabled={!selects}
         aria-pressed={selects ? store.selected === id : undefined}
         onclick={() => store.select(id)}
-        {@attach selects ? tooltip(`Select ${letterOf(id)}`) : undefined}
+        {@attach selects ? tooltip(`Select ${store.letter(id)}`) : undefined}
       >
-        <LayerBadge layer={id} />
+        <LayerBadge {store} layer={id} />
 
         <!--
           With the frame, like the layers: written at once, a caption
           would lay the sample under it out again on every knob step.
         -->
         <span class="caption" {@attach written(() => caption(id))}></span>
+
+        {#if key}<Kbd {key} />{/if}
       </button>
     {/each}
-
-    {#if store.layers.length > 1 && SELECT_KEYS.every(Boolean)}
-      <span
-        class="select-keys"
-        {@attach tooltip("Select the layer above, below")}
-      >
-        {#each SELECT_KEYS as key (key)}<Kbd key={key!} />{/each}
-      </span>
-    {/if}
   </header>
 
   <!--
@@ -312,12 +300,13 @@ why.
       <p
         class="layer"
         class:blank={states[id] === "failed"}
-        data-layer={id}
+        data-id={id}
         data-rank={rank < 0 ? undefined : rank}
         data-base={rank === drawn.length - 1 || undefined}
         hidden={rank < 0}
         style:order={rank}
         style:z-index={drawn.length - rank}
+        style:--layer={store.colour(id)}
         {@attach painted(id)}
       >
         {#if sample}
@@ -362,7 +351,7 @@ why.
       <!-- Each text of the sample once per layer: what `Fit` measures -->
       <div class="probes" aria-hidden="true">
         {#each drawn as id (id)}
-          <p class="probe" data-layer={id}>
+          <p class="probe" data-id={id}>
             {#each sample.texts as text, i (i)}
               <span class="unit">{text}</span>
             {/each}
@@ -449,13 +438,6 @@ why.
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .select-keys {
-    display: flex;
-    gap: var(--space-xs);
-    margin-left: auto;
-    padding: 0 var(--space-md);
   }
 
   /* --- Sheet -------------------------------------------------------- */
@@ -632,18 +614,6 @@ why.
     .stage[data-mode="compare"][data-layout="split"][data-split="columns"]
       .chip {
       padding-inline: var(--stage-gutter);
-    }
-
-    /* Out of the columns: on the legend's right end, over the last */
-    .stage[data-mode="compare"][data-layout="split"][data-split="columns"]
-      .select-keys {
-      position: absolute;
-      top: 0;
-      right: 0;
-      bottom: 0;
-      align-items: center;
-
-      background: var(--stage);
     }
 
     .stage[data-mode="compare"][data-layout="split"][data-split="columns"]

@@ -11,7 +11,7 @@ under it says what a value can't deliver.
   import IconButton from "../ui/IconButton.svelte";
   import { IconLinked, IconUnlinked } from "../ui/icons";
   import { tooltip } from "../ui/tooltip.svelte";
-  import { type InspectStore, type LayerId, letterOf } from "./inspect.svelte";
+  import type { InspectStore, LayerId } from "./inspect.svelte";
   import LayerBadge from "./LayerBadge.svelte";
 
   interface Props {
@@ -40,11 +40,15 @@ under it says what a value can't deliver.
 
   /** The layers a note may speak for: all on screen while linked. */
   const noted = $derived(
-    linked ? store.visible : store.selected ? [store.selected] : [],
+    linked
+      ? store.visible
+      : store.selected === null
+        ? []
+        : [store.selected],
   );
 </script>
 
-{#if store.selected}
+{#if store.selected !== null}
   {@const id = store.selected}
 
   <div class="knob">
@@ -58,7 +62,7 @@ under it says what a value can't deliver.
           icon={linked ? IconLinked : IconUnlinked}
           label={linked
             ? "One value for every layer: set each on its own"
-            : `${letterOf(id)}'s own value: use one for every layer`}
+            : `${store.letter(id)}'s own value: use one for every layer`}
           size="sm"
           onclick={() => store.setLinked(key, !linked)}
         />
@@ -66,10 +70,14 @@ under it says what a value can't deliver.
     </div>
 
     <div class="lanes">
-      <div class="control" data-layer={own ? id : undefined}>
-        {#if own}<LayerBadge layer={id} />{/if}
+      <div
+        class="control"
+        class:own
+        style:--layer={own ? store.colour(id) : undefined}
+      >
+        {#if own}<LayerBadge {store} layer={id} />{/if}
 
-        {@render control(id, own ? `${title}, ${letterOf(id)}` : title)}
+        {@render control(id, own ? `${title}, ${store.letter(id)}` : title)}
       </div>
 
       {#each noted as layer (layer)}
@@ -77,7 +85,7 @@ under it says what a value can't deliver.
 
         {#if text}
           <p class="note">
-            {#if noted.length > 1}{letterOf(layer)}:{/if}
+            {#if noted.length > 1}{store.letter(layer)}:{/if}
             {text}
           </p>
         {/if}
@@ -123,7 +131,7 @@ under it says what a value can't deliver.
   }
 
   /* A layer's own value takes its colour */
-  .control[data-layer] {
+  .control.own {
     --tone: var(--layer);
   }
 

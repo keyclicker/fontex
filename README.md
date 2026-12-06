@@ -295,17 +295,20 @@ flashes.
 
 - **Layers**: the top of the panel, held in place while the sections
   under it scroll. A row is a font: its letter and colour, its name,
-  an eye and a bin. A click selects a layer, and a click on its name
-  picks its font; `+` adds a layer through the same picker, the
-  folder and cloud buttons from a file or a URL. Drag a row to
-  reorder, or `Shift+Z` and `Shift+X`; `Z` and `X` select the layer
-  above or below. Four layers at most: past that a knob drag over an
-  aligned 2.6k-character sample drops frames, and `+` says so. The
-  layers and the selection come back after a reload; a layer whose
-  family can't be had goes to the default.
+  its key, an eye and a bin. A click selects a layer, and a click on
+  its name picks its font; `+` adds a layer through the same picker,
+  the folder and cloud buttons from a file or a URL. Drag a row to
+  reorder, or `,` and `.`; `Z`, `X`, `C` and `V` select layers A to
+  D. Under the rows, the selected layer's family and its axes. Four
+  layers at most: past that a knob drag over an aligned
+  2.6k-character sample drops frames, and `+` says so. The layers and
+  the selection come back after a reload; a layer whose family can't
+  be had goes to the default.
 - **Order**: the top layer is first in a split, left or above, and
-  on top in an overlay. Layers keep their letter and colour through a
-  reorder; a new one takes the first letter free.
+  on top in an overlay. A letter and its colour belong to a place,
+  not a layer: the top one is always A, orange, then B, C and D, so
+  a reorder or a removal letters the layers again. A hidden layer
+  keeps its place and letter.
 - **Font** shows the selected layer, hidden or not. Its panel:
   `Layers`, `Sample`, `Style`, `Features` and `About`.
 - **Compare** shows every visible layer: `Layers`, `Compare`,
@@ -486,11 +489,13 @@ keymap, and `npm test` fails when they are out of step.
 
 | Keys | What |
 | --- | --- |
-| `Z` | Select the layer above |
-| `X` | Select the layer below |
-| `Shift+Z` | Move the layer up |
-| `Shift+X` | Move the layer down |
-| `V` | Show or hide the layer in Compare and Characters |
+| `Z` | Select layer A |
+| `X` | Select layer B |
+| `C` | Select layer C |
+| `V` | Select layer D |
+| `,` | Move the layer up |
+| `.` | Move the layer down |
+| `H` | Show or hide the layer in Compare and Characters |
 | `A` | Add a layer |
 | `Delete` or `Backspace` | Remove the layer |
 | `F` | Pick the layer's font |
@@ -516,7 +521,7 @@ keymap, and `npm test` fails when they are out of step.
 | Keys | What |
 | --- | --- |
 | `S` | Split the layers |
-| `C` | Split into columns or rows |
+| `Shift+S` | Split into columns or rows |
 | `O` | Overlay the layers |
 | `T` | Overlay as tint |
 | `D` | Overlay as difference |

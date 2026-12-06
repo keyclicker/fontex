@@ -9,9 +9,9 @@ compared: side by side or stacked in a split, the top layer first, on
 top of each other in an overlay. A character one font lacks shows a
 dashed box there, never a fallback glyph.
 
-The drawings of a cell stand in a fixed order, by layer id; where each
-goes and how it blends comes from custom properties on the grid, so a
-reorder builds no cell again.
+The drawings of a cell stand in a fixed order, oldest layer first;
+where each goes, how it blends and its colour come from custom
+properties on the grid, so a reorder builds no cell again.
 
 Only the rows in view are built, so a font of tens of thousands of
 characters scrolls like a small one.
@@ -33,12 +33,10 @@ characters scrolls like a small one.
     type GridRow,
     hexOf,
   } from "./characters";
-  import {
-    type CharacterFilter,
-    type InspectStore,
-    LAYER_IDS,
-    type LayerId,
-    letterOf,
+  import type {
+    CharacterFilter,
+    InspectStore,
+    LayerId,
   } from "./inspect.svelte";
   import { fontFromVars, fontVars } from "./layer-fonts";
   import { styled } from "./restyle";
@@ -59,7 +57,7 @@ characters scrolls like a small one.
   const drawn = $derived(store.drawn);
 
   /** The same, in the fixed order of the drawings in a cell. */
-  const ids = $derived(LAYER_IDS.filter((id) => drawn.includes(id)));
+  const ids = $derived(store.byAge.filter((id) => drawn.includes(id)));
 
   // Every character: the files for scripts no text needed come too
   const infos = $derived(ids.map((id) => store.info(id, true)));
@@ -171,8 +169,9 @@ characters scrolls like a small one.
 
     if (alike) return count(listed);
 
-    return counts
-      .map((value, i) => `${letterOf(ids[i])} ${count(value)}`)
+    // By letter, as the layers are listed, not in the drawings' order
+    return drawn
+      .map((id) => `${store.letter(id)} ${count(counts[ids.indexOf(id)])}`)
       .join(", ");
   }
 
@@ -283,10 +282,10 @@ characters scrolls like a small one.
     }
   }
 
-  /** Which fonts on screen lack a character, in words. */
+  /** Which fonts on screen lack a character, in words, by letter. */
   function missingIn(codePoint: number): string {
-    const lacking = ids.filter((_, i) => {
-      const { ranges } = coverages[i];
+    const lacking = drawn.filter((id) => {
+      const { ranges } = coverages[ids.indexOf(id)];
 
       return !ranges.some(
         ([first, last]) => first <= codePoint && codePoint <= last,
@@ -294,7 +293,7 @@ characters scrolls like a small one.
     });
 
     return lacking
-      .map((id) => `not in ${store.fontName(id)} (${letterOf(id)})`)
+      .map((id) => `not in ${store.fontName(id)} (${store.letter(id)})`)
       .join(", ");
   }
 
@@ -320,9 +319,9 @@ characters scrolls like a small one.
 
   /**
    * How each layer's drawings look and lie, as custom properties: its
-   * font, `--a-font-family` and so on, its place, `--a-rank`, its
-   * stacking, how it blends and the rule before it. One write styles
-   * every cell.
+   * font, `--1-font-family` and so on, its place, `--1-rank`, its
+   * stacking, how it blends, the rule before it and its colour. One
+   * write styles every cell.
    */
   /** How a layer drawn over another blends with it. */
   function blendOf(layout: typeof store.layout): string {
@@ -340,6 +339,7 @@ characters scrolls like a small one.
       `z-index: var(--${id}-depth)`,
       `mix-blend-mode: var(--${id}-blend)`,
       `--rule: var(--${id}-rule)`,
+      `--layer: var(--${id}-layer)`,
     ].join("; ");
   }
 
@@ -364,6 +364,7 @@ characters scrolls like a small one.
         [`--${id}-depth`]: String(drawn.length - rank),
         [`--${id}-blend`]: base ? "normal" : blendOf(store.layout),
         [`--${id}-rule`]: rank ? "var(--stage-line)" : "transparent",
+        [`--${id}-layer`]: store.colour(id) ?? "currentcolor",
       });
     }
 
@@ -439,22 +440,25 @@ characters scrolls like a small one.
               <div class="cell" data-cp={codePoint}>
                 {#each ids as id, i (id)}
                   {#if mask & (1 << i)}
-                    <span
-                      class="glyph"
-                      data-layer={id}
-                      style={drawingStyle(id)}>{glyphText(codePoint)}</span
+                    <span class="glyph" style={drawingStyle(id)}
+                      >{glyphText(codePoint)}</span
                     >
                   {:else}
                     <span
                       class="glyph"
-                      data-layer={id}
                       data-missing
                       style={drawingStyle(id)}
                     ></span>
                   {/if}
                 {/each}
 
-                <span class="code" data-layer={only}>{hexOf(codePoint)}</span>
+                <span
+                  class="code"
+                  class:only={only !== undefined}
+                  style:--layer={only === undefined
+                    ? undefined
+                    : `var(--${only}-layer)`}>{hexOf(codePoint)}</span
+                >
               </div>
             {/each}
           </div>
@@ -597,7 +601,7 @@ characters scrolls like a small one.
   }
 
   /* A character only one font has wears that layer's colour */
-  .code[data-layer] {
+  .code.only {
     color: var(--layer);
   }
 

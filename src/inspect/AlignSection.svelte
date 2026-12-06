@@ -14,7 +14,7 @@ with the first visible one, in Compare and in Characters.
     type SizeMatch,
     UNIT_LIMIT,
   } from "./align";
-  import { type InspectStore, letterOf } from "./inspect.svelte";
+  import type { InspectStore } from "./inspect.svelte";
 
   interface Props {
     store: InspectStore;
@@ -109,11 +109,11 @@ with the first visible one, in Compare and in Characters.
       .flatMap((id) => {
         const size = store.matchedSize(id);
 
-        return size === undefined ? [] : [`${letterOf(id)} ${size}px`];
+        return size === undefined ? [] : [`${store.letter(id)} ${size}px`];
       });
 
     return sizes.length
-      ? `Matched to ${letterOf(reference)}'s ${height}: ${sizes.join(", ")}.`
+      ? `Matched to ${store.letter(reference)}'s ${height}: ${sizes.join(", ")}.`
       : undefined;
   });
 </script>
