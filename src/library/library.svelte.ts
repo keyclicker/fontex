@@ -1,7 +1,7 @@
 /**
  * Library mode state: how the catalog is narrowed, how its fonts are
- * previewed, and the family under inspection. The pinned families are
- * the layers' fonts.
+ * previewed, and the family under inspection. A family's row puts it
+ * on the layers' slots.
  */
 
 import {
@@ -19,7 +19,7 @@ import {
   type WeightNeed,
 } from "../catalog";
 import type { Fonts } from "../fonts/fonts.svelte";
-import { type InspectStore, LAYER_LIMIT } from "../inspect/inspect.svelte";
+import type { InspectStore } from "../inspect/inspect.svelte";
 import { createSaver, loadSaved } from "../persist";
 
 // ---------------------------------------------------------------------
@@ -334,11 +334,11 @@ export class LibraryStore {
   private pause: ReturnType<typeof setTimeout> | undefined;
 
   /**
-   * @param layers - Holds the pins: a pinned family is one on a layer.
+   * @param layers - The layers whose slots a family's row offers.
    */
   constructor(
     private readonly fonts: Fonts,
-    private readonly layers: InspectStore,
+    readonly layers: InspectStore,
   ) {}
 
   // --- Reads ---------------------------------------------------------
@@ -356,13 +356,6 @@ export class LibraryStore {
   /** Whether the search or a filter narrows the list. */
   get filtered(): boolean {
     return !!this.text.trim() || Object.keys(this.state.filters).length > 0;
-  }
-
-  /** The pinned families the catalog has, in pin order. */
-  get pinned(): Family[] {
-    const { catalog } = this.fonts;
-
-    return this.layers.families.flatMap((id) => catalog.get(id) ?? []);
   }
 
   /** The words of some filters, joined; none of them set: nothing. */
@@ -385,23 +378,6 @@ export class LibraryStore {
       ...search,
       ...ids.map((id) => ({ id, label: this.described[id] ?? "" })),
     ];
-  }
-
-  isPinned(familyId: string): boolean {
-    return this.layers.holds(familyId);
-  }
-
-  /** Whether a family can be pinned or unpinned: the layers have room. */
-  canPin(familyId: string): boolean {
-    return this.isPinned(familyId) || !this.layers.full;
-  }
-
-  /** What a family's pin button does, or why it can't. */
-  pinLabel(familyId: string): string {
-    if (this.isPinned(familyId)) return "Unpin, removing its layers";
-    if (this.layers.full) return `No room: ${LAYER_LIMIT} layers at most`;
-
-    return "Pin as a layer";
   }
 
   // --- Writes --------------------------------------------------------
@@ -517,21 +493,6 @@ export class LibraryStore {
   setCollapsed(section: string, collapsed: boolean): void {
     this.state.collapsed[section] = collapsed;
     this.save();
-  }
-
-  // --- Pins ----------------------------------------------------------
-
-  /**
-   * Pin a family, putting it on a new layer, or unpin it, taking every
-   * layer it is on away.
-   */
-  togglePin(familyId: string): void {
-    if (this.canPin(familyId)) this.layers.toggleFamily(familyId);
-  }
-
-  /** Unpin every family: no layers are left. */
-  clearPins(): void {
-    this.layers.clearLayers();
   }
 
   // --- Lists ---------------------------------------------------------

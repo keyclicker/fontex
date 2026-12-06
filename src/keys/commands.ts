@@ -14,6 +14,7 @@ import type { AlignMode, SizeMatch } from "../inspect/align";
 import {
   ABOUT_SECTION,
   type LayerId,
+  type LayerLetter,
   type OverlayStyle,
 } from "../inspect/inspect.svelte";
 import { type App, openFont } from "../shell/app";
@@ -160,6 +161,18 @@ const rate =
   (rating: Rating): Run =>
   ({ library }) =>
     library.rate(library.state.selected, rating);
+
+// A slot's key does nothing past the next free letter
+const hasSlot =
+  (index: number): Check =>
+  ({ library }) =>
+    !!library.selected &&
+    index < library.layers.slots(library.state.selected).length;
+
+const pressSlot =
+  (index: number): Run =>
+  ({ library }) =>
+    library.layers.pressSlot(index, library.state.selected);
 
 const nudgePreview =
   (step: number): Run =>
@@ -370,26 +383,41 @@ export const COMMANDS = [
     run: (app) => openFont(app, app.library.state.selected),
   },
   {
-    id: "library.pin",
-    title: "Pin the font as a layer, or unpin it",
-    keys: ["P"],
+    id: "library.slot-z",
+    title: "Put the font on layer Z, or take it off",
+    keys: ["Z"],
     scope: LIBRARY,
-    enabled: ({ library }) =>
-      !!library.selected && library.canPin(library.selected.id),
-    run: ({ library }) => library.togglePin(library.state.selected),
+    enabled: hasSlot(0),
+    run: pressSlot(0),
   },
   {
-    id: "library.unpin-all",
-    title: "Unpin every font: no layers left",
-    keys: ["Shift+P"],
+    id: "library.slot-x",
+    title: "Put the font on layer X, or take it off",
+    keys: ["X"],
     scope: LIBRARY,
-    enabled: ({ library }) => library.pinned.length > 0,
-    run: ({ library }) => library.clearPins(),
+    enabled: hasSlot(1),
+    run: pressSlot(1),
+  },
+  {
+    id: "library.slot-c",
+    title: "Put the font on layer C, or take it off",
+    keys: ["C"],
+    scope: LIBRARY,
+    enabled: hasSlot(2),
+    run: pressSlot(2),
+  },
+  {
+    id: "library.slot-v",
+    title: "Put the font on layer V, or take it off",
+    keys: ["V"],
+    scope: LIBRARY,
+    enabled: hasSlot(3),
+    run: pressSlot(3),
   },
   {
     id: "library.variable",
     title: "Variable fonts only, on or off",
-    keys: ["V"],
+    keys: ["Shift+V"],
     scope: LIBRARY,
     run: ({ library }) =>
       library.setFilter(
@@ -744,4 +772,11 @@ export function shortcut(id: CommandId): string | undefined {
 /** The shortcut that gives the selected font a rating, or clears it. */
 export function ratingShortcut(rating: Rating): string | undefined {
   return shortcut(`library.rate-${rating}`);
+}
+
+/** The shortcut that puts the selected font on a layer's slot. */
+export function slotShortcut(letter: LayerLetter): string | undefined {
+  const key = letter.toLowerCase() as Lowercase<LayerLetter>;
+
+  return shortcut(`library.slot-${key}`);
 }

@@ -14,7 +14,6 @@ import {
 import { Fonts } from "../src/fonts/fonts.svelte";
 import {
   InspectStore,
-  LAYER_LIMIT,
   loadInspectState,
 } from "../src/inspect/inspect.svelte";
 import {
@@ -28,7 +27,7 @@ import { FakeSource, family } from "./catalog/fixtures";
 
 const WGHT = { tag: "wght", min: 100, default: 400, max: 900 };
 
-/** Let the loads behind a pin run out. */
+/** Let the loads behind a slot press run out. */
 const settle = (): Promise<void> => new Promise((done) => setTimeout(done));
 
 const GOOGLE = [
@@ -60,7 +59,7 @@ const noStorage = { read: async () => null, write: async () => {} };
 /** The layers of a Library: none, as if every one was taken away. */
 function emptyLayers(fonts: Fonts): InspectStore {
   const layers = new InspectStore(fonts, null, () => null);
-  layers.clearLayers();
+  for (const { id } of [...layers.layers]) layers.removeLayer(id);
 
   return layers;
 }
@@ -465,83 +464,40 @@ describe("LibraryStore", () => {
   });
 });
 
-describe("Pins", () => {
-  it("keep their order whatever the search and the filters", async () => {
-    const { store } = await openLibrary();
+describe("Layer slots", () => {
+  /** The families on the layers, by name, in list order. */
+  const onLayers = (layers: InspectStore, fonts: Fonts): string[] =>
+    layers.layers.map((layer) => fonts.catalog.get(layer.fontId)!.name);
 
-    store.togglePin("system:ubuntu");
-    store.togglePin("google:lato");
+  it("are the layers: a press adds, replaces or takes one away", async () => {
+    const { store, fonts } = await openLibrary();
+    const { layers } = store;
 
-    store.setText("lora");
-    store.setFilter("sources", ["google"]);
-
-    expect(names(store.results)).toEqual(["Lora"]);
-    expect(names(store.pinned)).toEqual(["Ubuntu", "Lato"]);
-    expect(store.isPinned("google:lato")).toBe(true);
-  });
-
-  it("are the layers: a pin adds one, an unpin takes them away", async () => {
-    const { store, layers } = await openLibrary();
-
-    store.togglePin("google:lato");
+    layers.pressSlot(0, "google:lato");
     await settle();
+    layers.pressSlot(1, "google:lora");
+    await settle();
+    expect(onLayers(layers, fonts)).toEqual(["Lato", "Lora"]);
 
-    expect(layers.layers.map((layer) => layer.fontId)).toEqual([
-      "google:lato",
-    ]);
+    layers.pressSlot(0, "system:ubuntu");
+    await settle();
+    expect(onLayers(layers, fonts)).toEqual(["Ubuntu", "Lora"]);
 
-    // A layer added in the panel is pinned; one removed is not
-    await layers.addLayer("google:lora");
-    expect(names(store.pinned)).toEqual(["Lato", "Lora"]);
-
-    layers.removeLayer(layers.selected!);
-    expect(names(store.pinned)).toEqual(["Lato"]);
-
-    store.togglePin("google:lato");
-    expect(layers.layers).toEqual([]);
-  });
-
-  it("unpin one at a time, or all at once", async () => {
-    const { store } = await openLibrary();
-
-    store.togglePin("google:lato");
-    store.togglePin("google:lora");
-    store.togglePin("google:lato");
-    expect(names(store.pinned)).toEqual(["Lora"]);
-
-    store.togglePin("google:roboto-mono");
-    store.clearPins();
-    expect(store.pinned).toEqual([]);
-  });
-
-  it("stop at the most layers, and say why", async () => {
-    const { store, layers } = await openLibrary();
-
-    while (!layers.full) await layers.addLayer("google:lato");
-
-    expect(store.canPin("google:lora")).toBe(false);
-    expect(store.pinLabel("google:lora")).toBe(
-      `No room: ${LAYER_LIMIT} layers at most`,
-    );
-
-    store.togglePin("google:lora");
-    expect(store.isPinned("google:lora")).toBe(false);
-
-    // Unpinning is always open
-    expect(store.canPin("google:lato")).toBe(true);
+    layers.pressSlot(1, "google:lora");
+    expect(onLayers(layers, fonts)).toEqual(["Ubuntu"]);
   });
 
   it("hold their fonts in memory, shown or not", async () => {
     const { store, memory } = await openLibrary();
 
-    store.togglePin("google:lato");
+    store.layers.pressSlot(0, "google:lato");
     expect(memory.holds("google:lato")).toBe(true);
 
-    store.togglePin("google:lato");
+    store.layers.pressSlot(0, "google:lato");
     expect(memory.holds("google:lato")).toBe(false);
   });
 
-  it("come back after a reload, until cleared", async () => {
+  it("come back after a reload", async () => {
     const saved = new Map<string, string>();
 
     vi.useFakeTimers();
@@ -550,22 +506,22 @@ describe("Pins", () => {
       setItem: (key: string, value: string) => saved.set(key, value),
     });
 
-    /** The pins a Library opened now would show. */
-    const reopened = (fonts: Fonts): Family[] =>
+    /** The layers' families a Library opened now would show. */
+    const reopened = (fonts: Fonts): string[] =>
       new LibraryStore(
         fonts,
         new InspectStore(fonts, loadInspectState(), () => null),
-      ).pinned;
+      ).layers.layers.map((layer) => layer.fontId);
 
     try {
       const { fonts, store } = await openLibrary();
 
-      store.togglePin("google:lora");
+      store.layers.pressSlot(0, "google:lora");
       vi.advanceTimersByTime(1000);
 
-      expect(names(reopened(fonts))).toEqual(["Lora"]);
+      expect(reopened(fonts)).toEqual(["google:lora"]);
 
-      store.clearPins();
+      store.layers.pressSlot(0, "google:lora");
       vi.advanceTimersByTime(1000);
 
       expect(reopened(fonts)).toEqual([]);

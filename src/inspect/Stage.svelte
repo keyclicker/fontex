@@ -68,7 +68,7 @@ why.
       return {
         icon: IconUnavailable,
         title: "No layers",
-        text: "Add a font in the layers, or pin one in the Library.",
+        text: "Add a font in the layers, or put one on a slot in the Library.",
       };
     }
 

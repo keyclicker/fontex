@@ -1,9 +1,9 @@
 <!--
 @component
 Library mode: the sidebar narrows the catalog, the list shows what is
-left in each family's own font, under the pinned strip, and the detail
-pane is the inspector of the selected family. The list button of a
-row opens that font's lists here.
+left in each family's own font, and the detail pane is the inspector
+of the selected family. The list button of a row opens that font's
+lists here.
 -->
 <script lang="ts">
   import { type Family, HIGH_RATING } from "../catalog";
@@ -32,7 +32,6 @@ row opens that font's lists here.
     SIDEBAR_LIMITS,
   } from "./library.svelte";
   import ListChecks from "./ListChecks.svelte";
-  import Pinned from "./Pinned.svelte";
   import Sidebar from "./Sidebar.svelte";
   import Toolbar from "./Toolbar.svelte";
 
@@ -118,12 +117,6 @@ row opens that font's lists here.
   /** The open lists menu: whose it is, and the button it hangs on. */
   let menu: { family: Family; anchor: HTMLElement } | undefined =
     $state.raw();
-
-  const rows = {
-    onlists: (family: Family, anchor: HTMLElement) =>
-      (menu = { family, anchor }),
-    onopen: (family: Family) => onopen(family.id),
-  };
 </script>
 
 <PanelLayout
@@ -166,12 +159,13 @@ row opens that font's lists here.
     <main class="browser">
       <Toolbar {store} />
 
-      {#if store.pinned.length > 0}
-        <Pinned {store} {fonts} {...rows} />
-      {/if}
-
       {#if store.results.length > 0}
-        <FontList {store} {fonts} {...rows} />
+        <FontList
+          {store}
+          {fonts}
+          onlists={(family, anchor) => (menu = { family, anchor })}
+          onopen={(family) => onopen(family.id)}
+        />
       {:else}
         <div class="nothing">
           <Empty icon={nothing.icon} title={nothing.title} text={nothing.text}>

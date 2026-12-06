@@ -1,17 +1,17 @@
 <!--
 @component
 The Library detail pane: one family up close. A specimen, what is
-known about it, the user's rating, note and lists, and the way into
-Font.
+known about it, the user's rating, note and lists, its layer slots,
+and the way into Font.
 -->
 <script lang="ts">
   import { drawnStyle, type Family, styleName } from "../catalog";
   import type { Fonts } from "../fonts/fonts.svelte";
+  import LayerSlots from "../inspect/LayerSlots.svelte";
   import { ANCHOR, ratingShortcut, shortcut } from "../keys/commands";
   import Button from "../ui/Button.svelte";
   import FontSample from "../ui/FontSample.svelte";
-  import IconButton from "../ui/IconButton.svelte";
-  import { IconFont, IconPin } from "../ui/icons";
+  import { IconFont } from "../ui/icons";
   import PanelSection from "../ui/PanelSection.svelte";
   import Stars from "../ui/Stars.svelte";
   import Tag from "../ui/Tag.svelte";
@@ -53,8 +53,6 @@ Font.
   // In the list's preview style; the header says which real one
   const style = $derived(store.state.previewStyle);
   const nearest = $derived(nearestNote(family, style));
-
-  const pinned = $derived(store.isPinned(family.id));
 
   // -------------------------------------------------------------------
   // Facts
@@ -105,16 +103,6 @@ Font.
       keys={ratingShortcut}
       onchange={(stars) => store.rate(family.id, stars)}
     />
-
-    <IconButton
-      icon={IconPin}
-      label={store.pinLabel(family.id)}
-      size="sm"
-      pressed={pinned}
-      disabled={!store.canPin(family.id)}
-      keys={shortcut("library.pin")}
-      onclick={() => store.togglePin(family.id)}
-    />
   </div>
 
   <div class="tags">
@@ -132,6 +120,8 @@ Font.
     >
       Open in Font
     </Button>
+
+    <LayerSlots store={store.layers} familyId={family.id} keys />
   </div>
 </header>
 
@@ -223,7 +213,10 @@ Font.
     gap: var(--space-sm);
   }
 
+  /* The ways onto the layers: Font's, then the slots, at the far end */
   .open {
+    align-items: center;
+    justify-content: space-between;
     margin-top: var(--space-xs);
   }
 
