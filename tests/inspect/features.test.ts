@@ -7,7 +7,8 @@ import {
   flip,
   isOn,
   listFeatures,
-} from "../../src/compare/features";
+  sameChoices,
+} from "../../src/inspect/features";
 import { readFont } from "../../src/core";
 import { feature, interFile } from "../catalog/fixtures";
 
@@ -22,8 +23,8 @@ function outline(groups: { title: string; rows: FeatureRow[] }[]): string[] {
 
 describe("listFeatures", () => {
   it("groups features, the most used groups and tags first", () => {
-    const { groups } = listFeatures({
-      a: [
+    const { groups } = listFeatures(
+      [
         "aalt",
         "calt",
         "case",
@@ -39,7 +40,7 @@ describe("listFeatures", () => {
         "XTRA",
         "zero",
       ].map((tag) => feature(tag)),
-    });
+    );
 
     expect(outline(groups)).toEqual([
       "Ligatures: liga dlig",
@@ -53,61 +54,40 @@ describe("listFeatures", () => {
   });
 
   it("keeps the features of the shaper apart", () => {
-    const list = listFeatures({
-      a: [
-        feature("init", { default: "shaper" }),
-        feature("fina", { default: "shaper" }),
-        feature("liga", on),
-      ],
-    });
+    const list = listFeatures([
+      feature("init", { default: "shaper" }),
+      feature("fina", { default: "shaper" }),
+      feature("liga", on),
+    ]);
 
     expect(outline(list.groups)).toEqual(["Ligatures: liga"]);
     expect(list.shaper).toEqual(["fina", "init"]);
     expect(list.groups[0].rows[0].default).toBe(true);
   });
 
-  it("lists what either font has, and says which", () => {
-    const { groups } = listFeatures({
-      a: [feature("ss01", { name: "Open digits" }), feature("liga", on)],
-      b: [feature("ss01", { name: "Flat top" }), feature("onum")],
-    });
-
-    const rows = groups.flatMap((group) => group.rows);
-
-    expect(rows.map(({ tag, fonts }) => [tag, fonts])).toEqual([
-      ["liga", ["a"]],
-      ["onum", ["b"]],
-      ["ss01", ["a", "b"]],
+  it("names a feature as the font does", () => {
+    const { groups } = listFeatures([
+      feature("ss01", { name: "Open digits" }),
     ]);
-    expect(rows[2].name).toBe("Open digits / Flat top");
+
+    expect(groups[0].rows[0].name).toBe("Open digits");
   });
 
-  it("names a shared feature once when the fonts agree", () => {
-    const { groups } = listFeatures({
-      a: [feature("liga", { name: "Standard Ligatures" })],
-      b: [feature("liga", { name: "Standard Ligatures" })],
-    });
-
-    expect(groups[0].rows[0].name).toBe("Standard Ligatures");
-  });
-
-  it("keeps a row for a choice no font on screen has", () => {
-    const { groups } = listFeatures({ a: [feature("liga", on)] }, [
-      "ss05",
-      "liga",
-    ]);
+  it("keeps a row for a choice the font doesn't have", () => {
+    const { groups } = listFeatures([feature("liga", on)], ["ss05", "liga"]);
 
     expect(outline(groups)).toEqual([
       "Ligatures: liga",
       "Not in this font: ss05",
     ]);
-    expect(groups[1].rows[0].fonts).toEqual([]);
+    expect(groups[0].rows[0].absent).toBe(false);
+    expect(groups[1].rows[0].absent).toBe(true);
   });
 
   it("orders the features of a real font", async () => {
     const inter = await readFont(interFile("latin"));
 
-    const { groups, shaper } = listFeatures({ a: inter.features });
+    const { groups, shaper } = listFeatures(inter.features);
 
     expect(outline(groups)).toEqual([
       "Figures: pnum tnum frac numr dnom",
@@ -119,13 +99,11 @@ describe("listFeatures", () => {
 });
 
 describe("filterFeatures", () => {
-  const { groups } = listFeatures({
-    a: [
-      feature("tnum", { name: "Tabular Figures" }),
-      feature("onum", { name: "Oldstyle Figures" }),
-      feature("ss01", { name: "Open digits" }),
-    ],
-  });
+  const { groups } = listFeatures([
+    feature("tnum", { name: "Tabular Figures" }),
+    feature("onum", { name: "Oldstyle Figures" }),
+    feature("ss01", { name: "Open digits" }),
+  ]);
 
   it("matches the tag or every word of the name, in any case", () => {
     expect(outline(filterFeatures(groups, "FIG tab"))).toEqual([
@@ -143,11 +121,12 @@ describe("filterFeatures", () => {
 });
 
 describe("feature choices", () => {
-  const [liga, ss01] = listFeatures({
-    a: [feature("liga", on), feature("ss01")],
-  }).groups.flatMap((group) => group.rows);
+  const [liga, ss01] = listFeatures([
+    feature("liga", on),
+    feature("ss01"),
+  ]).groups.flatMap((group) => group.rows);
 
-  const [gone] = listFeatures({}, ["ss09"]).groups[0].rows;
+  const [gone] = listFeatures([], ["ss09"]).groups[0].rows;
 
   it("applies the default until the user chooses", () => {
     expect(isOn(liga, undefined)).toBe(true);
@@ -180,5 +159,16 @@ describe("feature choices", () => {
     expect(describeChoice(ss01, true)).toBe("On: the default is off");
     expect(describeChoice(liga, false)).toBe("Off: the default is on");
     expect(describeChoice(gone, true)).toBe("Forced on");
+  });
+});
+
+describe("sameChoices", () => {
+  it("compares what is forced, not in what order", () => {
+    const choices = { ss01: true, liga: false };
+
+    expect(sameChoices(choices, { liga: false, ss01: true })).toBe(true);
+    expect(sameChoices({ ss01: true }, { ss01: false })).toBe(false);
+    expect(sameChoices({ ss01: true }, {})).toBe(false);
+    expect(sameChoices({}, {})).toBe(true);
   });
 });

@@ -14,7 +14,7 @@
 import type { Attachment } from "svelte/attachments";
 
 import { breakLines, brokenText, type Cut } from "./align";
-import { VARIANT_IDS, type VariantId } from "./compare.svelte";
+import { VARIANT_IDS, type VariantId } from "./inspect.svelte";
 import { beforeStyles, restyle } from "./restyle";
 
 /** What a fit lays out. */

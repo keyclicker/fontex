@@ -18,26 +18,28 @@ screen, the stage says what is coming, or why nothing is.
   import { IconPreviewText, IconUnavailable } from "../ui/icons";
   import Kbd from "../ui/Kbd.svelte";
   import Spinner from "../ui/Spinner.svelte";
+  import { tooltip } from "../ui/tooltip.svelte";
   import { count } from "./about";
   import { cut, UNIT_LIMIT } from "./align";
   import Characters from "./Characters.svelte";
+  import { Fit, slackOf } from "./fit";
   import {
-    type CompareStore,
+    type InspectStore,
     VARIANT_IDS,
     type VariantId,
-  } from "./compare.svelte";
-  import { Fit, slackOf } from "./fit";
+  } from "./inspect.svelte";
   import { styled, written } from "./restyle";
   import VariantBadge from "./VariantBadge.svelte";
 
   interface Props {
-    store: CompareStore;
+    store: InspectStore;
   }
 
   let { store }: Props = $props();
 
   const text = $derived(store.state.text);
-  const flipping = $derived(store.view === "flip");
+  // A label shows its variant alone in any overlay
+  const overlaid = $derived(store.state.compare === "overlay");
 
   /** No variant on screen has a font to draw with. */
   const blank = $derived(store.visible.every((id) => !store.font(id)));
@@ -129,7 +131,17 @@ screen, the stage says what is coming, or why nothing is.
   /** Keeps a layer in its variant's style, a write per frame at most. */
   const painted = (id: VariantId) => styled(() => layerStyle(id));
 
-  const flipKey = shortcut("compare.flip");
+  const SOLO_KEYS = {
+    a: shortcut("inspect.solo-a"),
+    b: shortcut("inspect.solo-b"),
+  };
+
+  /** What a click on a variant's label does now. */
+  function soloHint(id: VariantId): string {
+    return store.solo === id
+      ? "Back to the overlay"
+      : `${id.toUpperCase()} alone, as it renders`;
+  }
 
   // -------------------------------------------------------------------
   // Alignment
@@ -157,7 +169,7 @@ screen, the stage says what is coming, or why nothing is.
   data-content={store.state.content}
   data-view={store.view}
   data-split={store.state.split}
-  data-shown={store.state.shown}
+  data-solo={store.solo}
 >
   <header class="legend">
     {#each VARIANT_IDS as id (id)}
@@ -165,9 +177,10 @@ screen, the stage says what is coming, or why nothing is.
         type="button"
         class="chip"
         data-variant={id}
-        disabled={!flipping}
-        aria-pressed={flipping && store.state.shown === id}
-        onclick={() => store.show(id)}
+        disabled={!overlaid}
+        aria-pressed={overlaid && store.solo === id}
+        onclick={() => store.toggleSolo(id)}
+        {@attach overlaid ? tooltip(soloHint(id), SOLO_KEYS[id]) : undefined}
       >
         <VariantBadge variant={id} />
 
@@ -179,8 +192,11 @@ screen, the stage says what is coming, or why nothing is.
       </button>
     {/each}
 
-    {#if flipping && flipKey}
-      <span class="flip-key"><Kbd key={flipKey} /></span>
+    {#if overlaid && SOLO_KEYS.a && SOLO_KEYS.b}
+      <span class="solo-keys" {@attach tooltip("A alone, B alone")}>
+        <Kbd key={SOLO_KEYS.a} />
+        <Kbd key={SOLO_KEYS.b} />
+      </span>
     {/if}
   </header>
 
@@ -324,7 +340,9 @@ screen, the stage says what is coming, or why nothing is.
     white-space: nowrap;
   }
 
-  .flip-key {
+  .solo-keys {
+    display: flex;
+    gap: var(--space-xs);
     margin-left: auto;
     padding: 0 var(--space-md);
   }
@@ -564,14 +582,14 @@ screen, the stage says what is coming, or why nothing is.
     mix-blend-mode: difference;
   }
 
-  /* --- Overlay: flip ------------------------------------------------ */
+  /* --- One alone, in the overlay's place: native, no blending ------ */
 
-  .stage[data-view="flip"][data-shown="a"] .layer[data-variant="b"],
-  .stage[data-view="flip"][data-shown="b"] .layer[data-variant="a"] {
+  .stage[data-view="solo"][data-solo="a"] .layer[data-variant="b"],
+  .stage[data-view="solo"][data-solo="b"] .layer[data-variant="a"] {
     visibility: hidden;
   }
 
-  .stage[data-view="flip"] .chip[aria-pressed="false"] {
+  .stage[data-view="solo"] .chip[aria-pressed="false"] {
     opacity: 0.45;
   }
 </style>

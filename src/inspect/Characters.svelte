@@ -4,7 +4,7 @@ The character view of the stage: every character the fonts on screen
 cover, as plain DOM text in the real fonts, grouped by Unicode block.
 
 A cell of the grid holds one character, drawn once per variant on
-screen, and its code point. The drawings sit as the compare mode says:
+screen, and its code point. The drawings sit as A and B are compared:
 side by side or stacked in a split, A first, on top of each other in an
 overlay. A character one font lacks shows a dashed box there, never a
 fallback glyph.
@@ -31,13 +31,13 @@ characters scrolls like a small one.
   } from "./characters";
   import type {
     CharacterFilter,
-    CompareStore,
+    InspectStore,
     VariantId,
-  } from "./compare.svelte";
+  } from "./inspect.svelte";
   import { styled } from "./restyle";
 
   interface Props {
-    store: CompareStore;
+    store: InspectStore;
     /** The inline styles that set text in a variant's font. */
     fontStyle: (id: VariantId) => Record<string, string>;
   }
@@ -180,7 +180,7 @@ characters scrolls like a small one.
       : undefined,
   );
 
-  const filterKeys = shortcut("compare.coverage");
+  const filterKeys = shortcut("inspect.coverage");
 
   const filters: readonly Segment<CharacterFilter>[] = $derived([
     {
@@ -344,7 +344,7 @@ characters scrolls like a small one.
   class="characters"
   data-view={store.view}
   data-apart={apart}
-  data-shown={store.state.shown}
+  data-solo={store.solo}
   bind:clientWidth={width}
   {@attach styled(gridStyle)}
 >
@@ -669,10 +669,10 @@ characters scrolls like a small one.
     display: none;
   }
 
-  /* --- Overlay: flip ------------------------------------------------ */
+  /* --- One alone, in the overlay's place ---------------------------- */
 
-  .characters[data-view="flip"][data-shown="a"] .glyph[data-variant="b"],
-  .characters[data-view="flip"][data-shown="b"] .glyph[data-variant="a"] {
+  .characters[data-view="solo"][data-solo="a"] .glyph[data-variant="b"],
+  .characters[data-view="solo"][data-solo="b"] .glyph[data-variant="a"] {
     visibility: hidden;
   }
 </style>

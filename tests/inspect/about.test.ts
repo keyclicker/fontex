@@ -10,7 +10,7 @@ import {
   instanceAt,
   instancesOf,
   summarize,
-} from "../../src/compare/about";
+} from "../../src/inspect/about";
 import { readFont } from "../../src/core";
 import { fontInfo } from "../catalog/fixtures";
 

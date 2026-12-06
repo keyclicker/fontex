@@ -12,15 +12,15 @@
 import { tick } from "svelte";
 
 import type { Rating } from "../catalog";
-import type { AlignMode, SizeMatch } from "../compare/align";
+import type { AlignMode, SizeMatch } from "../inspect/align";
 import {
   ABOUT_SECTION,
   type CompareMode,
   type OverlayStyle,
   type SplitDirection,
   type VariantId,
-} from "../compare/compare.svelte";
-import { type App, openInCompare } from "../shell/app";
+} from "../inspect/inspect.svelte";
+import { type App, inspectFont } from "../shell/app";
 import { focusAnchor, pressAnchor } from "../ui/anchors";
 import { type Command, Keymap } from "./keymap";
 
@@ -30,9 +30,9 @@ import { type Command, Keymap } from "./keymap";
 
 /** The controls commands reach for; each carries its name here. */
 export const ANCHOR = {
-  sampleText: "compare.text",
-  fontPicker: { a: "compare.font.a", b: "compare.font.b" },
-  features: "compare.features",
+  sampleText: "inspect.text",
+  fontPicker: { a: "inspect.font.a", b: "inspect.font.b" },
+  features: { a: "inspect.features.a", b: "inspect.features.b" },
   search: "library.search",
   note: "library.note",
   lists: "library.lists",
@@ -51,51 +51,54 @@ const BIG = 10;
 // One nudge of the weight axis
 const WEIGHT_STEP = 10;
 
-/** Switch a compare mode on, or off when it is on already. */
+/** Compare A and B one way, or stop comparing when they are already. */
 const toggleCompare =
   (mode: CompareMode): Run =>
-  ({ compare }) =>
-    compare.setCompare(compare.state.compare === mode ? "off" : mode);
+  ({ inspect }) =>
+    inspect.setCompare(inspect.state.compare === mode ? "off" : mode);
 
 const split =
   (direction: SplitDirection): Run =>
-  ({ compare }) => {
-    compare.setSplit(direction);
-    compare.setCompare("split");
+  ({ inspect }) => {
+    inspect.setSplit(direction);
+    inspect.setCompare("split");
   };
 
 const overlay =
   (style: OverlayStyle): Run =>
-  ({ compare }) => {
-    compare.setOverlay(style);
-    compare.setCompare("overlay");
+  ({ inspect }) => {
+    inspect.setOverlay(style);
+    inspect.setCompare("overlay");
   };
 
 const align =
   (mode: AlignMode): Run =>
-  ({ compare }) =>
-    compare.setAlign(mode);
+  ({ inspect }) =>
+    inspect.setAlign(mode);
+
+/** A and B lie on top of each other: one can show alone. */
+const overlaid: Check = ({ inspect }) => inspect.state.compare === "overlay";
 
 /** A and B both show their text: there is something to align. */
-const aligns: Check = ({ compare }) =>
-  compare.comparing && compare.state.content === "text";
+const aligns: Check = ({ inspect }) =>
+  inspect.comparing && inspect.state.content === "text";
 
 // The order the size matching key steps through
 const MATCHES: readonly SizeMatch[] = ["off", "x-height", "cap-height"];
 
 /** Match the size by the next height, or by none after the last. */
-const nextMatch: Run = ({ compare }) => {
-  const at = MATCHES.indexOf(compare.state.match);
+const nextMatch: Run = ({ inspect }) => {
+  const at = MATCHES.indexOf(inspect.state.match);
 
-  compare.setMatch(MATCHES[(at + 1) % MATCHES.length]);
+  inspect.setMatch(MATCHES[(at + 1) % MATCHES.length]);
 };
 
 /** Open a variant's font picker. B gets a font knob of its own first. */
 const pickFont =
   (id: VariantId): Run =>
-  async ({ compare }) => {
+  async ({ inspect }) => {
     if (id === "b") {
-      compare.separateFont();
+      inspect.separateFont();
       await tick();
     }
 
@@ -103,8 +106,8 @@ const pickFont =
   };
 
 /** Put the text back on the stage, then the caret in its field. */
-const editText: Run = async ({ compare }) => {
-  compare.setContent("text");
+const editText: Run = async ({ inspect }) => {
+  inspect.setContent("text");
   await tick();
 
   await focusAnchor(ANCHOR.sampleText);
@@ -114,25 +117,25 @@ const editText: Run = async ({ compare }) => {
  * Open the About section, or close it when it shows. Hidden along
  * with the inspector, it counts as closed.
  */
-const toggleAbout: Run = ({ shell, compare }) => {
+const toggleAbout: Run = ({ shell, inspect }) => {
   const shows =
-    shell.state.inspector && !compare.state.collapsed[ABOUT_SECTION];
+    shell.state.inspector && !inspect.state.collapsed[ABOUT_SECTION];
 
   shell.setInspector(true);
-  compare.setCollapsed(ABOUT_SECTION, shows);
+  inspect.setCollapsed(ABOUT_SECTION, shows);
 };
 
 const nudgeSize =
   (step: number): Run =>
-  ({ compare }) =>
-    compare.nudgeSize(step);
+  ({ inspect }) =>
+    inspect.nudgeSize(step);
 
 const nudgeWeight =
   (steps: number): Run =>
-  ({ compare }) =>
-    compare.nudgeAxis("wght", steps * WEIGHT_STEP);
+  ({ inspect }) =>
+    inspect.nudgeAxis("wght", steps * WEIGHT_STEP);
 
-const hasWeight: Check = ({ compare }) => compare.axisTags.includes("wght");
+const hasWeight: Check = ({ inspect }) => inspect.axisTags.includes("wght");
 
 /** Move the Library selection; a page is as many rows as show. */
 const select =
@@ -147,10 +150,10 @@ const rate =
   ({ library }) =>
     library.rate(library.state.selected, rating);
 
-const compareAs =
+const inspectAs =
   (variant: VariantId): Run =>
   (app) =>
-    openInCompare(app, app.library.state.selected, variant);
+    inspectFont(app, app.library.state.selected, variant);
 
 const nudgePreview =
   (step: number): Run =>
@@ -167,16 +170,16 @@ export const COMMANDS = [
   {
     id: "app.library",
     title: "Open Library",
-    keys: ["Shift+L"],
+    keys: ["Q"],
     scope: "app",
     run: ({ shell }) => shell.setMode("library"),
   },
   {
-    id: "app.compare",
-    title: "Open Compare",
-    keys: ["Shift+C"],
+    id: "app.inspect",
+    title: "Open Inspect",
+    keys: ["W"],
     scope: "app",
-    run: ({ shell }) => shell.setMode("compare"),
+    run: ({ shell }) => shell.setMode("inspect"),
   },
   {
     id: "app.inspector",
@@ -329,20 +332,20 @@ export const COMMANDS = [
     run: () => void focusAnchor(ANCHOR.lists),
   },
   {
-    id: "library.compare-a",
-    title: "Compare the font as A",
+    id: "library.inspect-a",
+    title: "Inspect the font as A",
     keys: ["A"],
     scope: "library",
     enabled: hasSelection,
-    run: compareAs("a"),
+    run: inspectAs("a"),
   },
   {
-    id: "library.compare-b",
-    title: "Compare the font as B",
+    id: "library.inspect-b",
+    title: "Inspect the font as B",
     keys: ["B"],
     scope: "library",
     enabled: hasSelection,
-    run: compareAs("b"),
+    run: inspectAs("b"),
   },
   {
     id: "library.variable",
@@ -385,231 +388,232 @@ export const COMMANDS = [
     run: nudgePreview(BIG),
   },
 
-  // --- Compare -------------------------------------------------------
+  // --- Inspect -------------------------------------------------------
 
   {
-    id: "compare.split",
+    id: "inspect.split",
     title: "Split view, on or off",
     keys: ["S"],
-    scope: "compare",
+    scope: "inspect",
     run: toggleCompare("split"),
   },
   {
-    id: "compare.columns",
+    id: "inspect.columns",
     title: "Split into columns",
     keys: ["C"],
-    scope: "compare",
+    scope: "inspect",
     run: split("columns"),
   },
   {
-    id: "compare.rows",
+    id: "inspect.rows",
     title: "Split into rows",
     keys: ["R"],
-    scope: "compare",
+    scope: "inspect",
     run: split("rows"),
   },
   {
-    id: "compare.overlay",
+    id: "inspect.overlay",
     title: "Overlay, on or off",
     keys: ["O"],
-    scope: "compare",
+    scope: "inspect",
     run: toggleCompare("overlay"),
   },
   {
-    id: "compare.tint",
+    id: "inspect.tint",
     title: "Overlay as tint",
     keys: ["T"],
-    scope: "compare",
+    scope: "inspect",
     run: overlay("tint"),
   },
   {
-    id: "compare.difference",
+    id: "inspect.difference",
     title: "Overlay as difference",
     keys: ["D"],
-    scope: "compare",
+    scope: "inspect",
     run: overlay("difference"),
   },
   {
-    id: "compare.flip-overlay",
-    title: "Overlay as flip",
-    keys: ["F"],
-    scope: "compare",
-    run: overlay("flip"),
+    id: "inspect.solo-a",
+    title: "A alone, or the overlay again",
+    keys: ["Z"],
+    scope: "inspect",
+    enabled: overlaid,
+    run: ({ inspect }) => inspect.toggleSolo("a"),
   },
   {
-    id: "compare.flip",
-    title: "Flip between A and B",
+    id: "inspect.solo-b",
+    title: "B alone, or the overlay again",
     keys: ["X"],
-    scope: "compare",
-    enabled: ({ compare }) => compare.view === "flip",
-    run: ({ compare }) => compare.flip(),
+    scope: "inspect",
+    enabled: overlaid,
+    run: ({ inspect }) => inspect.toggleSolo("b"),
   },
   {
-    id: "compare.swap",
+    id: "inspect.swap",
     title: "Swap A and B",
     keys: ["Shift+X"],
-    scope: "compare",
-    enabled: ({ compare }) => compare.swappable,
-    run: ({ compare }) => compare.swap(),
+    scope: "inspect",
+    enabled: ({ inspect }) => inspect.swappable,
+    run: ({ inspect }) => inspect.swap(),
   },
   {
-    id: "compare.align-natural",
+    id: "inspect.align-natural",
     title: "Align naturally, each on its own",
     keys: ["1"],
-    scope: "compare",
+    scope: "inspect",
     enabled: aligns,
     run: align("natural"),
   },
   {
-    id: "compare.align-lines",
+    id: "inspect.align-lines",
     title: "Align by lines",
     keys: ["2"],
-    scope: "compare",
+    scope: "inspect",
     enabled: aligns,
     run: align("lines"),
   },
   {
-    id: "compare.align-words",
+    id: "inspect.align-words",
     title: "Align by words",
     keys: ["3"],
-    scope: "compare",
+    scope: "inspect",
     enabled: aligns,
     run: align("words"),
   },
   {
-    id: "compare.align-letters",
+    id: "inspect.align-letters",
     title: "Align by letters",
     keys: ["4"],
-    scope: "compare",
+    scope: "inspect",
     enabled: aligns,
     run: align("letters"),
   },
   {
-    id: "compare.match",
+    id: "inspect.match",
     title: "Match B's size to A: off, x-height, cap height",
     keys: ["M"],
-    scope: "compare",
-    enabled: ({ compare }) => compare.comparing,
+    scope: "inspect",
+    enabled: ({ inspect }) => inspect.comparing,
     run: nextMatch,
   },
   {
-    id: "compare.font-a",
+    id: "inspect.font-a",
     title: "Pick the font of A",
     keys: ["A"],
-    scope: "compare",
+    scope: "inspect",
     run: pickFont("a"),
   },
   {
-    id: "compare.font-b",
+    id: "inspect.font-b",
     title: "Pick the font of B",
     keys: ["B"],
-    scope: "compare",
+    scope: "inspect",
     run: pickFont("b"),
   },
   {
-    id: "compare.text",
+    id: "inspect.text",
     title: "Edit the sample text",
     keys: ["E"],
-    scope: "compare",
+    scope: "inspect",
     run: editText,
   },
   {
-    id: "compare.characters",
+    id: "inspect.characters",
     title: "Show the characters, or the text",
     keys: ["G"],
-    scope: "compare",
-    run: ({ compare }) =>
-      compare.setContent(
-        compare.state.content === "text" ? "characters" : "text",
+    scope: "inspect",
+    run: ({ inspect }) =>
+      inspect.setContent(
+        inspect.state.content === "text" ? "characters" : "text",
       ),
   },
   {
-    id: "compare.coverage",
+    id: "inspect.coverage",
     title: "Filter the characters: all, both, only A, only B",
     keys: ["Shift+G"],
-    scope: "compare",
-    enabled: ({ compare }) =>
-      compare.state.content === "characters" && compare.filtersCharacters,
-    run: ({ compare }) => compare.cycleCharacters(),
+    scope: "inspect",
+    enabled: ({ inspect }) =>
+      inspect.state.content === "characters" && inspect.filtersCharacters,
+    run: ({ inspect }) => inspect.cycleCharacters(),
   },
   {
-    id: "compare.features",
-    title: "Find a feature of the font",
+    id: "inspect.features",
+    title: "Find a feature of A's font",
     keys: ["Shift+F"],
-    scope: "compare",
-    run: () => void focusAnchor(ANCHOR.features, "start"),
+    scope: "inspect",
+    run: () => void focusAnchor(ANCHOR.features.a, "start"),
   },
   {
-    id: "compare.about",
+    id: "inspect.about",
     title: "About the font, open or closed",
     keys: ["I"],
-    scope: "compare",
+    scope: "inspect",
     run: toggleAbout,
   },
   {
-    id: "compare.smaller",
+    id: "inspect.smaller",
     title: "Size down",
     keys: ["["],
-    scope: "compare",
+    scope: "inspect",
     repeat: true,
     run: nudgeSize(-1),
   },
   {
-    id: "compare.larger",
+    id: "inspect.larger",
     title: "Size up",
     keys: ["]"],
-    scope: "compare",
+    scope: "inspect",
     repeat: true,
     run: nudgeSize(1),
   },
   {
-    id: "compare.smaller-big",
+    id: "inspect.smaller-big",
     title: `Size down by ${BIG}`,
     keys: ["Shift+["],
-    scope: "compare",
+    scope: "inspect",
     repeat: true,
     run: nudgeSize(-BIG),
   },
   {
-    id: "compare.larger-big",
+    id: "inspect.larger-big",
     title: `Size up by ${BIG}`,
     keys: ["Shift+]"],
-    scope: "compare",
+    scope: "inspect",
     repeat: true,
     run: nudgeSize(BIG),
   },
   {
-    id: "compare.lighter",
+    id: "inspect.lighter",
     title: "Weight down",
     keys: ["-"],
-    scope: "compare",
+    scope: "inspect",
     repeat: true,
     enabled: hasWeight,
     run: nudgeWeight(-1),
   },
   {
-    id: "compare.bolder",
+    id: "inspect.bolder",
     title: "Weight up",
     keys: ["="],
-    scope: "compare",
+    scope: "inspect",
     repeat: true,
     enabled: hasWeight,
     run: nudgeWeight(1),
   },
   {
-    id: "compare.lighter-big",
+    id: "inspect.lighter-big",
     title: `Weight down by ${BIG * WEIGHT_STEP}`,
     keys: ["Shift+-"],
-    scope: "compare",
+    scope: "inspect",
     repeat: true,
     enabled: hasWeight,
     run: nudgeWeight(-BIG),
   },
   {
-    id: "compare.bolder-big",
+    id: "inspect.bolder-big",
     title: `Weight up by ${BIG * WEIGHT_STEP}`,
     keys: ["Shift+="],
-    scope: "compare",
+    scope: "inspect",
     repeat: true,
     enabled: hasWeight,
     run: nudgeWeight(BIG),

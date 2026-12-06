@@ -5,13 +5,13 @@
  */
 
 import { createSaver, loadSaved } from "../persist";
-import { IconCompare, type IconComponent, IconLibrary } from "../ui/icons";
+import { type IconComponent, IconInspect, IconLibrary } from "../ui/icons";
 
 // ---------------------------------------------------------------------
 // Model
 // ---------------------------------------------------------------------
 
-export type ModeId = "library" | "compare";
+export type ModeId = "library" | "inspect";
 export type Theme = "light" | "dark";
 
 /** The app's dialogs: the shortcut cheat sheet, the command palette. */
@@ -27,7 +27,7 @@ export interface Mode {
 /** Every mode, in tab order. */
 export const MODES: readonly Mode[] = [
   { id: "library", label: "Library", icon: IconLibrary },
-  { id: "compare", label: "Compare", icon: IconCompare },
+  { id: "inspect", label: "Inspect", icon: IconInspect },
 ];
 
 /** Shell state that survives a reload. */
@@ -42,10 +42,10 @@ export interface ShellState {
   inspector: boolean;
 }
 
-const STATE_VERSION = 2;
+const STATE_VERSION = 3;
 const STORAGE_KEY = "fontex:shell";
 
-const DEFAULT_MODE: ModeId = "compare";
+const DEFAULT_MODE: ModeId = "inspect";
 
 function defaultState(): ShellState {
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;

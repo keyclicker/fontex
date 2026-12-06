@@ -10,18 +10,17 @@ import {
   UserData,
   UserSource,
 } from "../src/catalog";
+import { Fonts } from "../src/fonts/fonts.svelte";
 import {
   axisKey,
-  type CompareState,
-  CompareStore,
   DEFAULT_FONT_ID,
-  FEATURES_KEY,
   FONT_KEY,
+  type InspectState,
+  InspectStore,
   PANEL_LIMITS,
   SIZE_KEY,
   SIZE_LIMITS,
-} from "../src/compare/compare.svelte";
-import { Fonts } from "../src/fonts/fonts.svelte";
+} from "../src/inspect/inspect.svelte";
 import { FakeSource, family, feature, fontInfo } from "./catalog/fixtures";
 
 const WGHT = axisKey("wght");
@@ -77,7 +76,7 @@ const noStorage = { read: async () => null, write: async () => {} };
  * default font is in once it returns; Google's wait for `release()`.
  */
 async function openStore(
-  saved: CompareState | null = null,
+  saved: InspectState | null = null,
   registry = new FakeSource("registry", [INTER, LITERATA]),
 ) {
   const google = new GatedSource("google", [LATO, BROKEN]);
@@ -93,7 +92,7 @@ async function openStore(
     memory,
   });
 
-  const store = new CompareStore(fonts, saved);
+  const store = new InspectStore(fonts, saved);
   await settle();
 
   return { store, google, registry, memory };
@@ -103,7 +102,7 @@ async function openStore(
 const settle = (): Promise<void> => new Promise((done) => setTimeout(done));
 
 /** A fresh store, with every font loading at once. */
-async function freshStore(): Promise<CompareStore> {
+async function freshStore(): Promise<InspectStore> {
   const { store, google } = await openStore();
   google.release();
 
@@ -112,8 +111,8 @@ async function freshStore(): Promise<CompareStore> {
 
 /** The state a session leaves behind after `change`. */
 async function savedAfter(
-  change: (store: CompareStore) => Promise<void> | void,
-): Promise<CompareState> {
+  change: (store: InspectStore) => Promise<void> | void,
+): Promise<InspectState> {
   const store = await freshStore();
   await change(store);
 
@@ -124,7 +123,7 @@ async function savedAfter(
 // Tests
 // ---------------------------------------------------------------------
 
-describe("CompareStore", () => {
+describe("InspectStore", () => {
   it("starts on a curated family", () => {
     const curated = REGISTRY.map((entry) => `registry:${entry.slug}`);
 
@@ -245,10 +244,10 @@ describe("CompareStore", () => {
     expect(store.axisTags).toEqual(["opsz", "wght"]);
 
     store.setCompare("overlay");
-    store.setOverlay("flip");
+    store.setOverlay("difference");
 
     expect(store.visible).toEqual(["a", "b"]);
-    expect(store.view).toBe("flip");
+    expect(store.view).toBe("difference");
   });
 
   it("rounds and clamps the panel width", async () => {
@@ -262,7 +261,7 @@ describe("CompareStore", () => {
   });
 });
 
-describe("CompareStore from the keyboard", () => {
+describe("InspectStore from the keyboard", () => {
   it("nudges a linked knob on both variants", async () => {
     const store = await freshStore();
 
@@ -339,14 +338,38 @@ describe("CompareStore from the keyboard", () => {
     expect(store.state.variants.a.axes.wght).toBe(400);
   });
 
-  it("flips the variant the Flip overlay shows", async () => {
+  it("shows one variant alone over an overlay, then the overlay", async () => {
     const store = await freshStore();
 
-    store.flip();
-    expect(store.state.shown).toBe("b");
+    store.setCompare("overlay");
+    store.setOverlay("difference");
 
-    store.flip();
-    expect(store.state.shown).toBe("a");
+    store.toggleSolo("a");
+    expect(store.view).toBe("solo");
+    expect(store.solo).toBe("a");
+
+    store.toggleSolo("b");
+    expect(store.solo).toBe("b");
+
+    store.toggleSolo("b");
+    expect(store.view).toBe("difference");
+  });
+
+  it("shows nobody alone outside an overlay, or once it changes", async () => {
+    const store = await freshStore();
+
+    store.setCompare("split");
+    store.toggleSolo("a");
+    expect(store.view).toBe("split");
+
+    store.setCompare("overlay");
+    store.toggleSolo("b");
+    store.setOverlay("tint");
+    expect(store.view).toBe("tint");
+
+    store.toggleSolo("b");
+    store.setCompare("off");
+    expect(store.solo).toBeNull();
   });
 
   it("swaps everything A and B are set to", async () => {
@@ -397,7 +420,7 @@ describe("CompareStore from the keyboard", () => {
   });
 });
 
-describe("CompareStore with a static family", () => {
+describe("InspectStore with a static family", () => {
   it("gives it a weight knob that snaps and an italic switch", async () => {
     const store = await freshStore();
     await store.pickFont("a", LATO.id);
@@ -436,7 +459,7 @@ describe("CompareStore with a static family", () => {
   });
 });
 
-describe("CompareStore loading fonts", () => {
+describe("InspectStore loading fonts", () => {
   it("keeps the old font on screen until the new one is here", async () => {
     const { store, google } = await openStore();
 
@@ -631,7 +654,7 @@ describe("CompareStore loading fonts", () => {
   });
 });
 
-describe("CompareStore features", () => {
+describe("InspectStore features", () => {
   it("starts with every feature at the font's default", async () => {
     const store = await freshStore();
 
@@ -639,21 +662,9 @@ describe("CompareStore features", () => {
     expect(store.features("b")).toEqual({});
   });
 
-  it("forces a feature on both variants while linked", async () => {
+  it("keeps the choices of each variant to itself", async () => {
     const store = await freshStore();
 
-    store.setFeature("a", "ss01", true);
-    store.setFeature("b", "liga", false);
-
-    for (const id of ["a", "b"] as const) {
-      expect(store.features(id)).toEqual({ ss01: true, liga: false });
-    }
-  });
-
-  it("keeps a choice of its own per variant once unlinked", async () => {
-    const store = await freshStore();
-
-    store.setLinked(FEATURES_KEY, false);
     store.setFeature("a", "ss01", true);
     store.setFeature("b", "zero", true);
 
@@ -661,21 +672,29 @@ describe("CompareStore features", () => {
     expect(store.features("b")).toEqual({ zero: true });
   });
 
-  it("copies A's choices onto B when linked again", async () => {
-    const store = await freshStore();
+  it("copies the other's choices that its own font has", async () => {
+    const { store, registry } = await openStore();
+    registry.infos.set(
+      INTER.id,
+      fontInfo({ features: [feature("ss01"), feature("liga")] }),
+    );
 
-    store.setLinked(FEATURES_KEY, false);
     store.setFeature("a", "ss01", true);
-    store.setFeature("b", "zero", true);
-    store.setLinked(FEATURES_KEY, true);
+    store.setFeature("a", "ss05", true);
+    store.setFeature("b", "liga", false);
+
+    // B's features aren't read yet: every choice comes over
+    expect(store.otherFeatures("b")).toEqual({ ss01: true, ss05: true });
+
+    store.info("b");
+    await settle();
+    store.copyFeatures("b");
 
     expect(store.features("b")).toEqual({ ss01: true });
 
     // A copy: the two variants don't share one record
-    store.setLinked(FEATURES_KEY, false);
     store.setFeature("b", "ss01", undefined);
-
-    expect(store.features("a")).toEqual({ ss01: true });
+    expect(store.features("a")).toEqual({ ss01: true, ss05: true });
   });
 
   it("hands a feature back to the default, leaving no entry", async () => {
@@ -688,10 +707,9 @@ describe("CompareStore features", () => {
     expect(store.features("b")).toEqual({});
   });
 
-  it("resets every choice of the variants it writes to", async () => {
+  it("resets every choice of one variant", async () => {
     const store = await freshStore();
 
-    store.setLinked(FEATURES_KEY, false);
     store.setFeature("a", "ss01", true);
     store.setFeature("b", "zero", true);
     store.resetFeatures("a");
@@ -703,7 +721,6 @@ describe("CompareStore features", () => {
   it("keeps the choices through a change of font, a swap and a reload", async () => {
     const saved = await savedAfter(async (store) => {
       store.setCompare("split");
-      store.setLinked(FEATURES_KEY, false);
       store.setLinked(FONT_KEY, false);
       store.setFeature("a", "onum", true);
 
@@ -722,7 +739,7 @@ describe("CompareStore features", () => {
   });
 });
 
-describe("CompareStore instances", () => {
+describe("InspectStore instances", () => {
   it("moves the axes to a named instance", async () => {
     const store = await freshStore();
 
@@ -752,7 +769,7 @@ describe("CompareStore instances", () => {
   });
 });
 
-describe("CompareStore content", () => {
+describe("InspectStore content", () => {
   it("shows the text until asked for the characters, and remembers", async () => {
     const saved = await savedAfter((store) => {
       expect(store.state.content).toBe("text");
@@ -803,12 +820,16 @@ describe("CompareStore content", () => {
   it("starts with the reference sections closed", async () => {
     const { state } = await freshStore();
 
-    expect(state.collapsed).toMatchObject({ features: true, about: true });
+    expect(state.collapsed).toMatchObject({
+      "features:a": true,
+      "features:b": true,
+      about: true,
+    });
     expect(state.collapsed.style).toBeUndefined();
   });
 });
 
-describe("CompareStore alignment and size matching", () => {
+describe("InspectStore alignment and size matching", () => {
   /** A store comparing Inter (A) with Literata (B), metrics read. */
   async function comparing() {
     const { store, registry } = await openStore();
@@ -910,7 +931,7 @@ describe("CompareStore alignment and size matching", () => {
   });
 });
 
-describe("CompareStore font information", () => {
+describe("InspectStore font information", () => {
   it("reads a variant's font once it is asked for", async () => {
     const { store, registry } = await openStore();
 

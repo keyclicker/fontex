@@ -29,7 +29,7 @@ export type Scope = "app" | ModeId;
  * @typeParam App - What `enabled` and `run` work on.
  */
 export interface Command<App> {
-  /** Stable name, e.g. `compare.flip`. */
+  /** Stable name, e.g. `inspect.solo-b`. */
   id: string;
   /** What it does, as the cheat sheet and the palette say it. */
   title: string;
@@ -202,7 +202,7 @@ export function leavesField(code: string, target: FocusTarget): boolean {
  * const keymap = new Keymap(COMMANDS);
  *
  * keymap.find(event, { app, mode, target, mac: IS_MAC })?.run(app);
- * keymap.label("compare.flip"); // "X"
+ * keymap.label("inspect.solo-b"); // "X"
  */
 export class Keymap<App, Id extends string = string> {
   private readonly bindings = new Map<string, Binding[]>();

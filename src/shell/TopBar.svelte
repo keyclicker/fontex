@@ -1,6 +1,6 @@
 <!--
 @component
-The bar across the top: the wordmark and mode tabs on the left; the
+The bar across the top: the logo and mode tabs on the left; the
 inspector toggle, the shortcuts and the theme switch on the right.
 -->
 <script lang="ts">
@@ -14,6 +14,7 @@ inspector toggle, the shortcuts and the theme switch on the right.
   } from "../ui/icons";
   import Tabs from "../ui/Tabs.svelte";
   import { MODES, type Shell } from "./shell.svelte";
+  import Wordmark from "./Wordmark.svelte";
 
   interface Props {
     shell: Shell;
@@ -33,7 +34,7 @@ inspector toggle, the shortcuts and the theme switch on the right.
 </script>
 
 <header class="bar">
-  <h1 class="wordmark">Fontex</h1>
+  <h1 class="logo"><Wordmark /></h1>
 
   <nav class="modes">
     <Tabs
@@ -79,21 +80,24 @@ inspector toggle, the shortcuts and the theme switch on the right.
     background: var(--bar);
   }
 
-  .wordmark {
+  /* The A/B mark and the word, as tall as each other */
+  .logo {
     display: flex;
     align-items: center;
     gap: var(--space-md);
+    height: 14px;
     margin: 0;
 
-    font-size: var(--text-lg);
-    font-weight: var(--weight-bold);
-    letter-spacing: -0.01em;
+    color: var(--ink);
+
+    /* Optical: the word's baseline on the tab labels' baseline */
+    translate: 0 -3px;
   }
 
   /* The A/B mark, as in the favicon */
-  .wordmark::before {
+  .logo::before {
     width: 10px;
-    height: 14px;
+    height: 100%;
     border-radius: var(--radius-sm);
 
     background: linear-gradient(

@@ -1,8 +1,11 @@
 <!--
 @component
-The Compare side panel: how to compare, what the stage shows, the
-fonts and the style knobs, then what the font files hold: features to
-switch, and facts to read.
+The Inspect side panel: how to compare A and B, what the stage shows,
+how A and B line up, the fonts and the style knobs, then what the font
+files hold: features to switch, and facts to read.
+
+A control never changes what is above it: what it brings or takes
+away comes below it.
 -->
 <script lang="ts">
   import type { Fonts } from "../fonts/fonts.svelte";
@@ -29,23 +32,24 @@ switch, and facts to read.
     UNIT_LIMIT,
   } from "./align";
   import AxisKnob from "./AxisKnob.svelte";
+  import FeaturesSection from "./FeaturesSection.svelte";
+  import FontKnob from "./FontKnob.svelte";
   import {
     ABOUT_SECTION,
+    ALIGN_SECTION,
     type CompareMode,
-    type CompareStore,
-    FEATURES_SECTION,
+    featuresSection,
+    type InspectStore,
     type OverlayStyle,
     type SplitDirection,
     type StageContent,
     VARIANT_IDS,
-  } from "./compare.svelte";
-  import FeaturesSection from "./FeaturesSection.svelte";
-  import FontKnob from "./FontKnob.svelte";
+  } from "./inspect.svelte";
   import { SAMPLES } from "./samples";
   import SizeKnob from "./SizeKnob.svelte";
 
   interface Props {
-    store: CompareStore;
+    store: InspectStore;
     fonts: Fonts;
   }
 
@@ -63,8 +67,8 @@ switch, and facts to read.
 
   const MODES: readonly Segment<CompareMode>[] = [
     { value: "off", label: "Off" },
-    { value: "split", label: "Split", keys: shortcut("compare.split") },
-    { value: "overlay", label: "Overlay", keys: shortcut("compare.overlay") },
+    { value: "split", label: "Split", keys: shortcut("inspect.split") },
+    { value: "overlay", label: "Overlay", keys: shortcut("inspect.overlay") },
   ];
 
   const DIRECTIONS: readonly Segment<SplitDirection>[] = [
@@ -72,24 +76,23 @@ switch, and facts to read.
       value: "columns",
       label: "Columns",
       icon: IconColumns,
-      keys: shortcut("compare.columns"),
+      keys: shortcut("inspect.columns"),
     },
     {
       value: "rows",
       label: "Rows",
       icon: IconRows,
-      keys: shortcut("compare.rows"),
+      keys: shortcut("inspect.rows"),
     },
   ];
 
   const STYLES: readonly Segment<OverlayStyle>[] = [
-    { value: "tint", label: "Tint", keys: shortcut("compare.tint") },
+    { value: "tint", label: "Tint", keys: shortcut("inspect.tint") },
     {
       value: "difference",
       label: "Difference",
-      keys: shortcut("compare.difference"),
+      keys: shortcut("inspect.difference"),
     },
-    { value: "flip", label: "Flip", keys: shortcut("compare.flip-overlay") },
   ];
 
   const SPLIT_HINTS: Record<SplitDirection, string> = {
@@ -106,24 +109,44 @@ switch, and facts to read.
     difference:
       "Only pixels that differ light up. " +
       "Blending may switch text to grayscale antialiasing.",
-    flip:
-      "One variant at a time, rendered natively. " +
-      `Press ${shortcut("compare.flip")} or click a label above the ` +
-      "text to flip.",
   };
+
+  const SOLO_HINT =
+    `${shortcut("inspect.solo-a")} shows A alone, ` +
+    `${shortcut("inspect.solo-b")} B alone, natively drawn; ` +
+    "the same key again brings the overlay back. " +
+    "So does a click on a label above the text.";
+
+  // -------------------------------------------------------------------
+  // Sample
+  // -------------------------------------------------------------------
+
+  const CONTENTS: readonly Segment<StageContent>[] = [
+    { value: "text", label: "Text", icon: IconPreviewText },
+    {
+      value: "characters",
+      label: "Characters",
+      icon: IconCharacters,
+      keys: shortcut("inspect.characters"),
+    },
+  ];
+
+  // -------------------------------------------------------------------
+  // Align
+  // -------------------------------------------------------------------
 
   const ALIGNS: readonly Segment<AlignMode>[] = [
     {
       value: "natural",
       label: "Natural",
-      keys: shortcut("compare.align-natural"),
+      keys: shortcut("inspect.align-natural"),
     },
-    { value: "lines", label: "Lines", keys: shortcut("compare.align-lines") },
-    { value: "words", label: "Words", keys: shortcut("compare.align-words") },
+    { value: "lines", label: "Lines", keys: shortcut("inspect.align-lines") },
+    { value: "words", label: "Words", keys: shortcut("inspect.align-words") },
     {
       value: "letters",
       label: "Letters",
-      keys: shortcut("compare.align-letters"),
+      keys: shortcut("inspect.align-letters"),
     },
   ];
 
@@ -141,7 +164,7 @@ switch, and facts to read.
   };
 
   const MATCHES: readonly Segment<SizeMatch>[] = [
-    { value: "off", label: "Size as set", keys: shortcut("compare.match") },
+    { value: "off", label: "Size as set", keys: shortcut("inspect.match") },
     {
       value: "x-height",
       label: "x-height",
@@ -184,20 +207,6 @@ switch, and facts to read.
   });
 
   // -------------------------------------------------------------------
-  // Sample
-  // -------------------------------------------------------------------
-
-  const CONTENTS: readonly Segment<StageContent>[] = [
-    { value: "text", label: "Text", icon: IconPreviewText },
-    {
-      value: "characters",
-      label: "Characters",
-      icon: IconCharacters,
-      keys: shortcut("compare.characters"),
-    },
-  ];
-
-  // -------------------------------------------------------------------
   // Fonts
   // -------------------------------------------------------------------
 
@@ -227,16 +236,15 @@ switch, and facts to read.
 
 <PanelSection title="Compare" {...section("compare")}>
   {#snippet actions()}
-    {#if store.comparing}
-      <IconButton
-        icon={IconSwap}
-        label="Swap A and B"
-        size="sm"
-        keys={shortcut("compare.swap")}
-        disabled={!store.swappable}
-        onclick={() => store.swap()}
-      />
-    {/if}
+    <!-- Always there: the choice below must not change the header -->
+    <IconButton
+      icon={IconSwap}
+      label="Swap A and B"
+      size="sm"
+      keys={shortcut("inspect.swap")}
+      disabled={!store.swappable}
+      onclick={() => store.swap()}
+    />
   {/snippet}
 
   <Segmented
@@ -262,26 +270,7 @@ switch, and facts to read.
       onchange={(style) => store.setOverlay(style)}
     />
     <p class="hint">{OVERLAY_HINTS[store.state.overlay]}</p>
-  {/if}
-
-  {#if store.comparing}
-    {#if store.state.content === "text"}
-      <Segmented
-        label="Alignment of A and B"
-        segments={ALIGNS}
-        value={store.state.align}
-        onchange={(mode) => store.setAlign(mode)}
-      />
-      <p class="hint">{ALIGN_HINTS[store.state.align]}</p>
-    {/if}
-
-    <Segmented
-      label="Size matching"
-      segments={MATCHES}
-      value={store.state.match}
-      onchange={(match) => store.setMatch(match)}
-    />
-    {#if matchHint}<p class="hint">{matchHint}</p>{/if}
+    <p class="hint">{SOLO_HINT}</p>
   {/if}
 </PanelSection>
 
@@ -315,6 +304,32 @@ switch, and facts to read.
     </p>
   {/if}
 </PanelSection>
+
+<!-- How A and B line up: nothing to line up while A shows alone -->
+{#if store.comparing}
+  <PanelSection title="Align" {...section(ALIGN_SECTION)}>
+    <Segmented
+      label="Alignment of A and B"
+      segments={ALIGNS}
+      value={store.state.align}
+      disabled={store.state.content !== "text"}
+      onchange={(mode) => store.setAlign(mode)}
+    />
+    <p class="hint">
+      {store.state.content === "text"
+        ? ALIGN_HINTS[store.state.align]
+        : "For the text: the characters sit in cells of their own."}
+    </p>
+
+    <Segmented
+      label="Size matching"
+      segments={MATCHES}
+      value={store.state.match}
+      onchange={(match) => store.setMatch(match)}
+    />
+    {#if matchHint}<p class="hint">{matchHint}</p>{/if}
+  </PanelSection>
+{/if}
 
 <PanelSection title="Font" {...section("font")}>
   <FontKnob {store} {fonts} />
@@ -355,7 +370,9 @@ switch, and facts to read.
   {/each}
 </PanelSection>
 
-<FeaturesSection {store} {...section(FEATURES_SECTION)} />
+{#each store.visible as id (id)}
+  <FeaturesSection {store} {id} {...section(featuresSection(id))} />
+{/each}
 <AboutSection {store} {...section(ABOUT_SECTION)} />
 
 <style>

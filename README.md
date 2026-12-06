@@ -4,9 +4,10 @@ Variable font explorer. Two modes, switched from the top bar:
 
 - **Library**: the font catalog. Browse, rate, list and annotate
   2,000+ families, each drawn in its own font.
-- **Compare**: text, weight, size and optical size knobs, with A/B
-  compare split or overlaid. OpenType features to switch, the font's
-  names and metrics, and every character it covers.
+- **Inspect**: one font up close. Text, weight, size and optical size
+  knobs, OpenType features to switch, the font's names and metrics,
+  and every character it covers. A second font, B, compares with A
+  split or overlaid.
 
 ```sh
 npm install
@@ -19,6 +20,7 @@ npm run test:core       # the font core's own tests (cargo test)
 npm run sync:google     # refresh the Google Fonts snapshot
 npm run sync:keys       # rewrite the shortcut tables in this file
 npm run sync:unicode    # refresh the Unicode block list
+npm run sync:wordmark   # redraw the wordmark from Jost (needs uv)
 npm run check:registry  # fetch every registry font, check its axes
 ```
 
@@ -78,10 +80,10 @@ they share in `eviction.ts`.
 | System fonts | `localStorage`            | One record per family       |
 
 - **In use is never released.** A view claims the families it shows:
-  A and B in Compare, every row and the detail pane in the Library.
+  A and B in Inspect, every row and the detail pane in the Library.
   Past the bound the rest goes, least recently used first, a moment
   after the font that tipped it came in.
-- **Stored**: a family opened in Compare, given three stars or more,
+- **Stored**: a family opened in Inspect, given three stars or more,
   or put on a list. The Latin files come with it; a file for another
   script is added once a sample needs it. A row scrolled past stores
   nothing.
@@ -159,7 +161,7 @@ a package for tests alone.
 
 `catalog.info(id, style)` describes one face of a family, whatever
 its source: a `FaceInfo`, the core's `FontInfo` over every file the
-face is made of. `Fonts.info` and `CompareStore.info` are its
+face is made of. `Fonts.info` and `InspectStore.info` are its
 reactive faces.
 
 | Source       | Where the bytes come from                          |
@@ -202,10 +204,10 @@ reactive faces.
   the selected family out of the list, as in `Unrated`, the selection
   moves to the row that took its place.
 - **Detail pane**: the rating, specimen, facts, the note, list
-  membership, and `Compare as A` / `Compare as B`. B turns the
+  membership, and `Inspect as A` / `Inspect as B`. B turns the
   comparison on. It is the Library's inspector; see [Shell](#shell).
 
-## Compare
+## Inspect
 
 - **Rendering**: the sample is plain DOM text in the real font. No
   canvas, transforms or forced smoothing, and none of the UI's own
@@ -221,7 +223,7 @@ reactive faces.
   The font loads, then lands on A, B or both, as the knob is
   linked. A and B come back after a reload; one whose family can't
   be had goes to the default.
-- **Default**: a fresh Compare shows the curated Inter. The first
+- **Default**: a fresh Inspect shows the curated Inter. The first
   time it comes over the network, then from the font cache.
 - **No font yet**: a variant shows nothing until its own font is in,
   never another font in its place. With no font on screen the stage
@@ -233,8 +235,12 @@ reactive faces.
   stage under 720px wide shows rows either way. Column A is a whole
   number of pixels wide, so both sides rasterize alike.
 - **Overlay**: `Tint` and `Difference` blend the two layers, which may
-  cost subpixel antialiasing. `Flip` shows one at a time, untouched;
-  `X` flips.
+  cost subpixel antialiasing.
+- **Alone**: in either overlay, `Z` shows A alone and `X` B alone,
+  untouched: native text, no blending. The key of the one showing
+  brings the overlay back; so do the A and B labels above the text.
+  Side by side in a split there is nothing to flip in place, so the
+  keys do nothing there. For a quick look: it isn't saved.
 - **Align**: while A and B both show, their text can be laid out
   together. `Lines`: a line holds the same words in both, each font
   spacing them its own way. `Words`: a word starts at the same place
@@ -258,18 +264,23 @@ reactive faces.
 - **Own fonts**: load a file (button or drop) or a URL: TTF, OTF,
   WOFF, WOFF2, or a collection's first face. Axes come from the
   font's `fvar` table, so every axis gets a knob.
-- **Panel**: on the right, Compare's inspector; see [Shell](#shell).
+- **Panel**: on the right, the mode's inspector; see [Shell](#shell).
   Drag the line beside it to resize (arrow keys work too). Sections
   collapse; `Features` and `About` start collapsed, with a summary in
-  the header.
+  the header. A control never changes what is above it: `Align`
+  comes after `Sample` and shows while A and B both do; with the
+  characters on stage its alignment stays in place, faded, and says
+  why, while size matching still works.
 - **Features**: the font's OpenType features, grouped: ligatures,
   figures, case, stylistic sets, character variants, alternates,
   other. A switch shows whether a feature is applied; it takes the
   accent once it is off the font's default, and only those are
-  written, as `font-feature-settings`. Linked, one switch drives A
-  and B; unlinked, each has a column. A feature only one font has is
-  marked. Features the text engine drives are listed, not switched.
-  A choice stays with the variant through a change of font.
+  written, as `font-feature-settings`. Each variant owns its choices:
+  while A and B both show, each has a `Features` section of its own,
+  headed by its badge, with its font's features alone. The copy
+  button there takes the other variant's choices, those this font
+  has. Features the text engine drives are listed, not switched. A
+  choice stays with the variant through a change of font.
 - **About**: names, licence, format, line metrics of `hhea`, `typo`
   and `win`, heights, widths, classes, counts and axes, in font
   units. Two different fonts stand side by side. A named instance
@@ -323,8 +334,8 @@ keymap, and `npm test` fails when they are out of step.
 
 | Keys | What |
 | --- | --- |
-| `Shift+L` | Open Library |
-| `Shift+C` | Open Compare |
+| `Q` | Open Library |
+| `W` | Open Inspect |
 | `Shift+I` | Show or hide the inspector |
 | `Shift+T` | Switch between the light and dark theme |
 | `Ctrl+K` | Find a command |
@@ -349,15 +360,15 @@ keymap, and `npm test` fails when they are out of step.
 | `0` | Clear the font's rating |
 | `N` | Edit the note |
 | `L` | Add the font to a list |
-| `A` | Compare the font as A |
-| `B` | Compare the font as B |
+| `A` | Inspect the font as A |
+| `B` | Inspect the font as B |
 | `V` | Variable fonts only, on or off |
 | `[` | Preview smaller |
 | `]` | Preview larger |
 | `Shift+[` | Preview smaller by 10 |
 | `Shift+]` | Preview larger by 10 |
 
-**Compare**
+**Inspect**
 
 | Keys | What |
 | --- | --- |
@@ -367,8 +378,8 @@ keymap, and `npm test` fails when they are out of step.
 | `O` | Overlay, on or off |
 | `T` | Overlay as tint |
 | `D` | Overlay as difference |
-| `F` | Overlay as flip |
-| `X` | Flip between A and B |
+| `Z` | A alone, or the overlay again |
+| `X` | B alone, or the overlay again |
 | `Shift+X` | Swap A and B |
 | `1` | Align naturally, each on its own |
 | `2` | Align by lines |
@@ -380,7 +391,7 @@ keymap, and `npm test` fails when they are out of step.
 | `E` | Edit the sample text |
 | `G` | Show the characters, or the text |
 | `Shift+G` | Filter the characters: all, both, only A, only B |
-| `Shift+F` | Find a feature of the font |
+| `Shift+F` | Find a feature of A's font |
 | `I` | About the font, open or closed |
 | `[` | Size down |
 | `]` | Size up |
@@ -395,10 +406,11 @@ keymap, and `npm test` fails when they are out of step.
 
 ## Shell
 
-- The mode is the route, `#/library` or `#/compare`, and comes back
-  after a reload. So do the theme and whether the inspector shows.
+- The mode is the route, `#/library` or `#/inspect`, and comes back
+  after a reload. So do the theme and whether the inspector shows. An
+  unknown route, such as an old `#/compare`, opens the last mode.
 - **Inspector**: the pane on the right of a mode, holding the
-  settings of what it has open: the knob panel in Compare, the detail
+  settings of what it has open: the knob panel in Inspect, the detail
   pane in the Library. One button in the top bar and one key,
   `Shift+I`, hide and show it in every mode; hidden, its room goes to
   the content. A command that needs a control inside it shows it.
@@ -427,7 +439,7 @@ keymap, and `npm test` fails when they are out of step.
 - **After a clear**, a family that was on screen stays loaded, and is
   stored again only when it next loads from the network. Kept
   families download again when they are opened, not by themselves.
-- **A first run offline** has nothing to show in Compare: the
+- **A first run offline** has nothing to show in Inspect: the
   default font isn't stored yet. A system font, a file or a reload
   once the network is back gets past it.
 - **The browser owns the disk**: under storage pressure it may drop
@@ -462,6 +474,11 @@ mode.
 The UI is set in Geist and Geist Mono. Both themes are defined in
 `tokens.css`; the switch is in the top bar.
 
+The wordmark, `fontex` in Jost Medium, is drawn from outlines, not
+set in a loaded font: `npm run sync:wordmark` shapes the word with
+HarfBuzz, kerning included, from a pinned Jost and writes the path to
+`src/shell/wordmark.json`. It takes the text colour.
+
 ## Layout
 
 | Path               | What                                      |
@@ -474,16 +491,17 @@ The UI is set in Geist and Geist Mono. Both themes are defined in
 | `core/`            | Font core: the Rust crate and its tests   |
 | `src/core/`        | Font core: `readFont` and its types       |
 | `src/library/`     | Library mode: store, sidebar, list, pane  |
-| `src/compare/`     | Compare mode: store, panel, knobs, stage, |
+| `src/inspect/`     | Inspect mode: store, panel, knobs, stage, |
 |                    | alignment (`align.ts`, `fit.ts`)          |
 | `src/persist.ts`   | Versioned state in `localStorage`         |
-| `scripts/`         | Snapshot writers, font core build         |
+| `scripts/`         | Snapshot writers, wordmark, font core     |
 | `tests/`           | Catalog, cache, stores, keymap, reader    |
 
 ## License
 
 [AGPL-3.0-only](LICENSE). The UI's fonts (Geist, Geist Mono) are
-under the SIL Open Font License 1.1.
+under the SIL Open Font License 1.1, as is Jost (Owen Earl), whose
+outlines draw the wordmark.
 Icons are [Lucide](https://lucide.dev), ISC.
 
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->

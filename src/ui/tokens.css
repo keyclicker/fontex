@@ -17,7 +17,7 @@
   --text-xs: 10px; /* tags, section caps */
   --text-sm: 11px; /* labels, hints, numbers */
   --text-md: 12px; /* controls, body */
-  --text-lg: 13px; /* wordmark, empty states */
+  --text-lg: 13px; /* empty states, dialog titles */
   --text-xl: 20px; /* headlines */
 
   --weight-regular: 400;

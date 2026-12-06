@@ -206,7 +206,7 @@ describe("FontCache", () => {
     await load("google:b");
     await load("google:c");
 
-    // On A in Compare all along, though the least recently loaded
+    // On A in Inspect all along, though the least recently loaded
     expect(cache.has("google:a")).toBe(true);
     expect(cache.has("google:b")).toBe(false);
     expect(cache.has("google:c")).toBe(true);

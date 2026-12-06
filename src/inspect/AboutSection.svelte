@@ -16,11 +16,11 @@ Its named instances are actions: picking one moves the axis knobs.
     instancesOf,
     summarize,
   } from "./about";
-  import type { CompareStore, VariantId } from "./compare.svelte";
+  import type { InspectStore, VariantId } from "./inspect.svelte";
   import VariantBadge from "./VariantBadge.svelte";
 
   interface Props {
-    store: CompareStore;
+    store: InspectStore;
     open: boolean;
     ontoggle: (open: boolean) => void;
   }

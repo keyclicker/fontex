@@ -10,7 +10,7 @@ import {
   matchHeight,
   type SharedAlign,
   UNIT_LIMIT,
-} from "../../src/compare/align";
+} from "../../src/inspect/align";
 
 /** The texts of a cut's units, paragraph by paragraph. */
 function sketch({ texts, paragraphs }: Cut): string[][] {
