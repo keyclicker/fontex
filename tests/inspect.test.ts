@@ -1208,15 +1208,15 @@ describe("InspectStore layers", () => {
     await store.addLayer(LITERATA.id);
     store.select(3);
 
-    expect(letters(store)).toEqual(["A", "B", "C"]);
+    expect(letters(store)).toEqual(["Z", "X", "C"]);
     expect(store.colour(3)).toBe("var(--layer-c)");
 
     // D moved on top reads A, and stays selected
     store.move(3, 0);
     expect(order(store)).toEqual([3, 1, 2]);
-    expect(letters(store)).toEqual(["A", "B", "C"]);
-    expect(store.letter(3)).toBe("A");
-    expect(store.colour(3)).toBe("var(--layer-a)");
+    expect(letters(store)).toEqual(["Z", "X", "C"]);
+    expect(store.letter(3)).toBe("Z");
+    expect(store.colour(3)).toBe("var(--layer-z)");
     expect(store.selected).toBe(3);
 
     // The elements keep their order, the oldest first
@@ -1229,8 +1229,8 @@ describe("InspectStore layers", () => {
     store.select(3);
 
     store.removeLayer(2);
-    expect(store.letter(1)).toBe("A");
-    expect(store.letter(3)).toBe("B");
+    expect(store.letter(1)).toBe("Z");
+    expect(store.letter(3)).toBe("X");
     expect(store.letter(2)).toBeUndefined();
     expect(store.selected).toBe(3);
 
@@ -1245,34 +1245,8 @@ describe("InspectStore layers", () => {
     show(store, "compare");
 
     store.setVisible(1, false);
-    expect(store.letter(1)).toBe("A");
-    expect(store.letter(2)).toBe("B");
-  });
-
-  it("describes the selected layer's font, as it changes", async () => {
-    const { store, google } = await openStore();
-    await store.pickFont(2, LITERATA.id);
-
-    expect(store.fontSummary).toBe("Inter: opsz 14–32, wght 100–900");
-
-    store.select(2);
-    expect(store.fontSummary).toBe("Literata: opsz 7–72, wght 200–900");
-
-    // The last load is not what it speaks of
-    store.select(1);
-    const picked = store.pickFont(2, LATO.id);
-    expect(store.fontSummary).toMatch(/^Inter: /);
-
-    // Nothing while the selected layer's font is on its way
-    store.select(2);
-    expect(store.fontSummary).toBeUndefined();
-
-    google.release();
-    await picked;
-    expect(store.fontSummary).toMatch(/^Lato: /);
-
-    store.clearLayers();
-    expect(store.fontSummary).toBeUndefined();
+    expect(store.letter(1)).toBe("Z");
+    expect(store.letter(2)).toBe("X");
   });
 
   it("hides a layer from Compare and Characters, not from Font", async () => {

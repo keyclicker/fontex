@@ -99,8 +99,8 @@ inspector toggle, the shortcuts and the theme switch on the right.
 
     background: linear-gradient(
       90deg,
-      var(--layer-a) 50%,
-      var(--layer-b) 50%
+      var(--layer-z) 50%,
+      var(--layer-x) 50%
     );
     content: "";
   }

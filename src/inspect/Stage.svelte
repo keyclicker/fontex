@@ -23,10 +23,8 @@ why.
   import type { Snippet } from "svelte";
 
   import { featureSettings, fontCss, type FontState } from "../catalog";
-  import { layerShortcut } from "../keys/commands";
   import Empty from "../ui/Empty.svelte";
   import { IconHidden, IconUnavailable } from "../ui/icons";
-  import Kbd from "../ui/Kbd.svelte";
   import { tooltip } from "../ui/tooltip.svelte";
   import { count } from "./about";
   import { cut, UNIT_LIMIT } from "./align";
@@ -259,8 +257,6 @@ why.
 >
   <header class="legend">
     {#each drawn as id, rank (id)}
-      {@const key = layerShortcut(store, id)}
-
       <button
         type="button"
         class="chip"
@@ -277,8 +273,6 @@ why.
           would lay the sample under it out again on every knob step.
         -->
         <span class="caption" {@attach written(() => caption(id))}></span>
-
-        {#if key}<Kbd {key} />{/if}
       </button>
     {/each}
   </header>

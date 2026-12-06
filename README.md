@@ -489,10 +489,10 @@ keymap, and `npm test` fails when they are out of step.
 
 | Keys | What |
 | --- | --- |
-| `Z` | Select layer A |
-| `X` | Select layer B |
+| `Z` | Select layer Z |
+| `X` | Select layer X |
 | `C` | Select layer C |
-| `V` | Select layer D |
+| `V` | Select layer V |
 | `,` | Move the layer up |
 | `.` | Move the layer down |
 | `H` | Show or hide the layer in Compare and Characters |
