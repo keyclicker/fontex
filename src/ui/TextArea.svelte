@@ -1,0 +1,47 @@
+<!--
+@component
+A multi-line text field that reports every edit.
+-->
+<script lang="ts">
+  interface Props {
+    /** Names the field for screen readers. */
+    label: string;
+    value: string;
+    rows?: number;
+    onchange: (text: string) => void;
+  }
+
+  let { label, value, rows = 4, onchange }: Props = $props();
+</script>
+
+<textarea
+  class="area"
+  aria-label={label}
+  {rows}
+  {value}
+  spellcheck="false"
+  oninput={(event) => onchange(event.currentTarget.value)}
+></textarea>
+
+<style>
+  .area {
+    display: block;
+    width: 100%;
+    min-height: calc(var(--control-md) * 2);
+    padding: var(--space-sm) var(--space-md);
+    border: var(--hairline) solid var(--line);
+    border-radius: var(--radius-md);
+
+    background: var(--field);
+    resize: vertical;
+  }
+
+  .area:hover {
+    border-color: var(--line-strong);
+  }
+
+  .area:focus-visible {
+    border-color: var(--accent);
+    outline-offset: -1px;
+  }
+</style>

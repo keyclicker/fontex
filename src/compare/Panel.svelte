@@ -1,0 +1,196 @@
+<!--
+@component
+The Compare side panel: how to compare, the sample text, the fonts and
+the style knobs.
+-->
+<script lang="ts">
+  import Button from "../ui/Button.svelte";
+  import { IconColumns, IconFile, IconRows } from "../ui/icons";
+  import PanelSection from "../ui/PanelSection.svelte";
+  import Segmented, { type Segment } from "../ui/Segmented.svelte";
+  import TextArea from "../ui/TextArea.svelte";
+  import TextField from "../ui/TextField.svelte";
+  import AxisKnob from "./AxisKnob.svelte";
+  import type {
+    CompareMode,
+    CompareStore,
+    OverlayStyle,
+    SplitDirection,
+  } from "./compare.svelte";
+  import FontKnob from "./FontKnob.svelte";
+  import { SAMPLES } from "./samples";
+  import SizeKnob from "./SizeKnob.svelte";
+
+  interface Props {
+    store: CompareStore;
+  }
+
+  let { store }: Props = $props();
+
+  /** Open state and toggle of the section saved under `id`. */
+  const section = (id: string) => ({
+    open: !store.state.collapsed[id],
+    ontoggle: (open: boolean) => store.setCollapsed(id, !open),
+  });
+
+  // -------------------------------------------------------------------
+  // Compare
+  // -------------------------------------------------------------------
+
+  const MODES: readonly Segment<CompareMode>[] = [
+    { value: "off", label: "Off" },
+    { value: "split", label: "Split" },
+    { value: "overlay", label: "Overlay" },
+  ];
+
+  const DIRECTIONS: readonly Segment<SplitDirection>[] = [
+    { value: "columns", label: "Columns", icon: IconColumns },
+    { value: "rows", label: "Rows", icon: IconRows },
+  ];
+
+  const STYLES: readonly Segment<OverlayStyle>[] = [
+    { value: "tint", label: "Tint" },
+    { value: "difference", label: "Difference" },
+    { value: "flip", label: "Flip" },
+  ];
+
+  const SPLIT_HINTS: Record<SplitDirection, string> = {
+    columns:
+      "A left, B right. " +
+      "A stage too narrow for two columns shows rows instead.",
+    rows: "A above B, each at the full width of the stage.",
+  };
+
+  const OVERLAY_HINTS: Record<OverlayStyle, string> = {
+    tint:
+      "A warm, B cool; where they agree the ink goes neutral. " +
+      "Blending may switch text to grayscale antialiasing.",
+    difference:
+      "Only pixels that differ light up. " +
+      "Blending may switch text to grayscale antialiasing.",
+    flip:
+      "One variant at a time, rendered natively. " +
+      "Press X or click a label above the text to flip.",
+  };
+
+  // -------------------------------------------------------------------
+  // Fonts
+  // -------------------------------------------------------------------
+
+  const FONT_FILE_TYPES = ".ttf,.otf,.woff,.woff2";
+
+  let picker: HTMLInputElement | undefined = $state();
+
+  function loadPicked(): void {
+    for (const file of picker!.files ?? []) void store.addFontFile(file);
+
+    picker!.value = "";
+  }
+
+  // -------------------------------------------------------------------
+  // Style
+  // -------------------------------------------------------------------
+
+  // Weight, size, optical size, then any other axis
+  const PINNED_AXES = ["wght", "opsz"];
+
+  const otherAxes = $derived(
+    store.axisTags.filter((tag) => !PINNED_AXES.includes(tag)),
+  );
+
+  const has = (tag: string): boolean => store.axisTags.includes(tag);
+</script>
+
+<PanelSection title="Compare" {...section("compare")}>
+  <Segmented
+    label="Compare"
+    segments={MODES}
+    value={store.state.compare}
+    onchange={(mode) => store.setCompare(mode)}
+  />
+
+  {#if store.state.compare === "split"}
+    <Segmented
+      label="Split direction"
+      segments={DIRECTIONS}
+      value={store.state.split}
+      onchange={(direction) => store.setSplit(direction)}
+    />
+    <p class="hint">{SPLIT_HINTS[store.state.split]}</p>
+  {:else if store.state.compare === "overlay"}
+    <Segmented
+      label="Overlay style"
+      segments={STYLES}
+      value={store.state.overlay}
+      onchange={(style) => store.setOverlay(style)}
+    />
+    <p class="hint">{OVERLAY_HINTS[store.state.overlay]}</p>
+  {/if}
+</PanelSection>
+
+<PanelSection title="Text" {...section("text")}>
+  <TextArea
+    label="Sample text"
+    value={store.state.text}
+    onchange={(text) => store.setText(text)}
+  />
+
+  <div class="row">
+    {#each SAMPLES as sample (sample.label)}
+      <Button size="sm" onclick={() => store.setText(sample.text)}>
+        {sample.label}
+      </Button>
+    {/each}
+  </div>
+</PanelSection>
+
+<PanelSection title="Font" {...section("font")}>
+  <FontKnob {store} />
+
+  <div class="row">
+    <Button icon={IconFile} onclick={() => picker!.click()}>Load file…</Button>
+    <TextField
+      label="Font URL"
+      type="url"
+      placeholder="or paste a font URL, Enter"
+      onsubmit={(url) => void store.addFontUrl(url)}
+    />
+  </div>
+
+  <input
+    bind:this={picker}
+    type="file"
+    accept={FONT_FILE_TYPES}
+    multiple
+    hidden
+    onchange={loadPicked}
+  />
+
+  {#if store.notice}<p class="hint" role="status">{store.notice}</p>{/if}
+</PanelSection>
+
+<PanelSection title="Style" {...section("style")}>
+  {#if has("wght")}<AxisKnob {store} tag="wght" />{/if}
+  <SizeKnob {store} />
+  {#if has("opsz")}<AxisKnob {store} tag="opsz" />{/if}
+
+  {#each otherAxes as tag (tag)}
+    <AxisKnob {store} {tag} />
+  {/each}
+</PanelSection>
+
+<style>
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-sm);
+  }
+
+  .hint {
+    margin: 0;
+
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+  }
+</style>

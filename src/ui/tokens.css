@@ -1,0 +1,161 @@
+/*
+ * Design tokens: every colour, font and shared size of the UI.
+ * Components read these. A size that only one component needs stays
+ * with that component.
+ */
+
+/* ------------------------------------------------------------------ */
+/* Scale                                                              */
+/* ------------------------------------------------------------------ */
+
+:root {
+  /* --- Type --------------------------------------------------------- */
+
+  --font-ui: "Geist Variable", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --text-xs: 10px; /* tags, section caps */
+  --text-sm: 11px; /* labels, hints, numbers */
+  --text-md: 12px; /* controls, body */
+  --text-lg: 13px; /* wordmark, empty states */
+  --text-xl: 20px; /* headlines */
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-bold: 600;
+
+  --leading: 16px;
+
+  /* --- Space -------------------------------------------------------- */
+
+  --space-2xs: 2px;
+  --space-xs: 4px;
+  --space-sm: 6px;
+  --space-md: 8px;
+  --space-lg: 12px;
+  --space-xl: 16px;
+  --space-2xl: 24px;
+  --space-3xl: 40px;
+
+  /* --- Shape -------------------------------------------------------- */
+
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 8px;
+
+  --hairline: 1px;
+
+  /* --- Controls ----------------------------------------------------- */
+
+  --control-sm: 22px;
+  --control-md: 26px;
+
+  --icon-sm: 14px;
+  --icon-md: 16px;
+  --icon-stroke: 1.75;
+
+  --bar-height: 40px;
+  --section-head: 28px;
+
+  /* --- Layout ------------------------------------------------------- */
+
+  --app-min-width: 800px;
+  --content-min-width: 360px;
+  --stage-gutter: 40px;
+
+  /* --- Difference overlay: the same in both themes ------------------ */
+
+  --difference-stage: #000000;
+  --difference-ink: #ffffff;
+  --difference-line: #2a2a2a;
+
+  /* --- Motion ------------------------------------------------------- */
+
+  --ease: 90ms ease-out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Light                                                              */
+/* ------------------------------------------------------------------ */
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Chrome, back to front */
+  --bar: #d9d9dc;
+  --panel: #e9e9eb;
+  --raised: #f9f9fa;
+  --raised-hover: #ffffff;
+  --well: #d8d8db;
+  --field: #ffffff;
+  --hover: rgb(0 0 0 / 6%);
+
+  --line: #c6c6ca;
+  --line-strong: #adadb3;
+
+  --ink: #1b1b1d;
+  --ink-muted: #5e5e66;
+  --ink-faint: #94949b;
+
+  --accent: #6246ea;
+  --on-accent: #ffffff;
+  --accent-wash: rgb(98 70 234 / 14%);
+
+  --tip: #2a2a2d;
+  --on-tip: #f4f4f5;
+  --shadow: 0 2px 8px rgb(0 0 0 / 18%);
+
+  /* The stage: neutral, so the fonts are the content */
+  --stage: #fcfcfc;
+  --stage-ink: #121212;
+  --stage-line: #e2e2e5;
+
+  /* Multiplied, A and B land close to black */
+  --variant-a: #d9441f;
+  --variant-b: #0b7fb0;
+  --on-variant: #ffffff;
+  --tint-blend: multiply;
+}
+
+/* ------------------------------------------------------------------ */
+/* Dark                                                               */
+/* ------------------------------------------------------------------ */
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Chrome, back to front */
+  --bar: #1b1b1c;
+  --panel: #252527;
+  --raised: #343437;
+  --raised-hover: #3e3e42;
+  --well: #18181a;
+  --field: #18181a;
+  --hover: rgb(255 255 255 / 7%);
+
+  --line: #38383c;
+  --line-strong: #4a4a4f;
+
+  --ink: #e4e4e7;
+  --ink-muted: #9c9ca4;
+  --ink-faint: #68686f;
+
+  --accent: #9a86ff;
+  --on-accent: #121214;
+  --accent-wash: rgb(154 134 255 / 20%);
+
+  --tip: #e9e9ec;
+  --on-tip: #18181a;
+  --shadow: 0 2px 10px rgb(0 0 0 / 50%);
+
+  /* The stage: neutral, so the fonts are the content */
+  --stage: #121213;
+  --stage-ink: #f2f2f2;
+  --stage-line: #27272a;
+
+  /* Screened, A and B land close to white */
+  --variant-a: #ff6b47;
+  --variant-b: #36c2ff;
+  --on-variant: #101114;
+  --tint-blend: screen;
+}
