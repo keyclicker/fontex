@@ -426,6 +426,14 @@ export const COMMANDS = [
       ),
   },
   {
+    id: "library.clear-layers",
+    title: "Take every font off the layers",
+    keys: ["Shift+Delete"],
+    scope: LIBRARY,
+    enabled: ({ library }) => library.layers.layers.length > 0,
+    run: ({ library }) => library.layers.clearLayers(),
+  },
+  {
     id: "library.clear-filters",
     title: "Clear the search and every filter",
     keys: ["Shift+Backspace"],

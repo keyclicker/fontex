@@ -480,6 +480,7 @@ keymap, and `npm test` fails when they are out of step.
 | `C` | Put the font on layer C, or take it off |
 | `V` | Put the font on layer V, or take it off |
 | `Shift+V` | Variable fonts only, on or off |
+| `Shift+Delete` | Take every font off the layers |
 | `Shift+Backspace` | Clear the search and every filter |
 | `[` | Preview smaller |
 | `]` | Preview larger |
