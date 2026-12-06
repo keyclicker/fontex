@@ -1,18 +1,20 @@
 <!--
 @component
 The layers, on top of the panel of Font, Compare and Characters: one
-row per font, top first. A row's badge says its letter and colour, its
-name opens the font picker for that layer, its eye shows or hides it
-in Compare and Characters. A click selects a layer: the sections below
-show its values. Drag a row to reorder.
+row per font, top first. A row's badge says its letter and colour,
+which follow its place, its name opens the font picker for that layer,
+its eye shows or hides it in Compare and Characters, its key selects
+it. A click selects a layer: the sections below show its values. Drag
+a row to reorder. Under the rows, the selected layer's family and axes.
 
 The header adds a layer, by the font picker, a font file or a URL.
 -->
 <script lang="ts">
   import type { Fonts } from "../fonts/fonts.svelte";
-  import { ANCHOR, shortcut } from "../keys/commands";
+  import { ANCHOR, layerShortcut, shortcut } from "../keys/commands";
   import FontPicker from "../ui/FontPicker.svelte";
   import IconButton from "../ui/IconButton.svelte";
+  import Kbd from "../ui/Kbd.svelte";
   import {
     IconAdd,
     IconDelete,
@@ -24,12 +26,7 @@ The header adds a layer, by the font picker, a font file or a URL.
   import Popover from "../ui/Popover.svelte";
   import SortableList from "../ui/SortableList.svelte";
   import TextField from "../ui/TextField.svelte";
-  import {
-    type InspectStore,
-    LAYER_LIMIT,
-    type Layer,
-    letterOf,
-  } from "./inspect.svelte";
+  import { type InspectStore, LAYER_LIMIT, type Layer } from "./inspect.svelte";
   import LayerBadge from "./LayerBadge.svelte";
 
   interface Props {
@@ -77,7 +74,7 @@ The header adds a layer, by the font picker, a font file or a URL.
   function eyeLabel({ id, visible }: Layer): string {
     const action = visible ? "Hide" : "Show";
 
-    return `${action} ${letterOf(id)} in Compare and Characters`;
+    return `${action} ${store.letter(id)} in Compare and Characters`;
   }
 </script>
 
@@ -123,13 +120,15 @@ The header adds a layer, by the font picker, a font file or a URL.
     <SortableList
       label="Layers, top first"
       items={store.layers}
-      key={(layer) => layer.id}
+      key={(layer) => String(layer.id)}
       onmove={(from, to) => store.move(store.layers[from].id, to)}
     >
       {#snippet row(layer)}
         {@const selected = store.selected === layer.id}
+        {@const letter = store.letter(layer.id)}
+        {@const key = layerShortcut(store, layer.id)}
 
-        <!-- Z and X select from the keyboard; the controls take Tab -->
+        <!-- Its key selects from the keyboard; the controls take Tab -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
@@ -139,12 +138,12 @@ The header adds a layer, by the font picker, a font file or a URL.
           aria-current={selected}
           onclick={() => store.select(layer.id)}
         >
-          <LayerBadge layer={layer.id} />
+          <LayerBadge {store} layer={layer.id} />
 
           <FontPicker
             {fonts}
             look="plain"
-            label="Font of layer {letterOf(layer.id)}"
+            label="Font of layer {letter}"
             value={layer.fontId}
             name={store.fontName(layer.id)}
             loading={store.loadingName(layer.id)}
@@ -152,6 +151,8 @@ The header adds a layer, by the font picker, a font file or a URL.
             keys={selected ? shortcut("inspect.font") : undefined}
             onpick={(family) => void store.pickFont(layer.id, family.id)}
           />
+
+          {#if key}<Kbd {key} />{/if}
 
           <span class="tools">
             <IconButton
@@ -167,7 +168,7 @@ The header adds a layer, by the font picker, a font file or a URL.
 
             <IconButton
               icon={IconDelete}
-              label="Remove layer {letterOf(layer.id)}"
+              label="Remove layer {letter}"
               size="sm"
               keys={selected ? shortcut("inspect.remove") : undefined}
               onclick={(event) => {
@@ -185,10 +186,12 @@ The header adds a layer, by the font picker, a font file or a URL.
     </p>
   {/if}
 
-  {#if store.notice}
-    <p class="hint" class:failed={store.notice.failed} role="status">
-      {store.notice.text}
-    </p>
+  {#if store.fontSummary}
+    <p class="hint">{store.fontSummary}</p>
+  {/if}
+
+  {#if store.failure}
+    <p class="hint failed" role="status">{store.failure}</p>
   {/if}
 
   <input

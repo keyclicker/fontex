@@ -30,7 +30,7 @@ named instances are actions: picking one moves the axis knobs.
   // -------------------------------------------------------------------
 
   /** The selected layer, if there is one: the facts are its own. */
-  const columns = $derived(store.selected ? [store.selected] : []);
+  const columns = $derived(store.selected === null ? [] : [store.selected]);
 
   const infos = $derived(columns.map((id) => store.info(id)));
 

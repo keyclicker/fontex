@@ -13,7 +13,9 @@ import type { Rating } from "../catalog";
 import type { AlignMode, SizeMatch } from "../inspect/align";
 import {
   ABOUT_SECTION,
+  type InspectStore,
   type LayerId,
+  type LayerLetter,
   type OverlayStyle,
 } from "../inspect/inspect.svelte";
 import { type App, openFont } from "../shell/app";
@@ -106,12 +108,18 @@ const pickFont: Run = ({ inspect }) =>
 /** Open the font picker that adds a layer. */
 const addLayer: Run = () => void pressAnchor(ANCHOR.addLayer);
 
-const hasSelectedLayer: Check = ({ inspect }) => !!inspect.selected;
+const hasSelectedLayer: Check = ({ inspect }) => inspect.selected !== null;
 
 const selectLayer =
-  (step: number): Run =>
+  (index: number): Run =>
   ({ inspect }) =>
-    inspect.selectNext(step);
+    inspect.selectAt(index);
+
+// A layer's key does nothing while there is no layer at its place
+const hasLayer =
+  (index: number): Check =>
+  ({ inspect }) =>
+    index < inspect.layers.length;
 
 const moveLayer =
   (step: number): Run =>
@@ -459,25 +467,41 @@ export const COMMANDS = [
   // --- Font, Compare and Characters ---------------------------------
 
   {
-    id: "inspect.previous",
-    title: "Select the layer above",
+    id: "inspect.layer-a",
+    title: "Select layer A",
     keys: ["Z"],
     scope: INSPECTING,
-    repeat: true,
-    run: selectLayer(-1),
+    enabled: hasLayer(0),
+    run: selectLayer(0),
   },
   {
-    id: "inspect.next",
-    title: "Select the layer below",
+    id: "inspect.layer-b",
+    title: "Select layer B",
     keys: ["X"],
     scope: INSPECTING,
-    repeat: true,
+    enabled: hasLayer(1),
     run: selectLayer(1),
+  },
+  {
+    id: "inspect.layer-c",
+    title: "Select layer C",
+    keys: ["C"],
+    scope: INSPECTING,
+    enabled: hasLayer(2),
+    run: selectLayer(2),
+  },
+  {
+    id: "inspect.layer-d",
+    title: "Select layer D",
+    keys: ["V"],
+    scope: INSPECTING,
+    enabled: hasLayer(3),
+    run: selectLayer(3),
   },
   {
     id: "inspect.move-up",
     title: "Move the layer up",
-    keys: ["Shift+Z"],
+    keys: [","],
     scope: INSPECTING,
     repeat: true,
     enabled: hasSelectedLayer,
@@ -486,7 +510,7 @@ export const COMMANDS = [
   {
     id: "inspect.move-down",
     title: "Move the layer down",
-    keys: ["Shift+X"],
+    keys: ["."],
     scope: INSPECTING,
     repeat: true,
     enabled: hasSelectedLayer,
@@ -495,7 +519,7 @@ export const COMMANDS = [
   {
     id: "inspect.visible",
     title: "Show or hide the layer in Compare and Characters",
-    keys: ["V"],
+    keys: ["H"],
     scope: INSPECTING,
     enabled: hasSelectedLayer,
     run: ({ inspect }) => inspect.toggleVisible(inspect.selected!),
@@ -630,7 +654,7 @@ export const COMMANDS = [
   {
     id: "inspect.direction",
     title: "Split into columns or rows",
-    keys: ["C"],
+    keys: ["Shift+S"],
     scope: COMPARING,
     run: flipSplit,
   },
@@ -717,6 +741,22 @@ export const KEYMAP = new Keymap<App, CommandId>(COMMANDS);
  */
 export function shortcut(id: CommandId): string | undefined {
   return KEYMAP.label(id);
+}
+
+/**
+ * The shortcut that selects a layer, by its letter: shown while there
+ * is another layer to pick, never for one that is gone.
+ */
+export function layerShortcut(
+  inspect: InspectStore,
+  id: LayerId,
+): string | undefined {
+  const letter = inspect.letter(id);
+  if (!letter || inspect.layers.length < 2) return undefined;
+
+  const lower = letter.toLowerCase() as Lowercase<LayerLetter>;
+
+  return shortcut(`inspect.layer-${lower}`);
 }
 
 /** The shortcut that gives the selected font a rating, or clears it. */

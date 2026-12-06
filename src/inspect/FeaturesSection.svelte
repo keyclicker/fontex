@@ -30,7 +30,6 @@ once the user moved it off the font's default.
     featureGroupSection,
     type InspectStore,
     type LayerId,
-    letterOf,
   } from "./inspect.svelte";
   import LayerBadge from "./LayerBadge.svelte";
 
@@ -102,20 +101,20 @@ once the user moved it off the font's default.
 
   /** A switch's name for screen readers, e.g. `Ligatures, B`. */
   function labelOf(row: FeatureRow): string {
-    return several ? `${row.name}, ${letterOf(id)}` : row.name;
+    return several ? `${row.name}, ${store.letter(id)}` : row.name;
   }
 </script>
 
 <PanelSection title="Features" {open} {ontoggle} {summary}>
   {#snippet lead()}
-    {#if several}<LayerBadge layer={id} />{/if}
+    {#if several}<LayerBadge {store} layer={id} />{/if}
   {/snippet}
 
   {#snippet actions()}
     {#if several}
       <IconButton
         icon={IconCopy}
-        label="Give every other layer {letterOf(id)}'s choices"
+        label="Give every other layer {store.letter(id)}'s choices"
         size="sm"
         disabled={store.sharesFeatures(id)}
         onclick={() => store.shareFeatures(id)}

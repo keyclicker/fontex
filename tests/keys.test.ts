@@ -488,6 +488,35 @@ describe("COMMANDS", () => {
     expect(found(some, NUMBER)).toBeUndefined();
   });
 
+  it("selects layers A to D with Z, X, C and V, in every layer mode", () => {
+    const picked: number[] = [];
+
+    // Three layers: D has no layer to select
+    const app = {
+      inspect: {
+        layers: [{}, {}, {}],
+        selectAt: (index: number) => picked.push(index),
+      },
+    } as unknown as App;
+
+    for (const mode of ["font", "compare", "characters"] as const) {
+      picked.length = 0;
+
+      for (const key of ["KeyZ", "KeyX", "KeyC", "KeyV"]) {
+        const command = KEYMAP.find(press(key), {
+          app,
+          mode,
+          target: BODY,
+          mac: false,
+        });
+
+        void command?.run(app);
+      }
+
+      expect(picked, mode).toEqual([0, 1, 2]);
+    }
+  });
+
   it("leaves the bare digits to the modes", () => {
     for (const command of COMMANDS) {
       if (command.scope !== "app") continue;
@@ -533,7 +562,7 @@ describe("COMMANDS", () => {
   });
 
   it("runs a letter shortcut under a Cyrillic layout", () => {
-    const app = {} as App;
+    const app = { inspect: { layers: [{}, {}] } } as unknown as App;
 
     // `ч` on a Ukrainian layout, `X` on a US one
     const stroke = { ...press("KeyX"), key: "ч" };
@@ -545,7 +574,7 @@ describe("COMMANDS", () => {
       mac: false,
     });
 
-    expect(command?.id).toBe("inspect.next");
+    expect(command?.id).toBe("inspect.layer-b");
   });
 });
 

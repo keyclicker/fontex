@@ -1,18 +1,22 @@
 <!--
 @component
-The coloured letter of a layer: `A` on its colour.
+The coloured letter of a layer: `A` on its colour. Both follow the
+layer's place in the list.
 -->
 <script lang="ts">
-  import { type LayerId, letterOf } from "./inspect.svelte";
+  import type { InspectStore, LayerId } from "./inspect.svelte";
 
   interface Props {
+    store: InspectStore;
     layer: LayerId;
   }
 
-  let { layer }: Props = $props();
+  let { store, layer }: Props = $props();
 </script>
 
-<span class="badge" data-layer={layer}>{letterOf(layer)}</span>
+<span class="badge" style:--layer={store.colour(layer)}
+  >{store.letter(layer)}</span
+>
 
 <style>
   .badge {
