@@ -1,7 +1,7 @@
 <!--
 @component
-A dropdown over the browser's own menu. A stand-in until pickers with
-previews exist; keep its props when replacing it.
+A dropdown over the browser's own menu, for a handful of plain
+choices. Fonts have their own: `FontPicker`.
 -->
 <script lang="ts" module>
   /** One choice of a {@link Select}. */

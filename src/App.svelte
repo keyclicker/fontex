@@ -3,8 +3,10 @@
 The app shell: the top bar, then the view of the open mode.
 -->
 <script lang="ts">
-  import type { CompareStore } from "./compare/compare.svelte";
+  import type { CompareStore, VariantId } from "./compare/compare.svelte";
   import CompareView from "./compare/CompareView.svelte";
+  import type { Fonts } from "./fonts/fonts.svelte";
+  import type { LibraryStore } from "./library/library.svelte";
   import LibraryView from "./library/LibraryView.svelte";
   import DropZone from "./shell/DropZone.svelte";
   import type { Shell } from "./shell/shell.svelte";
@@ -15,10 +17,12 @@ The app shell: the top bar, then the view of the open mode.
 
   interface Props {
     shell: Shell;
+    fonts: Fonts;
     compare: CompareStore;
+    library: LibraryStore;
   }
 
-  let { shell, compare }: Props = $props();
+  let { shell, fonts, compare, library }: Props = $props();
 
   const mode = $derived(shell.state.mode);
 
@@ -31,6 +35,12 @@ The app shell: the top bar, then the view of the open mode.
   function loadDropped(file: File): void {
     shell.setMode("compare");
     void compare.addFontFile(file);
+  }
+
+  /** From the Library: the font loads while Compare opens. */
+  function openInCompare(familyId: string, variant: VariantId): void {
+    shell.setMode("compare");
+    void compare.openFont(variant, familyId);
   }
 </script>
 
@@ -47,9 +57,9 @@ The app shell: the top bar, then the view of the open mode.
 </TopBar>
 
 {#if mode === "library"}
-  <LibraryView />
+  <LibraryView store={library} {fonts} oncompare={openInCompare} />
 {:else if mode === "compare"}
-  <CompareView {shell} store={compare} />
+  <CompareView {shell} store={compare} {fonts} />
 {/if}
 
 <DropZone prompt="Drop font files" onfile={loadDropped} />

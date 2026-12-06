@@ -5,6 +5,7 @@ per variant. No canvas, transforms or forced smoothing, so glyphs
 rasterize exactly as they would on any page.
 -->
 <script lang="ts">
+  import { fontCss } from "../catalog";
   import Kbd from "../ui/Kbd.svelte";
   import {
     type CompareStore,
@@ -36,15 +37,13 @@ rasterize exactly as they would on any page.
     const auto = store.usesAutoOpsz(id);
 
     // With auto on, `opsz` stays out: the browser derives it from size
-    const settings = font.axes
-      .filter((axis) => !(auto && axis.tag === "opsz"))
-      .map((axis) => `"${axis.tag}" ${variant.axes[axis.tag]}`);
+    const { opsz, ...rest } = variant.axes;
+    const values = auto || opsz === undefined ? rest : { ...rest, opsz };
 
     return {
-      "font-family": `"${font.family}"`,
+      ...fontCss(font, values),
       "font-size": `${variant.size}px`,
       "font-optical-sizing": auto ? "auto" : "none",
-      "font-variation-settings": settings.join(", ") || "normal",
     };
   }
 
@@ -53,7 +52,10 @@ rasterize exactly as they would on any page.
     const variant = store.state.variants[id];
     const font = store.font(id);
 
-    const axes = font.axes.map((axis) => {
+    // A font still on its way has left no values for these axes yet
+    const known = font.axes.filter((axis) => axis.tag in variant.axes);
+
+    const axes = known.map((axis) => {
       const auto = axis.tag === "opsz" && store.usesAutoOpsz(id);
 
       return `${axis.tag} ${auto ? "auto" : variant.axes[axis.tag]}`;

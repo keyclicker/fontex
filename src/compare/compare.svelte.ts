@@ -3,8 +3,15 @@
  * shown, and the store that mutates and persists them.
  */
 
-import type { Axis } from "../fonts/axes";
-import type { FontEntry, FontLibrary } from "../fonts/library";
+import { SvelteMap } from "svelte/reactivity";
+
+import {
+  DEFAULT_FONT_ID,
+  type FontAxis,
+  type LoadedFont,
+  snapToAxis,
+} from "../catalog";
+import type { Fonts } from "../fonts/fonts.svelte";
 import { createSaver, loadSaved } from "../persist";
 import { DEFAULT_TEXT } from "./samples";
 
@@ -24,10 +31,11 @@ export type StageView = "off" | "split" | OverlayStyle;
 
 /** One side of the comparison. */
 export interface Variant {
+  /** Catalog id of its family, e.g. `google:roboto-flex`. */
   fontId: string;
   /** Font size in CSS px. */
   size: number;
-  /** Axis tag → value, for every axis of the variant's font. */
+  /** Axis tag → value, for every knob axis of the variant's font. */
   axes: Record<string, number>;
   /** Let the browser derive `opsz` from the font size. */
   autoOpsz: boolean;
@@ -50,12 +58,23 @@ export interface CompareState {
   panelWidth: number;
   /** Panel section id → whether it is collapsed. Missing: open. */
   collapsed: Record<string, boolean>;
-  /** Fonts to fetch again on the next load. */
-  fontUrls: string[];
 }
 
-const STATE_VERSION = 3;
+/** A line about the last font load, for the panel. */
+export interface Notice {
+  text: string;
+  /** The load failed. */
+  failed: boolean;
+}
+
+const STATE_VERSION = 4;
 const STORAGE_KEY = "fontex:compare";
+
+// Why a saved font isn't in the catalog: in practice, a dropped file
+const GONE = new Error(
+  "It is gone from the catalog: a font loaded from a file lasts " +
+    "for one session.",
+);
 
 export const SIZE_LIMITS = { min: 6, max: 320 } as const;
 
@@ -76,7 +95,7 @@ export function clamp(value: number, min: number, max: number): number {
 
 function defaultState(): CompareState {
   const variant = (autoOpsz: boolean): Variant => ({
-    fontId: "",
+    fontId: DEFAULT_FONT_ID,
     size: 28,
     axes: {},
     autoOpsz,
@@ -96,7 +115,6 @@ function defaultState(): CompareState {
 
     panelWidth: 304,
     collapsed: {},
-    fontUrls: [],
   };
 }
 
@@ -112,29 +130,50 @@ export function loadCompareState(): CompareState | null {
 /**
  * Owns the compare state. Every write goes through a method here;
  * components read `state` and the getters, which are reactive.
+ *
+ * A variant names its family by catalog id. Loading one takes a
+ * moment: until it is here the variant keeps showing what it had, or
+ * after a reload the default font, and `loading` says what is coming.
  */
 export class CompareStore {
   readonly state: CompareState;
 
-  /** Last font-loading message, for the panel's status line. */
-  notice = $state("");
+  /** About the last font load; `null` before any. */
+  notice: Notice | null = $state(null);
 
-  /** Every loaded font, bundled first, then in load order. */
-  fonts: FontEntry[] = $state.raw([]);
+  /** Variant → id of the family on its way to it. */
+  readonly loading: Partial<Record<VariantId, string>> = $state({});
 
-  private readonly fontsById = $derived(
-    new Map(this.fonts.map((font) => [font.id, font])),
-  );
+  /** Settles once the saved fonts are back, or have failed. */
+  readonly restored: Promise<void>;
+
+  /** Family id → the loaded font, for every family in use so far. */
+  private readonly loaded = new SvelteMap<string, LoadedFont>();
 
   private readonly save = createSaver(STORAGE_KEY, () => this.state);
 
+  /**
+   * @param fallback - The loaded default font: what a variant shows
+   *   when its own font isn't there.
+   */
   constructor(
-    private readonly library: FontLibrary,
+    private readonly fonts: Fonts,
+    private readonly fallback: LoadedFont,
     saved: CompareState | null,
   ) {
     this.state = $state(saved ?? defaultState());
-    this.fonts = library.list();
+    this.loaded.set(fallback.id, fallback);
+
+    this.restored = this.restore();
     this.fit();
+  }
+
+  /** Load the default font, then build the store on it. */
+  static async open(
+    fonts: Fonts,
+    saved: CompareState | null,
+  ): Promise<CompareStore> {
+    return new CompareStore(fonts, await fonts.load(DEFAULT_FONT_ID), saved);
   }
 
   // --- Reads ---------------------------------------------------------
@@ -164,14 +203,12 @@ export class CompareStore {
     return [...new Set(tags)];
   }
 
-  /** A variant's font; an unknown id resolves to the first font. */
-  font(id: VariantId): FontEntry {
-    const { fontId } = this.state.variants[id];
-
-    return this.fontsById.get(fontId) ?? this.fonts[0];
+  /** The font a variant renders in: its own, else the default. */
+  font(id: VariantId): LoadedFont {
+    return this.loaded.get(this.state.variants[id].fontId) ?? this.fallback;
   }
 
-  axis(id: VariantId, tag: string): Axis | undefined {
+  axis(id: VariantId, tag: string): FontAxis | undefined {
     return this.font(id).axes.find((axis) => axis.tag === tag);
   }
 
@@ -194,6 +231,35 @@ export class CompareStore {
 
   isLinked(key: string): boolean {
     return this.state.links[key] ?? true;
+  }
+
+  /** Name of the family on its way to a variant, if one is. */
+  loadingName(id: VariantId): string | undefined {
+    const fontId = this.loading[id];
+    if (fontId === undefined) return undefined;
+
+    return this.fonts.catalog.get(fontId)?.name ?? "Loading…";
+  }
+
+  /**
+   * The style a static family lacks at a variant's weight and slant,
+   * e.g. `No italic at 700`. The browser then shows the nearest face
+   * it has; nothing is synthesized.
+   */
+  missingStyle(id: VariantId): string | undefined {
+    const family = this.fonts.catalog.get(this.font(id).id);
+
+    // Only separate faces can be missing: an axis covers its range
+    const snaps = (tag: string): boolean => !!this.axis(id, tag)?.stops;
+    if (!family || !snaps("wght") || !snaps("ital")) return undefined;
+
+    const { wght, ital } = this.state.variants[id].axes;
+    const italic = ital >= 0.5;
+    const faces = italic ? family.italics : family.weights;
+
+    if (faces.includes(wght)) return undefined;
+
+    return `No ${italic ? "italic" : "upright"} at ${wght}`;
   }
 
   // --- View ----------------------------------------------------------
@@ -244,7 +310,7 @@ export class CompareStore {
     if (linked) {
       const { a, b } = this.state.variants;
 
-      if (key === FONT_KEY) b.fontId = a.fontId;
+      if (key === FONT_KEY) this.shareFont();
       if (key === SIZE_KEY) b.size = a.size;
 
       for (const tag of Object.keys(a.axes)) {
@@ -260,15 +326,6 @@ export class CompareStore {
     this.save();
   }
 
-  setFont(id: VariantId, fontId: string): void {
-    for (const target of this.targets(FONT_KEY, id)) {
-      this.state.variants[target].fontId = fontId;
-    }
-
-    this.fit();
-    this.save();
-  }
-
   setSize(id: VariantId, size: number): void {
     const { min, max } = SIZE_LIMITS;
 
@@ -279,13 +336,16 @@ export class CompareStore {
     this.save();
   }
 
-  /** Set an axis on every target whose font has it, within its range. */
+  /**
+   * Set an axis on every target whose font has it: within its range,
+   * or on the nearest stop of a static family.
+   */
   setAxis(id: VariantId, tag: string, value: number): void {
     for (const target of this.targets(axisKey(tag), id)) {
       const axis = this.axis(target, tag);
       if (!axis) continue;
 
-      this.state.variants[target].axes[tag] = clamp(value, axis.min, axis.max);
+      this.state.variants[target].axes[tag] = snapToAxis(axis, value);
     }
 
     this.save();
@@ -301,54 +361,162 @@ export class CompareStore {
 
   // --- Fonts ---------------------------------------------------------
 
-  async addFontFile(file: File): Promise<void> {
-    await this.adopt(file.name, () => this.library.addFile(file));
-  }
+  /**
+   * Load a family and put it on the variants the font knob writes
+   * to: `id`, or both while the knob is linked.
+   */
+  async pickFont(id: VariantId, familyId: string): Promise<void> {
+    const font = await this.apply(this.targets(FONT_KEY, id), familyId);
 
-  async addFontUrl(url: string): Promise<void> {
-    const font = await this.adopt(url, () => this.library.addUrl(url));
-
-    if (font && !this.state.fontUrls.includes(url)) {
-      this.state.fontUrls.push(url);
-      this.save();
-    }
+    if (font) this.announce(font);
   }
 
   /**
-   * Run a font load and report it in `notice`. A new font goes onto
-   * A; a reloaded one keeps whichever variants already use it.
+   * Put a family on one variant from outside the panel, e.g. from
+   * the Library. B gets it alone, with the comparison switched on;
+   * A shares it with B while the font knob is linked.
+   */
+  openFont(id: VariantId, familyId: string): Promise<void> {
+    if (id === "b") {
+      if (!this.comparing) this.state.compare = "split";
+
+      this.state.links[FONT_KEY] = false;
+    }
+
+    return this.pickFont(id, familyId);
+  }
+
+  async addFontFile(file: File): Promise<void> {
+    await this.adopt(file.name, () => this.fonts.addFile(file));
+  }
+
+  async addFontUrl(url: string): Promise<void> {
+    await this.adopt(url, () => this.fonts.addUrl(url));
+  }
+
+  // --- Internals -----------------------------------------------------
+
+  /**
+   * Add a font of the user's own and show it. A new one goes onto A;
+   * one loaded again, say after a rebuild, is swapped in wherever it
+   * is used.
+   *
+   * @param source - What to call it if it fails: a file name or URL.
    */
   private async adopt(
     source: string,
-    load: () => Promise<FontEntry>,
-  ): Promise<FontEntry | null> {
+    add: () => Promise<{ id: string }>,
+  ): Promise<void> {
     try {
-      const font = await load();
-      const known = this.fontsById.has(font.id);
+      const { id } = await add();
+      const known = this.loaded.has(id);
 
-      this.fonts = this.library.list();
+      const font = await this.fonts.load(id);
+      this.loaded.set(id, font);
 
       if (!known) {
         for (const target of this.targets(FONT_KEY, "a")) {
-          this.state.variants[target].fontId = font.id;
+          this.state.variants[target].fontId = id;
         }
       }
 
       this.fit();
-      this.notice = `${font.label}: ${describeAxes(font)}`;
+      this.fonts.touch(id);
+      this.announce(font);
+      this.save();
+    } catch (error) {
+      this.fail(source, error);
+    }
+  }
+
+  /**
+   * Load a family, then switch `targets` to it. A target that was
+   * sent elsewhere in the meantime is left alone.
+   *
+   * @returns The font, or `null` if it couldn't be loaded.
+   */
+  private async apply(
+    targets: readonly VariantId[],
+    familyId: string,
+  ): Promise<LoadedFont | null> {
+    for (const target of targets) this.loading[target] = familyId;
+
+    /** The targets still waiting for this family, now released. */
+    const settle = (): VariantId[] => {
+      const waiting = targets.filter((id) => this.loading[id] === familyId);
+      for (const target of waiting) delete this.loading[target];
+
+      return waiting;
+    };
+
+    try {
+      const font = await this.fonts.load(familyId);
+      this.loaded.set(font.id, font);
+
+      for (const target of settle()) {
+        this.state.variants[target].fontId = font.id;
+      }
+
+      this.fit();
+      this.fonts.touch(font.id);
       this.save();
 
       return font;
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      settle();
 
-      this.notice = `${source}: ${reason}`;
+      // A variant restored onto this family is back on the default
+      this.fit();
+      this.save();
+
+      const family = this.fonts.catalog.get(familyId);
+
+      if (family) this.fail(family.name, error);
+      else this.fail(familyId.slice(familyId.indexOf(":") + 1), GONE);
 
       return null;
     }
   }
 
-  // --- Internals -----------------------------------------------------
+  /** Load the fonts the saved variants name. */
+  private async restore(): Promise<void> {
+    const wanted = new Map<string, VariantId[]>();
+
+    for (const id of VARIANT_IDS) {
+      const { fontId } = this.state.variants[id];
+      if (this.loaded.has(fontId)) continue;
+
+      wanted.set(fontId, [...(wanted.get(fontId) ?? []), id]);
+    }
+
+    await Promise.all(
+      [...wanted].map(([fontId, targets]) => this.apply(targets, fontId)),
+    );
+  }
+
+  /** Put A's font on B, a font still on its way to A included. */
+  private shareFont(): void {
+    const { a, b } = this.state.variants;
+
+    b.fontId = a.fontId;
+
+    if (this.loading.a === undefined) delete this.loading.b;
+    else this.loading.b = this.loading.a;
+  }
+
+  private announce(font: LoadedFont): void {
+    this.notice = {
+      text: `${font.label}: ${describeAxes(font)}`,
+      failed: false,
+    };
+  }
+
+  private fail(name: string, error: unknown): void {
+    this.notice = {
+      text: `Couldn't load ${name}. ${reasonOf(error)}`,
+      failed: true,
+    };
+  }
 
   /** The variants a write to `key` on `id` lands on. */
   private targets(key: string, id: VariantId): readonly VariantId[] {
@@ -357,17 +525,21 @@ export class CompareStore {
 
   /**
    * Pull every variant back inside what its font allows. For changes
-   * of font or links only: a knob drag clamps its own value.
+   * of font or links only: a knob drag fits its own value.
    */
   private fit(): void {
     for (const id of VARIANT_IDS) {
       const variant = this.state.variants[id];
+
+      // Its saved font is still on the way: the values wait for it
+      if (this.loading[id] === variant.fontId) continue;
+
       const font = this.font(id);
 
       const axes: Record<string, number> = {};
       for (const axis of font.axes) {
         const value = variant.axes[axis.tag] ?? axis.default;
-        axes[axis.tag] = clamp(value, axis.min, axis.max);
+        axes[axis.tag] = snapToAxis(axis, value);
       }
 
       variant.fontId = font.id;
@@ -377,11 +549,23 @@ export class CompareStore {
   }
 }
 
-/** Short axis summary, e.g. `wght 100–900, opsz 14–32`. */
-function describeAxes(font: FontEntry): string {
-  if (font.axes.length === 0) return "static font, no axes";
+/** Why a load failed, in words a person can act on. */
+function reasonOf(error: unknown): string {
+  // What `fetch` throws when the request never got an answer
+  if (error instanceof TypeError) return "The network request failed.";
+
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Short knob summary, e.g. `wght 100–900, opsz 14–32`. */
+function describeAxes(font: LoadedFont): string {
+  if (font.axes.length === 0) return "one style, no axes";
 
   return font.axes
-    .map((axis) => `${axis.tag} ${axis.min}–${axis.max}`)
+    .map((axis) =>
+      axis.stops
+        ? `${axis.tag} ${axis.stops.join("/")}`
+        : `${axis.tag} ${axis.min}–${axis.max}`,
+    )
     .join(", ");
 }

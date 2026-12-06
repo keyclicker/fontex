@@ -1,0 +1,272 @@
+/**
+ * The app's fonts: the catalog and the user's data, made reactive.
+ *
+ * Every mode reaches fonts through one {@link Fonts}. Reads made in a
+ * component or a `$derived` rerun when the catalog or the user data
+ * changes; writes go straight to the catalog layer underneath.
+ */
+
+import { createSubscriber } from "svelte/reactivity";
+
+import {
+  type Catalog,
+  type Family,
+  type FontList,
+  type ListingProgress,
+  type LoadedFont,
+  openCatalog,
+  type OpenCatalog,
+  type Query,
+  type SourceStatus,
+  type UserData,
+} from "../catalog";
+import { createSaver, loadSaved } from "../persist";
+
+// ---------------------------------------------------------------------
+// Model
+// ---------------------------------------------------------------------
+
+/** A font source, as a list of sources shows it. */
+export interface SourceState {
+  id: string;
+  label: string;
+  status: SourceStatus;
+
+  /** A listing is in flight: the count may be about to change. */
+  listing: boolean;
+
+  /** Families it lists right now. */
+  count: number;
+}
+
+/** What survives a reload, beside the user data. */
+interface FontsState {
+  version: typeof STATE_VERSION;
+
+  /** URL fonts to fetch again on the next load. */
+  urls: string[];
+
+  /** Ids of the families used last, newest first. */
+  recent: string[];
+}
+
+const STATE_VERSION = 1;
+const STORAGE_KEY = "fontex:fonts";
+
+const RECENT_LIMIT = 8;
+
+/** Why system fonts can't be listed, in plain words. */
+export const SYSTEM_STATUS_TEXT: Record<SourceStatus, string> = {
+  ready: "Fontex can read the fonts installed on this computer.",
+  "needs-permission":
+    "Fontex needs your permission to read the fonts installed on " +
+    "this computer. They stay on it.",
+  denied:
+    "Access to local fonts is blocked for this page. Allow “Fonts” " +
+    "in the browser's site settings, then reload.",
+  unavailable:
+    "This browser can't list installed fonts. It takes a Chromium " +
+    "browser, on HTTPS or localhost.",
+};
+
+// ---------------------------------------------------------------------
+// Store
+// ---------------------------------------------------------------------
+
+/**
+ * The reactive face of the catalog.
+ *
+ * @example
+ * const fonts = await Fonts.open();
+ *
+ * // In a component: reruns when fonts or verdicts change
+ * const liked = $derived(fonts.search({ verdict: "liked" }));
+ *
+ * fonts.userData.setVerdict(family.id, "liked");
+ */
+export class Fonts {
+  private readonly saved: FontsState = $state(
+    loadSaved<FontsState>(STORAGE_KEY, STATE_VERSION) ?? {
+      version: STATE_VERSION,
+      urls: [],
+      recent: [],
+    },
+  );
+
+  private readonly save = createSaver(STORAGE_KEY, () => this.saved);
+
+  private readonly statuses: Record<string, SourceStatus> = $state({});
+
+  // Each ties its callers to one kind of change underneath
+  private readonly watchCatalog: () => void;
+  private readonly watchUserData: () => void;
+  private readonly watchProgress: () => void;
+
+  /** Settles once the saved URL fonts are back, or have failed. */
+  private readonly restored: Promise<void>;
+
+  /** Every source in catalog order, with its state. */
+  readonly sources: SourceState[] = $derived.by(() => {
+    const catalog = this.catalog;
+
+    return catalog.sources.map(({ id, label }) => ({
+      id,
+      label,
+      status: this.statuses[id] ?? "ready",
+      listing: catalog.listing(id),
+      count: catalog.search({ sources: [id] }).length,
+    }));
+  });
+
+  /**
+   * Starts listing every source and fetching the saved URL fonts;
+   * neither is waited for.
+   */
+  constructor(private readonly opened: OpenCatalog) {
+    const { catalog, userData, system } = opened;
+
+    this.watchCatalog = createSubscriber((update) => catalog.subscribe(update));
+    this.watchUserData = createSubscriber((update) =>
+      userData.subscribe(update),
+    );
+    this.watchProgress = createSubscriber((update) =>
+      system.watchProgress(update),
+    );
+
+    // A listing that ends may have changed what its source can do
+    catalog.subscribe(() => void this.probe());
+
+    this.restored = this.restoreUrls();
+    void catalog.refresh();
+  }
+
+  /** Build the standard catalog and wrap it. */
+  static async open(): Promise<Fonts> {
+    return new Fonts(await openCatalog());
+  }
+
+  // --- Reads ---------------------------------------------------------
+
+  /** The catalog. Reading through here reruns on its changes. */
+  get catalog(): Catalog {
+    this.watchCatalog();
+
+    return this.opened.catalog;
+  }
+
+  /** The user data. Reading through here reruns on its changes. */
+  get userData(): UserData {
+    this.watchUserData();
+
+    return this.opened.userData;
+  }
+
+  /** {@link Catalog.search}, rerun on verdict and list changes too. */
+  search(query: Query = {}): Family[] {
+    this.watchUserData();
+
+    return this.catalog.search(query);
+  }
+
+  /**
+   * The user's lists, as fresh copies: a rename or a new member shows
+   * up as a changed list, which is what a keyed `{#each}` looks for.
+   */
+  get lists(): FontList[] {
+    return this.userData.lists().map((list) => ({ ...list }));
+  }
+
+  /** The families used last, newest first. */
+  get recent(): Family[] {
+    const { catalog } = this;
+
+    return this.saved.recent.flatMap((id) => catalog.get(id) ?? []);
+  }
+
+  /** State of one source; `undefined` for an unknown id. */
+  source(id: string): SourceState | undefined {
+    return this.sources.find((source) => source.id === id);
+  }
+
+  /** Name of the source a family comes from, e.g. `Google Fonts`. */
+  sourceLabel(family: Family): string {
+    return this.opened.catalog.source(family.source)?.label ?? family.source;
+  }
+
+  /** See {@link SystemSource.progress}. */
+  get systemProgress(): ListingProgress | undefined {
+    this.watchProgress();
+
+    return this.opened.system.progress;
+  }
+
+  /** See {@link Catalog.preview}. */
+  preview(family: Family, text?: string, fetch?: boolean): string {
+    return this.opened.catalog.preview(family, text, fetch);
+  }
+
+  // --- Writes --------------------------------------------------------
+
+  /**
+   * Make a family renderable; see {@link Catalog.load}. A URL font
+   * saved by an earlier session is waited for first.
+   */
+  async load(id: string): Promise<LoadedFont> {
+    await this.restored;
+
+    return this.opened.catalog.load(id);
+  }
+
+  /** Put a family at the head of {@link Fonts.recent}. */
+  touch(id: string): void {
+    const others = this.saved.recent.filter((recent) => recent !== id);
+
+    this.saved.recent = [id, ...others].slice(0, RECENT_LIMIT);
+    this.save();
+  }
+
+  /** See {@link UserSource.addFile}. */
+  addFile(file: File): Promise<Family> {
+    return this.opened.user.addFile(file);
+  }
+
+  /** See {@link UserSource.addUrl}. The URL comes back after a reload. */
+  async addUrl(url: string): Promise<Family> {
+    const family = await this.opened.user.addUrl(url);
+
+    if (!this.saved.urls.includes(url)) {
+      this.saved.urls.push(url);
+      this.save();
+    }
+
+    return family;
+  }
+
+  /** Ask for the system fonts. Call it from a click handler. */
+  async connectSystem(): Promise<void> {
+    await this.opened.system.connect();
+    await this.probe();
+  }
+
+  // --- Internals -----------------------------------------------------
+
+  /** Ask every source what it can do right now. */
+  private async probe(): Promise<void> {
+    for (const source of this.opened.catalog.sources) {
+      this.statuses[source.id] = await source.status();
+    }
+  }
+
+  /** Fetch the saved URL fonts again; forget the ones that fail. */
+  private async restoreUrls(): Promise<void> {
+    const urls = [...this.saved.urls];
+    if (urls.length === 0) return;
+
+    const results = await Promise.allSettled(
+      urls.map((url) => this.opened.user.addUrl(url)),
+    );
+
+    this.saved.urls = urls.filter((_, i) => results[i].status === "fulfilled");
+    this.save();
+  }
+}

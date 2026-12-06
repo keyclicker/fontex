@@ -1,6 +1,7 @@
 <!--
 @component
-A titled block of a side panel. Its header collapses it.
+A titled block of a side panel. Its header collapses it; `actions`
+sit at the header's right end.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -12,10 +13,12 @@ A titled block of a side panel. Its header collapses it.
     title: string;
     open: boolean;
     ontoggle: (open: boolean) => void;
+    /** Buttons of the section, e.g. `Add`. */
+    actions?: Snippet;
     children: Snippet;
   }
 
-  let { title, open, ontoggle, children }: Props = $props();
+  let { title, open, ontoggle, actions, children }: Props = $props();
 </script>
 
 <section class="section">
@@ -29,6 +32,8 @@ A titled block of a side panel. Its header collapses it.
       <span class="chevron"><Icon icon={IconChevron} size="sm" /></span>
       {title}
     </button>
+
+    {@render actions?.()}
   </h2>
 
   <!-- Hidden, not removed: the controls inside keep their state -->
@@ -43,15 +48,20 @@ A titled block of a side panel. Its header collapses it.
   }
 
   .head {
+    display: flex;
+    align-items: center;
     margin: 0;
+    padding-right: var(--space-xs);
+
     font: inherit;
   }
 
   .toggle {
     display: flex;
+    flex: 1;
     align-items: center;
     gap: var(--space-xs);
-    width: 100%;
+    min-width: 0;
     height: var(--section-head);
     padding: 0 var(--space-md);
     border: 0;

@@ -1,7 +1,8 @@
 <!--
 @component
 One knob row: a title, a link toggle while comparing, and a lane per
-variant, or a single shared lane while the knob is linked.
+variant, or a single shared lane while the knob is linked. A `note`
+under a lane says what the value can't deliver.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -25,9 +26,11 @@ variant, or a single shared lane while the knob is linked.
      * control's accessible name, e.g. `Weight, B`.
      */
     lane: Snippet<[id: VariantId, label: string]>;
+    /** A caveat about one variant's value; `undefined` for none. */
+    note?: (id: VariantId) => string | undefined;
   }
 
-  let { store, key, title, lane }: Props = $props();
+  let { store, key, title, lane, note }: Props = $props();
 
   const linked = $derived(store.isLinked(key));
   const split = $derived(store.comparing && !linked);
@@ -58,6 +61,18 @@ variant, or a single shared lane while the knob is linked.
 
       {@render lane(id, split ? `${title}, ${id.toUpperCase()}` : title)}
     </div>
+
+    <!-- A shared lane speaks for every variant on screen -->
+    {#each split ? [id] : store.visible as noted (noted)}
+      {@const text = note?.(noted)}
+
+      {#if text}
+        <p class="note">
+          {#if store.comparing && !split}{noted.toUpperCase()}:{/if}
+          {text}
+        </p>
+      {/if}
+    {/each}
   {/each}
 </div>
 
@@ -88,6 +103,13 @@ variant, or a single shared lane while the knob is linked.
     align-items: center;
     gap: var(--space-md);
     min-height: var(--control-md);
+  }
+
+  .note {
+    margin: 0;
+
+    color: var(--danger);
+    font-size: var(--text-sm);
   }
 
   /* Sliders in a lane take its variant's colour */

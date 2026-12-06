@@ -5,7 +5,7 @@ import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 
 import { type Axis, FontFormatError, readAxes } from "../src/fonts/axes";
-import { BUNDLED_FONTS } from "../src/fonts/library";
+import { BUNDLED_FONTS } from "../src/catalog/bundled";
 
 const AXES: Axis[] = [
   { tag: "wght", min: 100, default: 400, max: 900 },

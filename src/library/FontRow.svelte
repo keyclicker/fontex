@@ -1,0 +1,192 @@
+<!--
+@component
+One family in the Library list: its name and what it is on a caption
+line, the preview text in its own font below. The verdict and list
+buttons show while the row has attention, or once they are set.
+-->
+<script lang="ts">
+  import type { Family, Verdict } from "../catalog";
+  import type { Fonts } from "../fonts/fonts.svelte";
+  import FontSample from "../ui/FontSample.svelte";
+  import Icon from "../ui/Icon.svelte";
+  import IconButton from "../ui/IconButton.svelte";
+  import {
+    IconAddToList,
+    IconDislike,
+    IconLike,
+    IconNote,
+  } from "../ui/icons";
+  import Tag from "../ui/Tag.svelte";
+  import { tooltip } from "../ui/tooltip.svelte";
+  import type { LibraryStore } from "./library.svelte";
+
+  interface Props {
+    store: LibraryStore;
+    fonts: Fonts;
+    family: Family;
+    /** DOM id, for the list's `aria-activedescendant`. */
+    id: string;
+    /** Don't fetch a preview now; the list is on the move. */
+    quiet: boolean;
+    /** The list button was pressed; `anchor` is that button. */
+    onlists: (anchor: HTMLElement) => void;
+  }
+
+  let { store, fonts, family, id, quiet, onlists }: Props = $props();
+
+  const verdict = $derived(fonts.userData.verdict(family.id));
+  const note = $derived(fonts.userData.note(family.id));
+  const listed = $derived(fonts.userData.listsOf(family.id).length > 0);
+
+  /** Pressing the verdict a font already has takes it back. */
+  function judge(pressed: Verdict): void {
+    fonts.userData.setVerdict(
+      family.id,
+      verdict === pressed ? undefined : pressed,
+    );
+  }
+</script>
+
+<!-- The list holds the focus and the keys -->
+<!-- svelte-ignore a11y_click_events_have_key_events -->
+<div
+  class="font"
+  class:disliked={verdict === "disliked"}
+  role="option"
+  tabindex="-1"
+  {id}
+  aria-selected={store.state.selected === family.id}
+  onclick={() => store.select(family)}
+>
+  <div class="caption">
+    <span class="name">{family.name}</span>
+    <span class="source">{fonts.sourceLabel(family)}</span>
+    {#if family.axes?.length}<Tag tone="accent">Variable</Tag>{/if}
+
+    {#if note}
+      <span class="note" {@attach tooltip(note)}>
+        <Icon icon={IconNote} size="sm" />
+      </span>
+    {/if}
+
+    <span class="actions">
+      <span class:set={verdict === "liked"}>
+        <IconButton
+          icon={IconLike}
+          label="Like"
+          size="sm"
+          pressed={verdict === "liked"}
+          onclick={() => judge("liked")}
+        />
+      </span>
+      <span class:set={verdict === "disliked"}>
+        <IconButton
+          icon={IconDislike}
+          label="Dislike"
+          size="sm"
+          pressed={verdict === "disliked"}
+          onclick={() => judge("disliked")}
+        />
+      </span>
+      <span class:set={listed}>
+        <IconButton
+          icon={IconAddToList}
+          label="Add to a list"
+          size="sm"
+          pressed={listed}
+          onclick={(event) => onlists(event.currentTarget as HTMLElement)}
+        />
+      </span>
+    </span>
+  </div>
+
+  <div class="line">
+    <FontSample
+      {fonts}
+      {family}
+      text={store.state.previewText}
+      size={store.state.previewSize}
+      {quiet}
+    />
+  </div>
+</div>
+
+<style>
+  .font {
+    display: grid;
+    align-content: center;
+    gap: var(--space-2xs);
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 var(--space-lg) 0 var(--space-xl);
+    border-bottom: var(--hairline) solid var(--stage-line);
+
+    /* A bar down the left edge marks the selected row */
+    box-shadow: inset 2px 0 0 transparent;
+    cursor: default;
+  }
+
+  .font:hover {
+    background: var(--hover);
+  }
+
+  .font[aria-selected="true"] {
+    background: var(--accent-wash);
+    box-shadow: inset 2px 0 0 var(--accent);
+  }
+
+  /* --- Caption ------------------------------------------------------ */
+
+  .caption {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    height: var(--control-sm);
+
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+  }
+
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .source {
+    flex: none;
+    color: var(--ink-faint);
+  }
+
+  .note {
+    display: grid;
+    color: var(--ink-faint);
+  }
+
+  .actions {
+    display: flex;
+    gap: var(--space-2xs);
+    margin-left: auto;
+  }
+
+  /* An unset button waits for the row to get attention */
+  .actions > span:not(.set) {
+    visibility: hidden;
+  }
+
+  .font:is(:hover, :focus-within, [aria-selected="true"]) .actions > span {
+    visibility: visible;
+  }
+
+  /* --- Sample ------------------------------------------------------- */
+
+  .line {
+    display: flex;
+
+    color: var(--stage-ink);
+    line-height: 1.3;
+  }
+
+  .disliked .line {
+    opacity: 0.35;
+  }
+</style>

@@ -3,6 +3,7 @@
 Compare mode: the panel of knobs beside the stage.
 -->
 <script lang="ts">
+  import type { Fonts } from "../fonts/fonts.svelte";
   import type { Shell } from "../shell/shell.svelte";
   import PanelLayout from "../ui/PanelLayout.svelte";
   import { type CompareStore, PANEL_LIMITS } from "./compare.svelte";
@@ -12,9 +13,10 @@ Compare mode: the panel of knobs beside the stage.
   interface Props {
     shell: Shell;
     store: CompareStore;
+    fonts: Fonts;
   }
 
-  let { shell, store }: Props = $props();
+  let { shell, store, fonts }: Props = $props();
 </script>
 
 <PanelLayout
@@ -25,7 +27,7 @@ Compare mode: the panel of knobs beside the stage.
   onresize={(width) => store.setPanelWidth(width)}
 >
   {#snippet panel()}
-    <Panel {store} />
+    <Panel {store} {fonts} />
   {/snippet}
 
   <Stage {store} />

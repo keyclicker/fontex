@@ -4,6 +4,7 @@ The Compare side panel: how to compare, the sample text, the fonts and
 the style knobs.
 -->
 <script lang="ts">
+  import type { Fonts } from "../fonts/fonts.svelte";
   import Button from "../ui/Button.svelte";
   import { IconColumns, IconFile, IconRows } from "../ui/icons";
   import PanelSection from "../ui/PanelSection.svelte";
@@ -23,9 +24,10 @@ the style knobs.
 
   interface Props {
     store: CompareStore;
+    fonts: Fonts;
   }
 
-  let { store }: Props = $props();
+  let { store, fonts }: Props = $props();
 
   /** Open state and toggle of the section saved under `id`. */
   const section = (id: string) => ({
@@ -145,7 +147,7 @@ the style knobs.
 </PanelSection>
 
 <PanelSection title="Font" {...section("font")}>
-  <FontKnob {store} />
+  <FontKnob {store} {fonts} />
 
   <div class="row">
     <Button icon={IconFile} onclick={() => picker!.click()}>Load file…</Button>
@@ -166,7 +168,11 @@ the style knobs.
     onchange={loadPicked}
   />
 
-  {#if store.notice}<p class="hint" role="status">{store.notice}</p>{/if}
+  {#if store.notice}
+    <p class="hint" class:failed={store.notice.failed} role="status">
+      {store.notice.text}
+    </p>
+  {/if}
 </PanelSection>
 
 <PanelSection title="Style" {...section("style")}>
@@ -192,5 +198,9 @@ the style knobs.
     color: var(--ink-muted);
     font-size: var(--text-sm);
     overflow-wrap: anywhere;
+  }
+
+  .hint.failed {
+    color: var(--danger);
   }
 </style>
