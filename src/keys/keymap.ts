@@ -20,8 +20,20 @@ import {
 // Model
 // ---------------------------------------------------------------------
 
-/** Where a command applies: everywhere, or in one mode. */
-export type Scope = "app" | ModeId;
+/** Where a command applies: everywhere, or in the modes it names. */
+export type Scope = "app" | readonly ModeId[];
+
+/** Whether a command of `scope` applies in `mode`. */
+export function inScope(scope: Scope, mode: ModeId): boolean {
+  return scope === "app" || scope.includes(mode);
+}
+
+/** Whether commands of two scopes can apply at the same moment. */
+function overlap(a: Scope, b: Scope): boolean {
+  if (a === "app" || b === "app") return true;
+
+  return a.some((mode) => b.includes(mode));
+}
 
 /**
  * One thing the user can do from the keyboard, as plain data.
@@ -114,6 +126,9 @@ const TEXT_LINES = new Set([
   "password",
 ]);
 
+// The keys that press a button or follow a link
+const PRESS_KEYS = new Set(["Enter", "NumpadEnter", "Space"]);
+
 // The keys that move between lines, which one line has no use for
 const BETWEEN_LINES = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown"]);
 
@@ -158,13 +173,18 @@ function isTextLine(target: FocusTarget): boolean {
  * Whether the focused element needs a key press for itself. A field
  * takes every single key, except that one line of text lets the keys
  * that move between lines through; a slider takes the keys that move
- * it. A binding with `Mod` gets through to the keymap either way.
+ * it; a button or a link the keys that press it. A binding with `Mod`
+ * gets through to the keymap either way.
  */
 export function claims(target: FocusTarget, binding: Binding): boolean {
   if (binding.mod) return false;
 
   if (isTextLine(target)) return !BETWEEN_LINES.has(binding.code);
   if (isTyping(target)) return true;
+
+  if (target.tagName === "BUTTON" || target.tagName === "A") {
+    return PRESS_KEYS.has(binding.code);
+  }
 
   const slider = target.tagName === "INPUT" && target.type === "range";
 
@@ -220,9 +240,7 @@ export class Keymap<App, Id extends string = string> {
 
   /** The commands of the app and of one mode, in keymap order. */
   inMode(mode: ModeId): Identified<App, Id>[] {
-    return this.commands.filter(
-      ({ scope }) => scope === "app" || scope === mode,
-    );
+    return this.commands.filter(({ scope }) => inScope(scope, mode));
   }
 
   /**
@@ -269,9 +287,7 @@ export class Keymap<App, Id extends string = string> {
 
     this.commands.forEach((a, i) => {
       for (const b of this.commands.slice(i + 1)) {
-        const together =
-          a.scope === b.scope || a.scope === "app" || b.scope === "app";
-        if (!together) continue;
+        if (!overlap(a.scope, b.scope)) continue;
 
         for (const binding of this.bindings.get(a.id)!) {
           const shared = this.bindings

@@ -1,7 +1,7 @@
 <!--
 @component
 The cheat sheet: every shortcut of the keymap, grouped by where it
-works. The group of the open mode is marked.
+works. The groups that work in the open mode are marked.
 -->
 <script lang="ts">
   import type { App } from "../shell/app";
@@ -10,7 +10,8 @@ works. The group of the open mode is marked.
   import { IconClear } from "../ui/icons";
   import Kbd from "../ui/Kbd.svelte";
   import { KEYMAP } from "./commands";
-  import { SCOPE_GROUPS } from "./scopes";
+  import { inScope } from "./keymap";
+  import { SCOPE_GROUPS, scopeKey } from "./scopes";
 
   interface Props {
     app: App;
@@ -21,11 +22,12 @@ works. The group of the open mode is marked.
   const WIDTH = 760;
 
   // Commands without a key are for the palette alone
-  const groups = SCOPE_GROUPS.map(({ scope, title }) => ({
+  const groups = SCOPE_GROUPS.map(({ key, scope, title }) => ({
+    key,
     scope,
     title,
     commands: KEYMAP.commands.filter(
-      (command) => command.scope === scope && command.keys.length > 0,
+      (command) => scopeKey(command.scope) === key && command.keys.length > 0,
     ),
   }));
 
@@ -44,8 +46,11 @@ works. The group of the open mode is marked.
   </header>
 
   <div class="groups">
-    {#each groups as { scope, title, commands } (scope)}
-      <section class="group" class:current={scope === app.shell.state.mode}>
+    {#each groups as { key, scope, title, commands } (key)}
+      <section
+        class="group"
+        class:current={scope !== "app" && inScope(scope, app.shell.state.mode)}
+      >
         <h3 class="name">{title}</h3>
 
         <dl class="rows">

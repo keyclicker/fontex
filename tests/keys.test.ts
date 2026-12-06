@@ -20,8 +20,9 @@ import {
   type KeyPress,
   leavesField,
 } from "../src/keys/keymap";
-import { SCOPE_GROUPS } from "../src/keys/scopes";
+import { SCOPE_GROUPS, scopeKey } from "../src/keys/scopes";
 import type { App } from "../src/shell/app";
+import { type ModeId, MODES } from "../src/shell/shell.svelte";
 
 // ---------------------------------------------------------------------
 // Fixtures
@@ -52,6 +53,7 @@ function element(tagName: string, type?: string, inside?: string): FocusTarget {
 
 const BODY = element("BODY");
 const BUTTON = element("BUTTON");
+const LINK = element("A");
 const TEXT = element("INPUT", "text");
 const SEARCH = element("INPUT", "search");
 const NUMBER = element("INPUT", "number");
@@ -274,21 +276,26 @@ describe("Keymap", () => {
   const keymap = new Keymap<Fake>([
     command("theme", "Shift+T"),
     command("palette", "Mod+K", { inDialogs: true }),
-    command("lists", "L", { scope: "library" }),
-    command("split", "S", { scope: "inspect" }),
+    command("lists", "L", { scope: ["library"] }),
+    command("open", "Enter", { scope: ["library"] }),
+    command("split", "S", { scope: ["versus", "glyphs"] }),
     command("solo", "X", {
-      scope: "inspect",
+      scope: ["versus", "glyphs"],
       enabled: (app) => app.overlaid,
     }),
-    command("larger", "]", { scope: "inspect", repeat: true }),
-    command("next", "ArrowDown", { scope: "library", repeat: true }),
+    command("show", "Z", { scope: ["specimen"] }),
+    command("larger", "]", {
+      scope: ["specimen", "versus", "glyphs"],
+      repeat: true,
+    }),
+    command("next", "ArrowDown", { scope: ["library"], repeat: true }),
   ]);
 
-  /** The id of the command a press runs in Inspect, or in `mode`. */
+  /** The id of the command a press runs in Versus, or in `mode`. */
   function found(
     stroke: KeyPress,
     target: FocusTarget | null = BODY,
-    mode: "inspect" | "library" = "inspect",
+    mode: ModeId = "versus",
     app: Fake = { overlaid: true },
   ): string | undefined {
     return keymap.find(stroke, { app, mode, target, mac: false })?.id;
@@ -303,18 +310,24 @@ describe("Keymap", () => {
     expect(found(press("KeyQ"))).toBeUndefined();
   });
 
-  it("keeps a mode's commands to that mode", () => {
+  it("keeps a mode's commands to the modes it names", () => {
     expect(found(press("KeyL"))).toBeUndefined();
     expect(found(press("KeyL"), BODY, "library")).toBe("lists");
 
     expect(found(press("KeyS"), BODY, "library")).toBeUndefined();
+    expect(found(press("KeyS"), BODY, "specimen")).toBeUndefined();
+    expect(found(press("KeyS"), BODY, "glyphs")).toBe("split");
     expect(found(press("KeyT", "shift"), BODY, "library")).toBe("theme");
+
+    for (const mode of ["specimen", "versus", "glyphs"] as const) {
+      expect(found(press("BracketRight"), BODY, mode)).toBe("larger");
+    }
   });
 
   it("skips a command that isn't enabled", () => {
     expect(found(press("KeyX"))).toBe("solo");
     expect(
-      found(press("KeyX"), BODY, "inspect", { overlaid: false }),
+      found(press("KeyX"), BODY, "versus", { overlaid: false }),
     ).toBeUndefined();
   });
 
@@ -335,6 +348,14 @@ describe("Keymap", () => {
     expect(found(press("ArrowDown"), SEARCH, "library")).toBe("next");
 
     expect(found(press("KeyL"), RANGE, "library")).toBe("lists");
+  });
+
+  it("leaves a button the keys that press it", () => {
+    expect(found(press("Enter"), BODY, "library")).toBe("open");
+    expect(found(press("Enter"), BUTTON, "library")).toBeUndefined();
+    expect(found(press("Enter"), LINK, "library")).toBeUndefined();
+
+    expect(found(press("KeyL"), BUTTON, "library")).toBe("lists");
   });
 
   it("repeats only what asks for it", () => {
@@ -363,14 +384,19 @@ describe("Keymap", () => {
   it("reports commands that would fight over a key", () => {
     const clashing = new Keymap<Fake>([
       command("theme", "Shift+T"),
-      command("tint", "Shift+T", { scope: "inspect" }),
-      command("lists", "L", { scope: "library" }),
-      command("link", "L", { scope: "inspect" }),
+      command("tint", "Shift+T", { scope: ["versus"] }),
+      command("lists", "L", { scope: ["library"] }),
+      command("link", "L", { scope: ["specimen", "versus"] }),
+      command("show", "Z", { scope: ["specimen"] }),
+      command("solo", "Z", { scope: ["versus", "glyphs"] }),
+      command("edit", "N", { scope: ["specimen", "versus"] }),
+      command("pick", "N", { scope: ["versus", "glyphs"] }),
     ]);
 
-    // Two modes are never open together: `L` is free in each
+    // Two modes are never open together: `L` and `Z` are free in each
     expect(clashing.conflicts()).toEqual([
       { ids: ["theme", "tint"], keys: "Shift+T" },
+      { ids: ["edit", "pick"], keys: "N" },
     ]);
   });
 
@@ -415,9 +441,11 @@ describe("COMMANDS", () => {
 
   it("keeps Enter, Space and Tab for the controls", () => {
     for (const { id, keys } of bindings) {
-      const { code } = parseBinding(keys);
+      const binding = parseBinding(keys);
 
-      expect(code, `${id}: ${keys}`).not.toMatch(/^(Enter|Space|Tab)$/);
+      // Enter opens a font, unless a focused control presses with it
+      expect(binding.code, `${id}: ${keys}`).not.toMatch(/^(Space|Tab)$/);
+      if (binding.code === "Enter") expect(claims(BUTTON, binding)).toBe(true);
     }
   });
 
@@ -477,7 +505,7 @@ describe("COMMANDS", () => {
   it("opens the modes and the inspector with the same keys everywhere", () => {
     const app = {} as App;
 
-    for (const mode of ["library", "inspect"] as const) {
+    for (const { id: mode } of MODES) {
       const found = (code: string, ...held: Modifier[]): string | undefined =>
         KEYMAP.find(press(code, ...held), {
           app,
@@ -487,7 +515,9 @@ describe("COMMANDS", () => {
         })?.id;
 
       expect(found("KeyQ")).toBe("app.library");
-      expect(found("KeyW")).toBe("app.inspect");
+      expect(found("KeyW")).toBe("app.specimen");
+      expect(found("KeyE")).toBe("app.versus");
+      expect(found("KeyR")).toBe("app.glyphs");
       expect(found("KeyI", "shift")).toBe("app.inspector");
     }
 
@@ -503,16 +533,14 @@ describe("COMMANDS", () => {
   });
 
   it("runs a letter shortcut under a Cyrillic layout", () => {
-    const app = {
-      inspect: { state: { compare: "overlay" } },
-    } as unknown as App;
+    const app = { inspect: { overlaid: true } } as unknown as App;
 
     // `ч` on a Ukrainian layout, `X` on a US one
     const stroke = { ...press("KeyX"), key: "ч" };
 
     const command = KEYMAP.find(stroke, {
       app,
-      mode: "inspect",
+      mode: "versus",
       target: BODY,
       mac: false,
     });
@@ -559,16 +587,16 @@ describe("README", () => {
 
   /** The shortcut tables, one per scope, as the README holds them. */
   function tables(): string {
-    const blocks = SCOPE_GROUPS.map(({ scope, title }) => {
-      const rows = COMMANDS.filter((command) => command.scope === scope).map(
-        ({ id, title }) => {
-          const keys = KEYMAP.caps(id, false)
-            .map((caps) => `\`${caps.join("+")}\``)
-            .join(" or ");
+    const blocks = SCOPE_GROUPS.map(({ key, title }) => {
+      const rows = COMMANDS.filter(
+        (command) => scopeKey(command.scope) === key,
+      ).map(({ id, title }) => {
+        const keys = KEYMAP.caps(id, false)
+          .map((caps) => `\`${caps.join("+")}\``)
+          .join(" or ");
 
-          return `| ${keys} | ${title} |`;
-        },
-      );
+        return `| ${keys} | ${title} |`;
+      });
 
       return [`**${title}**`, "", "| Keys | What |", "| --- | --- |", ...rows];
     });

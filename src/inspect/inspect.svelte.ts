@@ -1,6 +1,6 @@
 /**
- * Inspect mode state: the two variants, A and B, how they are compared,
- * and the store that mutates and persists them.
+ * The state of fonts A and B, which Specimen, Versus and Glyphs show
+ * three ways, and the store that mutates and persists it.
  */
 
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
@@ -28,19 +28,23 @@ import { DEFAULT_TEXT } from "./samples";
 export type VariantId = "a" | "b";
 export const VARIANT_IDS: readonly VariantId[] = ["a", "b"];
 
-/** How A and B are compared: not at all, side by side, or overlaid. */
-export type CompareMode = "off" | "split" | "overlay";
+/**
+ * The modes that show the store, each a view of the same A and B:
+ * one font's text, A against B in text, A against B by character.
+ */
+export type InspectMode = "specimen" | "versus" | "glyphs";
+
+/** How Versus and Glyphs lay A and B out: side by side, or overlaid. */
+export type CompareMode = "split" | "overlay";
 export type SplitDirection = "columns" | "rows";
 export type OverlayStyle = "tint" | "difference";
 
 /**
- * What the stage lays out: one of the overlay styles, the mode, or
- * one variant alone in the overlay's place, natively drawn.
+ * How the stage lays the variants out: one alone, as Specimen shows
+ * it; split; one of the overlay styles; or one variant alone in the
+ * overlay's place, natively drawn.
  */
-export type StageView = "off" | "split" | OverlayStyle | "solo";
-
-/** What the stage shows: the sample text, or every character. */
-export type StageContent = "text" | "characters";
+export type StageLayout = "single" | "split" | OverlayStyle | "solo";
 
 /**
  * Which characters the character view lists while A and B draw with
@@ -78,7 +82,6 @@ export interface Variant {
 export interface InspectState {
   version: typeof STATE_VERSION;
   text: string;
-  content: StageContent;
   /** What the character view lists. */
   characters: CharacterFilter;
   compare: CompareMode;
@@ -113,11 +116,11 @@ export interface Notice {
   failed: boolean;
 }
 
-const STATE_VERSION = 7;
+const STATE_VERSION = 8;
 const STORAGE_KEY = "fontex:inspect";
 
 /**
- * The family a fresh Inspect shows, and where a variant goes whose
+ * The family a fresh store shows, and where a variant goes whose
  * saved family can't be had: the curated Inter. It comes over the
  * network once, then from the font cache.
  */
@@ -170,9 +173,8 @@ function defaultState(): InspectState {
   return {
     version: STATE_VERSION,
     text: DEFAULT_TEXT,
-    content: "text",
     characters: "all",
-    compare: "off",
+    compare: "split",
     split: "columns",
     overlay: "tint",
     align: "natural",
@@ -208,8 +210,9 @@ export function loadInspectState(): InspectState | null {
 // ---------------------------------------------------------------------
 
 /**
- * Owns the Inspect state. Every write goes through a method here;
- * components read `state` and the getters, which are reactive.
+ * Owns the state of A and B. Every write goes through a method here;
+ * components read `state` and the getters, which are reactive. What
+ * the getters say about the screen follows the mode showing the store.
  *
  * A variant names its family by catalog id. Loading one takes a
  * moment: until it is here the variant keeps showing what it had, and
@@ -227,6 +230,9 @@ export class InspectStore {
    * quick look, so it isn't saved.
    */
   solo: VariantId | null = $state(null);
+
+  /** The variant Specimen shows. Not saved: Specimen opens on A. */
+  specimen: VariantId = $state("a");
 
   /** Variant → id of the family on its way to it. */
   readonly loading: Partial<Record<VariantId, string>> = $state({});
@@ -248,10 +254,16 @@ export class InspectStore {
 
   private readonly save = createSaver(STORAGE_KEY, () => this.state);
 
-  /** Starts loading the fonts `saved` names, or the default font. */
+  /**
+   * Starts loading the fonts `saved` names, or the default font.
+   *
+   * @param shown - The mode showing the store; `null` while another
+   *   mode is on screen.
+   */
   constructor(
     private readonly fonts: Fonts,
     saved: InspectState | null,
+    private readonly shown: () => InspectMode | null,
   ) {
     this.state = $state(saved ?? defaultState());
 
@@ -260,22 +272,38 @@ export class InspectStore {
 
   // --- Reads ---------------------------------------------------------
 
-  /** Whether A and B are both on screen. */
-  get comparing(): boolean {
-    return this.state.compare !== "off";
+  /** The mode showing the store, if one is. */
+  get mode(): InspectMode | null {
+    return this.shown();
   }
 
-  get view(): StageView {
+  /** Whether A and B are both on screen: in Versus and in Glyphs. */
+  get comparing(): boolean {
+    return this.mode === "versus" || this.mode === "glyphs";
+  }
+
+  /** Whether A and B are on screen on top of each other. */
+  get overlaid(): boolean {
+    return this.comparing && this.state.compare === "overlay";
+  }
+
+  get layout(): StageLayout {
     const { compare, overlay } = this.state;
 
-    if (compare !== "overlay") return compare;
+    if (!this.comparing) return "single";
+    if (compare === "split") return "split";
 
     return this.solo ? "solo" : overlay;
   }
 
-  /** How the sample is aligned: each variant on its own unless both show. */
+  /** The variant on screen by itself: Specimen's, or one solo. */
+  get alone(): VariantId | null {
+    return this.comparing ? this.solo : this.specimen;
+  }
+
+  /** How the sample is aligned: each variant on its own but in Versus. */
   get alignment(): AlignMode {
-    return this.comparing ? this.state.align : "natural";
+    return this.mode === "versus" ? this.state.align : "natural";
   }
 
   /**
@@ -298,9 +326,11 @@ export class InspectStore {
     return (id === "b" && this.matchedSize) || this.state.variants[id].size;
   }
 
-  /** The variants on screen. */
+  /** The variants on screen: none while no mode shows the store. */
   get visible(): readonly VariantId[] {
-    return this.comparing ? VARIANT_IDS : VARIANT_IDS.slice(0, 1);
+    if (this.comparing) return VARIANT_IDS;
+
+    return this.mode ? [this.specimen] : [];
   }
 
   /** Axis tags of the fonts on screen, in first-seen order. */
@@ -491,11 +521,6 @@ export class InspectStore {
     this.save();
   }
 
-  setContent(content: StageContent): void {
-    this.state.content = content;
-    this.save();
-  }
-
   setCharacters(filter: CharacterFilter): void {
     this.state.characters = filter;
     this.save();
@@ -506,6 +531,11 @@ export class InspectStore {
     const next = CHARACTER_FILTERS.indexOf(this.state.characters) + 1;
 
     this.setCharacters(CHARACTER_FILTERS[next % CHARACTER_FILTERS.length]);
+  }
+
+  /** Put a variant on Specimen. */
+  setSpecimen(id: VariantId): void {
+    this.specimen = id;
   }
 
   setCompare(mode: CompareMode): void {
@@ -530,7 +560,7 @@ export class InspectStore {
    * again when that variant is the one alone already.
    */
   toggleSolo(id: VariantId): void {
-    if (this.state.compare !== "overlay") return;
+    if (!this.overlaid) return;
 
     this.solo = this.solo === id ? null : id;
   }
@@ -726,8 +756,8 @@ export class InspectStore {
 
   /**
    * Put a family on one variant from outside the panel, e.g. from
-   * the Library. B gets it alone, with the comparison switched on;
-   * A shares it with B while the font knob is linked.
+   * the Library. B gets it alone; A shares it with B while the font
+   * knob is linked.
    */
   openFont(id: VariantId, familyId: string): Promise<void> {
     if (id === "b") this.separateFont();
@@ -735,13 +765,8 @@ export class InspectStore {
     return this.pickFont(id, familyId);
   }
 
-  /**
-   * Give B a font knob of its own: the comparison on, the family
-   * unlinked.
-   */
+  /** Give B a font knob of its own: the family unlinked. */
   separateFont(): void {
-    if (!this.comparing) this.state.compare = "split";
-
     this.state.links[FONT_KEY] = false;
     this.save();
   }
@@ -839,7 +864,7 @@ export class InspectStore {
 
   /**
    * Load the fonts the saved variants name. A variant whose family
-   * can't be had goes to the default one, as a fresh Inspect starts.
+   * can't be had goes to the default one, as a fresh store starts.
    */
   private async restore(): Promise<void> {
     const wanted = new Map<string, VariantId[]>();

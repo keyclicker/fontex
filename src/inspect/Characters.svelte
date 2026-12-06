@@ -1,7 +1,7 @@
 <!--
 @component
-The character view of the stage: every character the fonts on screen
-cover, as plain DOM text in the real fonts, grouped by Unicode block.
+The stage of Glyphs: every character the fonts on screen cover, as
+plain DOM text in the real fonts, grouped by Unicode block.
 
 A cell of the grid holds one character, drawn once per variant on
 screen, and its code point. The drawings sit as A and B are compared:
@@ -91,7 +91,7 @@ characters scrolls like a small one.
   );
 
   // A split draws the two variants apart, in the direction it is set to
-  const apart = $derived(store.view === "split" ? store.state.split : null);
+  const apart = $derived(store.layout === "split" ? store.state.split : null);
 
   const box = $derived(Math.max(MIN_BOX, Math.round(size * 1.5)));
   const line = $derived(Math.round(size * 1.4));
@@ -342,9 +342,9 @@ characters scrolls like a small one.
 
 <div
   class="characters"
-  data-view={store.view}
+  data-layout={store.layout}
   data-apart={apart}
-  data-solo={store.solo}
+  data-alone={store.alone}
   bind:clientWidth={width}
   {@attach styled(gridStyle)}
 >
@@ -648,31 +648,31 @@ characters scrolls like a small one.
 
   /* --- Overlay: tint ------------------------------------------------ */
 
-  .characters[data-view="tint"] .glyph[data-variant="a"] {
+  .characters[data-layout="tint"] .glyph[data-variant="a"] {
     color: var(--variant-a);
   }
 
-  .characters[data-view="tint"] .glyph[data-variant="b"] {
+  .characters[data-layout="tint"] .glyph[data-variant="b"] {
     color: var(--variant-b);
     mix-blend-mode: var(--tint-blend);
   }
 
   /* --- Overlay: difference ------------------------------------------ */
 
-  .characters[data-view="difference"] .glyph[data-variant="b"] {
+  .characters[data-layout="difference"] .glyph[data-variant="b"] {
     mix-blend-mode: difference;
   }
 
   /* Blended, the other variant's glyph says enough */
-  .characters:is([data-view="tint"], [data-view="difference"])
+  .characters:is([data-layout="tint"], [data-layout="difference"])
     .glyph[data-missing] {
     display: none;
   }
 
   /* --- One alone, in the overlay's place ---------------------------- */
 
-  .characters[data-view="solo"][data-solo="a"] .glyph[data-variant="b"],
-  .characters[data-view="solo"][data-solo="b"] .glyph[data-variant="a"] {
+  .characters[data-layout="solo"][data-alone="a"] .glyph[data-variant="b"],
+  .characters[data-layout="solo"][data-alone="b"] .glyph[data-variant="a"] {
     visibility: hidden;
   }
 </style>
