@@ -85,42 +85,54 @@ describe("characterRows", () => {
       coverage([0x42, 0x44]),
     ];
 
-    it("keeps those both fonts have", () => {
-      expect(sketch(characterRows(pair, 8, "both"))).toEqual([
+    it("keeps those every font has", () => {
+      expect(sketch(characterRows(pair, 8, "common"))).toEqual([
         "# Basic Latin 2",
         "BC",
       ]);
     });
 
-    it("keeps those only A has, then those only B has", () => {
-      expect(sketch(characterRows(pair, 8, "only-a"))).toEqual([
-        "# Basic Latin 1",
-        "A",
+    it("keeps those some font lacks", () => {
+      expect(sketch(characterRows(pair, 8, "gaps"))).toEqual([
+        "# Basic Latin 2",
+        "AD",
         "# Cyrillic 1",
         "А",
-      ]);
-
-      expect(sketch(characterRows(pair, 8, "only-b"))).toEqual([
-        "# Basic Latin 1",
-        "D",
       ]);
     });
 
     it("counts, per font, only the characters a heading lists", () => {
-      const [heading] = characterRows(pair, 8, "only-a");
+      const [heading] = characterRows(pair, 8, "gaps");
 
-      expect(heading).toMatchObject({ listed: 1, counts: [1, 0] });
+      expect(heading).toMatchObject({ listed: 2, counts: [1, 1] });
+    });
+
+    it("weighs three fonts alike", () => {
+      // A: A B C; B: B C; C: C D
+      const three = [
+        coverage([0x41, 0x43]),
+        coverage([0x42, 0x43]),
+        coverage([0x43, 0x44]),
+      ];
+
+      expect(sketch(characterRows(three, 8, "common"))).toEqual([
+        "# Basic Latin 1",
+        "C",
+      ]);
+      expect(sketch(characterRows(three, 8, "gaps"))).toEqual([
+        "# Basic Latin 3",
+        "ABD",
+      ]);
     });
 
     it("lists nothing when no character passes", () => {
       const same = [coverage([0x41, 0x43]), coverage([0x41, 0x43])];
 
-      expect(characterRows(same, 8, "only-a")).toEqual([]);
-      expect(characterRows(same, 8, "only-b")).toEqual([]);
+      expect(characterRows(same, 8, "gaps")).toEqual([]);
     });
 
     it("lets one font through whatever the filter", () => {
-      const rows = characterRows([coverage([0x41, 0x42])], 8, "only-b");
+      const rows = characterRows([coverage([0x41, 0x42])], 8, "gaps");
 
       expect(sketch(rows)).toEqual(["# Basic Latin 2", "AB"]);
     });
@@ -165,46 +177,50 @@ describe("characterRows", () => {
 });
 
 describe("keeps", () => {
-  it("sorts two fonts' characters by who has them", () => {
+  it("sorts the fonts' characters by whether every one has them", () => {
     expect(keeps("all", 0b01, 2)).toBe(true);
-    expect(keeps("both", 0b11, 2)).toBe(true);
-    expect(keeps("both", 0b10, 2)).toBe(false);
-    expect(keeps("only-a", 0b01, 2)).toBe(true);
-    expect(keeps("only-a", 0b11, 2)).toBe(false);
-    expect(keeps("only-b", 0b10, 2)).toBe(true);
-    expect(keeps("only-b", 0b01, 2)).toBe(false);
+    expect(keeps("common", 0b11, 2)).toBe(true);
+    expect(keeps("common", 0b10, 2)).toBe(false);
+    expect(keeps("gaps", 0b01, 2)).toBe(true);
+    expect(keeps("gaps", 0b11, 2)).toBe(false);
+
+    expect(keeps("common", 0b111, 3)).toBe(true);
+    expect(keeps("gaps", 0b101, 3)).toBe(true);
   });
 });
 
 describe("filterCounts", () => {
   it("counts what each filter keeps", () => {
-    const counts = filterCounts(
+    const counts = filterCounts([
       coverage([0x41, 0x43], [0x410, 0x410]),
       coverage([0x42, 0x44]),
-    );
+    ]);
 
-    expect(counts).toEqual({ all: 5, both: 2, "only-a": 2, "only-b": 1 });
+    expect(counts).toEqual({ all: 5, common: 2, gaps: 3 });
   });
 
   it("sums overlaps across ranges that cut each other", () => {
     // A: 0-9, 20-29; B: 5-24, 28-40
-    const counts = filterCounts(
+    const counts = filterCounts([
       coverage([0, 9], [20, 29]),
       coverage([5, 24], [28, 40]),
-    );
+    ]);
 
     // Shared: 5-9, 20-24, 28-29
-    expect(counts.both).toBe(12);
+    expect(counts.common).toBe(12);
     expect(counts.all).toBe(20 + 33 - 12);
   });
 
-  it("agrees with the rows on a large pair", () => {
-    const a = coverage([0x20, 0x24f], [0x4e00, 0x9fff]);
-    const b = coverage([0x20, 0x7e], [0x400, 0x4ff], [0x9000, 0xa000]);
-    const counts = filterCounts(a, b);
+  it("agrees with the rows on three large fonts", () => {
+    const fonts = [
+      coverage([0x20, 0x24f], [0x4e00, 0x9fff]),
+      coverage([0x20, 0x7e], [0x400, 0x4ff], [0x9000, 0xa000]),
+      coverage([0x30, 0x39], [0x9500, 0x9600]),
+    ];
+    const counts = filterCounts(fonts);
 
-    for (const filter of ["all", "both", "only-a", "only-b"] as const) {
-      const listed = characterRows([a, b], 32, filter).reduce(
+    for (const filter of ["all", "common", "gaps"] as const) {
+      const listed = characterRows(fonts, 32, filter).reduce(
         (sum, row) => sum + (row.kind === "block" ? row.listed : 0),
         0,
       );
@@ -213,13 +229,11 @@ describe("filterCounts", () => {
     }
   });
 
-  it("is all zeros for two empty fonts", () => {
-    expect(filterCounts(coverage(), coverage())).toEqual({
-      all: 0,
-      both: 0,
-      "only-a": 0,
-      "only-b": 0,
-    });
+  it("is all zeros for empty fonts, or none", () => {
+    const zeros = { all: 0, common: 0, gaps: 0 };
+
+    expect(filterCounts([coverage(), coverage()])).toEqual(zeros);
+    expect(filterCounts([])).toEqual(zeros);
   });
 });
 

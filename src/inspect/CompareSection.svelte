@@ -1,12 +1,11 @@
 <!--
 @component
-The Compare section of the panel: how Versus and Glyphs lay A and B
-out, split or overlaid, and the options of each.
+The Compare section of the panel: how Compare and Characters lay the
+visible layers out, split or overlaid, and the options of each.
 -->
 <script lang="ts">
   import { shortcut } from "../keys/commands";
-  import IconButton from "../ui/IconButton.svelte";
-  import { IconColumns, IconRows, IconSwap } from "../ui/icons";
+  import { IconColumns, IconRows } from "../ui/icons";
   import PanelSection from "../ui/PanelSection.svelte";
   import Segmented, { type Segment } from "../ui/Segmented.svelte";
   import type {
@@ -56,39 +55,27 @@ out, split or overlaid, and the options of each.
 
   const SPLIT_HINTS: Record<SplitDirection, string> = {
     columns:
-      "A left, B right. " +
-      "A stage too narrow for two columns shows rows instead.",
-    rows: "A above B, each at the full width of the stage.",
+      "A column per layer, the top one left. " +
+      "A stage too narrow for columns shows rows instead.",
+    rows: "A row per layer, the top one first, each at the full width.",
   };
 
   const OVERLAY_HINTS: Record<OverlayStyle, string> = {
     tint:
-      "A warm, B cool; where they agree the ink goes neutral. " +
-      "Blending may switch text to grayscale antialiasing.",
+      "Each layer in its colour, the top one on top; where they agree " +
+      "the ink darkens. Blending may switch text to grayscale " +
+      "antialiasing; a layer alone is drawn as it is.",
     difference:
-      "Only pixels that differ light up. " +
+      "The top two visible layers: only pixels that differ light up. " +
       "Blending may switch text to grayscale antialiasing.",
   };
 
-  const SOLO_HINT =
-    `${shortcut("inspect.solo-a")} shows A alone, ` +
-    `${shortcut("inspect.solo-b")} B alone, natively drawn; ` +
-    "the same key again brings the overlay back. " +
-    "So does a click on a label above the text.";
+  const EYE_HINT =
+    `Hide layers with their eye, or ${shortcut("inspect.visible")} for ` +
+    "the selected one.";
 </script>
 
 <PanelSection title="Compare" {open} {ontoggle}>
-  {#snippet actions()}
-    <IconButton
-      icon={IconSwap}
-      label="Swap A and B"
-      size="sm"
-      keys={shortcut("inspect.swap")}
-      disabled={!store.swappable}
-      onclick={() => store.swap()}
-    />
-  {/snippet}
-
   <Segmented
     label="Compare"
     segments={MODES}
@@ -112,7 +99,7 @@ out, split or overlaid, and the options of each.
       onchange={(style) => store.setOverlay(style)}
     />
     <p class="hint">{OVERLAY_HINTS[store.state.overlay]}</p>
-    <p class="hint">{SOLO_HINT}</p>
+    <p class="hint">{EYE_HINT}</p>
   {/if}
 </PanelSection>
 

@@ -41,8 +41,7 @@ function broken(
 
   const { ends, long } = breakLines(
     sample.paragraphs,
-    a,
-    b,
+    [a, b],
     room,
     mode !== "lines",
   );
@@ -168,7 +167,7 @@ describe("breakLines", () => {
     ]);
   });
 
-  it("breaks for the wider variant, in both", () => {
+  it("breaks for the widest layer, in every one", () => {
     // Fits A at 10px a character; B, at 15px, takes a word less
     expect(broken("aaa bbb ccc", "lines", 120).lines).toEqual([["aaa bbb ccc"]]);
     expect(broken("aaa bbb ccc", "lines", 120, 15).lines).toEqual([
@@ -176,7 +175,7 @@ describe("breakLines", () => {
     ]);
   });
 
-  it("packs each variant's own widths in Lines, the wider in slots", () => {
+  it("packs each layer's own widths in Lines, the widest in slots", () => {
     const a = [60, 30];
     const b = [30, 60];
 
@@ -186,8 +185,22 @@ describe("breakLines", () => {
     ];
 
     // 90px either way as lines; 120px as slots of the wider
-    expect(breakLines([units], a, b, 100, false).ends).toEqual([, true]);
-    expect(breakLines([units], a, b, 100, true).ends).toEqual([true, true]);
+    expect(breakLines([units], [a, b], 100, false).ends).toEqual([, true]);
+    expect(breakLines([units], [a, b], 100, true).ends).toEqual([true, true]);
+  });
+
+  it("breaks for any of three layers", () => {
+    const units = [
+      { text: 0, head: true },
+      { text: 1, head: true },
+    ];
+
+    // Two fit in A and B; C's second word overflows
+    const fit = [[40, 40], [40, 40], [40, 40]];
+    const over = [[40, 40], [40, 40], [40, 70]];
+
+    expect(breakLines([units], fit, 100, false).ends).toEqual([, true]);
+    expect(breakLines([units], over, 100, false).ends).toEqual([true, true]);
   });
 
   it("ends the last line of every paragraph", () => {
@@ -225,7 +238,7 @@ describe("brokenText", () => {
     const sample = cut("aaa bbb\n\nccc", "lines");
     const widths = [40, 30, 0, 30];
 
-    const { ends } = breakLines(sample.paragraphs, widths, widths, 50, false);
+    const { ends } = breakLines(sample.paragraphs, [widths, widths], 50, false);
 
     expect(brokenText(sample, ends)).toEqual(["aaa \nbbb\n", "\n", "ccc\n"]);
   });

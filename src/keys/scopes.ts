@@ -9,7 +9,7 @@ export interface ScopeGroup {
   /** Tells the groups apart: `app`, or the modes joined by spaces. */
   key: string;
   scope: Scope;
-  /** E.g. `Everywhere`, `Library`, `Versus and Glyphs`. */
+  /** E.g. `Everywhere`, `Library`, `Compare and Characters`. */
   title: string;
 }
 

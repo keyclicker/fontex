@@ -1,6 +1,6 @@
 /**
- * The feature list of the A/B panel: the OpenType features of one
- * variant's font as rows, grouped so the ones people reach for come
+ * The feature list of the layers' panel: the OpenType features of one
+ * layer's font as rows, grouped so the ones people reach for come
  * first.
  */
 

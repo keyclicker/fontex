@@ -110,9 +110,10 @@ attention, or once they are set. A double click opens the family.
       <span class="toggle" class:set={pinned}>
         <IconButton
           icon={IconPin}
-          label={pinned ? "Unpin" : "Pin"}
+          label={store.pinLabel(family.id)}
           size="sm"
           pressed={pinned}
+          disabled={!store.canPin(family.id)}
           keys={selected ? shortcut("library.pin") : undefined}
           onclick={() => store.togglePin(family.id)}
         />

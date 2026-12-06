@@ -18,12 +18,12 @@ The font size knob, in CSS px.
 </script>
 
 <Knob {store} key={SIZE_KEY} title="Size" {keys}>
-  {#snippet lane(id, label)}
+  {#snippet control(id, label)}
     <Slider
       {label}
       {...SIZE_LIMITS}
       step={1}
-      value={store.state.variants[id].size}
+      value={store.layer(id)!.size}
       onchange={(size) => store.setSize(id, size)}
     />
   {/snippet}

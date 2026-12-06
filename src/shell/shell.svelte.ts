@@ -8,17 +8,17 @@ import type { InspectMode } from "../inspect/inspect.svelte";
 import { createSaver, loadSaved } from "../persist";
 import {
   type IconComponent,
-  IconGlyphs,
+  IconCharacters,
+  IconCompare,
+  IconFont,
   IconLibrary,
-  IconSpecimen,
-  IconVersus,
 } from "../ui/icons";
 
 // ---------------------------------------------------------------------
 // Model
 // ---------------------------------------------------------------------
 
-/** The Library, or one of the three views of fonts A and B. */
+/** The Library, or one of the three views of the layers. */
 export type ModeId = "library" | InspectMode;
 export type Theme = "light" | "dark";
 
@@ -35,9 +35,9 @@ export interface Mode {
 /** Every mode, in tab order. */
 export const MODES: readonly Mode[] = [
   { id: "library", label: "Library", icon: IconLibrary },
-  { id: "specimen", label: "Specimen", icon: IconSpecimen },
-  { id: "versus", label: "Versus", icon: IconVersus },
-  { id: "glyphs", label: "Glyphs", icon: IconGlyphs },
+  { id: "font", label: "Font", icon: IconFont },
+  { id: "compare", label: "Compare", icon: IconCompare },
+  { id: "characters", label: "Characters", icon: IconCharacters },
 ];
 
 /** Shell state that survives a reload. */
@@ -52,10 +52,10 @@ export interface ShellState {
   inspector: boolean;
 }
 
-const STATE_VERSION = 4;
+const STATE_VERSION = 5;
 const STORAGE_KEY = "fontex:shell";
 
-const DEFAULT_MODE: ModeId = "specimen";
+const DEFAULT_MODE: ModeId = "font";
 
 function defaultState(): ShellState {
   const dark = matchMedia("(prefers-color-scheme: dark)").matches;
@@ -93,7 +93,7 @@ export class Shell {
     this.paint();
   }
 
-  /** The mode showing fonts A and B, if one is. */
+  /** The mode showing the layers, if one is. */
   get inspectMode(): InspectMode | null {
     const { mode } = this.state;
 

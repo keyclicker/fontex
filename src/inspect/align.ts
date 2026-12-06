@@ -1,7 +1,7 @@
 /**
- * Alignment of A against B: how the sample is cut into units, where
- * the lines both variants share end, and what size matching makes of
- * a font size. Arithmetic only; `fit.ts` applies it to the stage.
+ * Alignment of the layers' texts: how the sample is cut into units,
+ * where the lines every layer shares end, and what size matching makes
+ * of a font size. Arithmetic only; `fit.ts` applies it to the stage.
  */
 
 import type { Metrics } from "../core";
@@ -11,20 +11,20 @@ import type { Metrics } from "../core";
 // ---------------------------------------------------------------------
 
 /**
- * How A's text is laid against B's.
+ * How the layers' texts are laid against each other.
  *
- * - `natural`: each variant flows and wraps on its own.
- * - `lines`: a line holds the same words in both, spaced as each font
- *   spaces them.
- * - `words`: a word starts at the same place in both.
- * - `letters`: a character sits in the same slot in both.
+ * - `natural`: each layer flows and wraps on its own.
+ * - `lines`: a line holds the same words in every layer, spaced as
+ *   each font spaces them.
+ * - `words`: a word starts at the same place in every layer.
+ * - `letters`: a character sits in the same slot in every layer.
  */
 export type AlignMode = "natural" | "lines" | "words" | "letters";
 
-/** A mode that lays A and B out together. */
+/** A mode that lays the layers out together. */
 export type SharedAlign = Exclude<AlignMode, "natural">;
 
-/** The height size matching makes equal in A and B. */
+/** The height size matching makes equal in every layer. */
 export type SizeMatch = "off" | "x-height" | "cap-height";
 
 /** A piece of the sample that is placed as one. */
@@ -59,9 +59,10 @@ export interface Lines {
 
 /**
  * The most units a mode lays out. In Words and Letters a unit is an
- * element, and past these a knob drag drops frames: the sample is cut
- * at the last word that fits. Lines draws a paragraph as one run of
- * text, and takes it all.
+ * element in every layer, and past these a knob drag over the most
+ * layers there can be drops frames: the sample is cut at the last word
+ * that fits. Lines draws a paragraph as one run of text, and takes it
+ * all.
  */
 export const UNIT_LIMIT: Record<SharedAlign, number> = {
   lines: Infinity,
@@ -145,57 +146,55 @@ export function cut(text: string, mode: SharedAlign): Cut {
 // ---------------------------------------------------------------------
 
 /**
- * Break the sample into lines that A and B share: a line ends where
- * the next word would overflow it in either variant.
+ * Break the sample into lines that every layer shares: a line ends
+ * where the next word would overflow it in any of them.
  *
  * A word too wide for a line is placed unit by unit; a single unit
  * too wide is `long`, and takes lines of its own.
  *
  * @param paragraphs - The units, as {@link cut} returns them.
- * @param a - Width of each of {@link Cut.texts} in A, in CSS px.
- * @param b - The same in B.
+ * @param widths - One list per layer: the width of each of
+ *   {@link Cut.texts} in its font, in CSS px.
  * @param room - Width of a line.
- * @param slots - A unit takes the wider of its two widths in both
- *   variants (Words, Letters). Without, each variant packs its own
- *   widths (Lines).
+ * @param slots - A unit takes the widest of its widths in every layer
+ *   (Words, Letters). Without, each layer packs its own widths
+ *   (Lines).
  */
 export function breakLines(
   paragraphs: readonly (readonly Unit[])[],
-  a: ArrayLike<number>,
-  b: ArrayLike<number>,
+  widths: readonly ArrayLike<number>[],
   room: number,
   slots: boolean,
 ): Lines {
   const ends: boolean[] = [];
   const long: boolean[] = [];
 
-  /** What a unit adds to a line of A and of B. */
-  const widths = ({ text }: Unit): [number, number] => {
-    const slot = Math.max(a[text], b[text]);
+  /** What a unit adds to a line of each layer. */
+  const added = ({ text }: Unit): number[] => {
+    const own = widths.map((layer) => layer[text]);
+    const slot = Math.max(...own);
 
-    return slots ? [slot, slot] : [a[text], b[text]];
+    return slots ? own.map(() => slot) : own;
   };
 
-  // Width of the line being filled, in each variant; `open` once it
-  // holds a unit
-  let usedA = 0;
-  let usedB = 0;
+  // Width of the line being filled, in each layer; `open` once it holds
+  // a unit
+  let used = widths.map(() => 0);
   let open = false;
 
-  const fits = (moreA: number, moreB: number): boolean =>
-    usedA + moreA <= room && usedB + moreB <= room;
+  const fits = (more: readonly number[]): boolean =>
+    used.every((width, i) => width + more[i] <= room);
 
   /** End the line before unit `i`, if one is being filled. */
   const wrap = (i: number): void => {
     if (open) ends[i - 1] = true;
 
-    usedA = usedB = 0;
+    used = used.map(() => 0);
     open = false;
   };
 
-  const place = (moreA: number, moreB: number): void => {
-    usedA += moreA;
-    usedB += moreB;
+  const place = (more: readonly number[]): void => {
+    used = used.map((width, i) => width + more[i]);
     open = true;
   };
 
@@ -204,37 +203,35 @@ export function breakLines(
   for (const units of paragraphs) {
     const last = first + units.length;
 
-    for (let i = first; i < last; ) {
+    for (let i = first; i < last;) {
       // The word: this unit, and the ones after it that start none
       let next = i + 1;
       while (next < last && !units[next - first].head) next++;
 
-      let wordA = 0;
-      let wordB = 0;
+      let word = widths.map(() => 0);
 
       for (let unit = i; unit < next; unit++) {
-        const [moreA, moreB] = widths(units[unit - first]);
+        const more = added(units[unit - first]);
 
-        wordA += moreA;
-        wordB += moreB;
+        word = word.map((width, n) => width + more[n]);
       }
 
-      if (!fits(wordA, wordB)) wrap(i);
+      if (!fits(word)) wrap(i);
 
-      if (fits(wordA, wordB)) {
-        place(wordA, wordB);
+      if (fits(word)) {
+        place(word);
         i = next;
         continue;
       }
 
       // Wider than a whole line: break it wherever it has to
       for (; i < next; i++) {
-        const [moreA, moreB] = widths(units[i - first]);
+        const more = added(units[i - first]);
 
-        if (!fits(moreA, moreB)) wrap(i);
+        if (!fits(more)) wrap(i);
 
-        if (fits(moreA, moreB)) {
-          place(moreA, moreB);
+        if (fits(more)) {
+          place(more);
         } else {
           long[i] = true;
           ends[i] = true;

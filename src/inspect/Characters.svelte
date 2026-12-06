@@ -1,13 +1,17 @@
 <!--
 @component
-The stage of Glyphs: every character the fonts on screen cover, as
+The stage of Characters: every character the visible layers cover, as
 plain DOM text in the real fonts, grouped by Unicode block.
 
-A cell of the grid holds one character, drawn once per variant on
-screen, and its code point. The drawings sit as A and B are compared:
-side by side or stacked in a split, A first, on top of each other in an
-overlay. A character one font lacks shows a dashed box there, never a
-fallback glyph.
+A cell of the grid holds one character, drawn once per layer on the
+stage, and its code point. The drawings sit as the layers are
+compared: side by side or stacked in a split, the top layer first, on
+top of each other in an overlay. A character one font lacks shows a
+dashed box there, never a fallback glyph.
+
+The drawings of a cell stand in a fixed order, by layer id; where each
+goes and how it blends comes from custom properties on the grid, so a
+reorder builds no cell again.
 
 Only the rows in view are built, so a font of tens of thousands of
 characters scrolls like a small one.
@@ -29,17 +33,20 @@ characters scrolls like a small one.
     type GridRow,
     hexOf,
   } from "./characters";
-  import type {
-    CharacterFilter,
-    InspectStore,
-    VariantId,
+  import {
+    type CharacterFilter,
+    type InspectStore,
+    LAYER_IDS,
+    type LayerId,
+    letterOf,
   } from "./inspect.svelte";
+  import { fontFromVars, fontVars } from "./layer-fonts";
   import { styled } from "./restyle";
 
   interface Props {
     store: InspectStore;
-    /** The inline styles that set text in a variant's font. */
-    fontStyle: (id: VariantId) => Record<string, string>;
+    /** The inline styles that set text in a layer's font. */
+    fontStyle: (id: LayerId) => Record<string, string>;
   }
 
   let { store, fontStyle }: Props = $props();
@@ -48,7 +55,11 @@ characters scrolls like a small one.
   // Fonts
   // -------------------------------------------------------------------
 
-  const ids = $derived(store.visible);
+  /** The layers on the stage, top first. */
+  const drawn = $derived(store.drawn);
+
+  /** The same, in the fixed order of the drawings in a cell. */
+  const ids = $derived(LAYER_IDS.filter((id) => drawn.includes(id)));
 
   // Every character: the files for scripts no text needed come too
   const infos = $derived(ids.map((id) => store.info(id, true)));
@@ -74,7 +85,7 @@ characters scrolls like a small one.
   // Room above the drawings, and beside them at the least
   const CELL_PADDING = 8;
 
-  // The hairline a cell draws on its right, and B on its left or top
+  // The hairline a cell draws on its right, and a drawing between two
   const HAIRLINE = 1;
 
   // Height of a cell's code point line, and of a block heading
@@ -90,13 +101,15 @@ characters scrolls like a small one.
     Math.max(...ids.map((id) => store.size(id))),
   );
 
-  // A split draws the two variants apart, in the direction it is set to
+  // A split draws the layers apart, in the direction it is set to
   const apart = $derived(store.layout === "split" ? store.state.split : null);
 
   const box = $derived(Math.max(MIN_BOX, Math.round(size * 1.5)));
   const line = $derived(Math.round(size * 1.4));
 
-  const drawings = $derived(box * (apart === "columns" ? 2 : 1));
+  const parts = $derived(ids.length);
+
+  const drawings = $derived(box * (apart === "columns" ? parts : 1));
 
   // As many cells as fit, sharing out the width: gutter to gutter
   const columns = $derived(
@@ -110,16 +123,16 @@ characters scrolls like a small one.
     const share = Math.floor((width - MARGINS) / columns);
     const least = drawings + CELL_PADDING + HAIRLINE;
 
-    // Side by side, each half whole pixels wide: A and B then sit at
-    // the same subpixel phase
-    const halves = apart === "columns" && (share - HAIRLINE) % 2 ? 1 : 0;
+    // Side by side, each part whole pixels wide: the layers then sit
+    // at the same subpixel phase
+    const spare = apart === "columns" ? (share - HAIRLINE) % parts : 0;
 
-    return Math.max(least, share - halves);
+    return Math.max(least, share - spare);
   });
 
   const cellHeight = $derived(
     CELL_PADDING +
-      (apart === "rows" ? 2 * line + HAIRLINE : line) +
+      (apart === "rows" ? parts * (line + HAIRLINE) : line) +
       CODE_HEIGHT +
       HAIRLINE,
   );
@@ -152,19 +165,19 @@ characters scrolls like a small one.
     return row.kind === "block" ? HEADING_HEIGHT : cellHeight;
   }
 
-  /** `94`, or `A 94, B 256` when both are listed and differ. */
+  /** `94`, or `A 94, B 256` when the fonts' counts differ. */
   function tally({ listed, counts }: BlockRow): string {
-    const alike = filter !== "all" || new Set(counts).size === 1;
+    const alike = filter === "common" || new Set(counts).size === 1;
 
     if (alike) return count(listed);
 
     return counts
-      .map((value, i) => `${ids[i].toUpperCase()} ${count(value)}`)
+      .map((value, i) => `${letterOf(ids[i])} ${count(value)}`)
       .join(", ");
   }
 
-  /** The variant that alone has a character, when not all do. */
-  function onlyIn(mask: number): VariantId | undefined {
+  /** The layer that alone has a character, when not all do. */
+  function onlyIn(mask: number): LayerId | undefined {
     if (mask === everyone) return undefined;
 
     return ids.find((_, i) => mask === 1 << i);
@@ -175,9 +188,7 @@ characters scrolls like a small one.
   // -------------------------------------------------------------------
 
   const counts = $derived(
-    store.filtersCharacters
-      ? filterCounts(coverages[0], coverages[1])
-      : undefined,
+    store.filtersCharacters ? filterCounts(coverages) : undefined,
   );
 
   const filterKeys = shortcut("inspect.coverage");
@@ -186,29 +197,22 @@ characters scrolls like a small one.
     {
       value: "all",
       label: "All",
-      hint: "Every character of A or B",
+      hint: "Every character of any layer",
       count: counts?.all,
       keys: filterKeys,
     },
     {
-      value: "both",
-      label: "Both",
-      hint: "The characters A and B both have",
-      count: counts?.both,
+      value: "common",
+      label: "In all",
+      hint: "The characters every layer has",
+      count: counts?.common,
       keys: filterKeys,
     },
     {
-      value: "only-a",
-      label: "Only A",
-      hint: "The characters B lacks",
-      count: counts?.["only-a"],
-      keys: filterKeys,
-    },
-    {
-      value: "only-b",
-      label: "Only B",
-      hint: "The characters A lacks",
-      count: counts?.["only-b"],
+      value: "gaps",
+      label: "Not in all",
+      hint: "The characters some layer lacks",
+      count: counts?.gaps,
       keys: filterKeys,
     },
   ]);
@@ -216,9 +220,8 @@ characters scrolls like a small one.
   /** What an empty grid says, by filter. */
   const NONE: Record<CharacterFilter, string> = {
     all: "This font maps no characters.",
-    both: "A and B have no character in common.",
-    "only-a": "B has every character A has.",
-    "only-b": "A has every character B has.",
+    common: "The layers have no character in common.",
+    gaps: "Every layer has every one of these characters.",
   };
 
   // -------------------------------------------------------------------
@@ -291,7 +294,7 @@ characters scrolls like a small one.
     });
 
     return lacking
-      .map((id) => `not in ${store.fontName(id)} (${id.toUpperCase()})`)
+      .map((id) => `not in ${store.fontName(id)} (${letterOf(id)})`)
       .join(", ");
   }
 
@@ -316,9 +319,30 @@ characters scrolls like a small one.
   // -------------------------------------------------------------------
 
   /**
-   * Each variant's font as custom properties, `--a-font-family` and
-   * so on, and the size of a cell. One write styles every cell.
+   * How each layer's drawings look and lie, as custom properties: its
+   * font, `--a-font-family` and so on, its place, `--a-rank`, its
+   * stacking, how it blends and the rule before it. One write styles
+   * every cell.
    */
+  /** How a layer drawn over another blends with it. */
+  function blendOf(layout: typeof store.layout): string {
+    if (layout === "tint") return "var(--tint-blend)";
+    if (layout === "difference") return layout;
+
+    return "normal";
+  }
+
+  /** A drawing's style: its layer's font, place and blend, by name. */
+  function drawingStyle(id: LayerId): string {
+    return [
+      fontFromVars(id),
+      `order: var(--${id}-rank)`,
+      `z-index: var(--${id}-depth)`,
+      `mix-blend-mode: var(--${id}-blend)`,
+      `--rule: var(--${id}-rule)`,
+    ].join("; ");
+  }
+
   function gridStyle(): Record<string, string> {
     const style: Record<string, string> = {
       "--box": `${box}px`,
@@ -328,12 +352,19 @@ characters scrolls like a small one.
       "--cell-padding": `${CELL_PADDING}px`,
       "--code-height": `${CODE_HEIGHT}px`,
       "--grid-width": `${cellWidth * columns + HAIRLINE}px`,
+      "--parts": String(apart === "columns" ? parts : 1),
     };
 
     for (const id of ids) {
-      for (const [property, value] of Object.entries(fontStyle(id))) {
-        style[`--${id}-${property}`] = value;
-      }
+      const rank = drawn.indexOf(id);
+      const base = rank === drawn.length - 1;
+
+      Object.assign(style, fontVars(id, fontStyle(id)), {
+        [`--${id}-rank`]: String(rank),
+        [`--${id}-depth`]: String(drawn.length - rank),
+        [`--${id}-blend`]: base ? "normal" : blendOf(store.layout),
+        [`--${id}-rule`]: rank ? "var(--stage-line)" : "transparent",
+      });
     }
 
     return style;
@@ -344,7 +375,6 @@ characters scrolls like a small one.
   class="characters"
   data-layout={store.layout}
   data-apart={apart}
-  data-alone={store.alone}
   bind:clientWidth={width}
   {@attach styled(gridStyle)}
 >
@@ -406,18 +436,25 @@ characters scrolls like a small one.
               {@const mask = item.masks[n]}
               {@const only = onlyIn(mask)}
 
-              <div class="cell" data-cp={codePoint} data-only={only}>
+              <div class="cell" data-cp={codePoint}>
                 {#each ids as id, i (id)}
                   {#if mask & (1 << i)}
-                    <span class="glyph" data-variant={id}
-                      >{glyphText(codePoint)}</span
+                    <span
+                      class="glyph"
+                      data-layer={id}
+                      style={drawingStyle(id)}>{glyphText(codePoint)}</span
                     >
                   {:else}
-                    <span class="glyph" data-variant={id} data-missing></span>
+                    <span
+                      class="glyph"
+                      data-layer={id}
+                      data-missing
+                      style={drawingStyle(id)}
+                    ></span>
                   {/if}
                 {/each}
 
-                <span class="code">{hexOf(codePoint)}</span>
+                <span class="code" data-layer={only}>{hexOf(codePoint)}</span>
               </div>
             {/each}
           </div>
@@ -547,8 +584,10 @@ characters scrolls like a small one.
     background: var(--hover);
   }
 
+  /* Last, after the drawings, whatever order they stand in */
   .code {
     grid-column: 1 / -1;
+    order: 99;
     height: var(--code-height);
 
     color: var(--ink-faint);
@@ -557,41 +596,33 @@ characters scrolls like a small one.
     line-height: var(--code-height);
   }
 
-  /* A character only one font has wears that variant's colour */
-  .cell[data-only="a"] .code {
-    color: var(--variant-a);
-  }
-
-  .cell[data-only="b"] .code {
-    color: var(--variant-b);
+  /* A character only one font has wears that layer's colour */
+  .code[data-layer] {
+    color: var(--layer);
   }
 
   /* --- Glyphs ------------------------------------------------------- */
 
   /*
-   * Apart in a split, a dashed hairline between; else one on top of the
-   * other. Side by side, A has an unseen hairline too, so the two halves
-   * hold their drawings alike.
+   * Apart in a split, a dashed hairline between, `--rule` coloured;
+   * else one on top of the other. The first has an unseen hairline
+   * too, so the parts hold their drawings alike.
    */
-  .characters[data-apart="columns"] .cell {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .characters[data-apart] .cell {
+    grid-template-columns: repeat(var(--parts), minmax(0, 1fr));
   }
 
   .characters[data-apart="columns"] .glyph {
-    border-left: var(--hairline) dashed transparent;
+    border-left: var(--hairline) dashed var(--rule);
   }
 
-  .characters[data-apart="rows"] .glyph[data-variant="b"] {
-    border-top: var(--hairline) dashed var(--stage-line);
+  .characters[data-apart="rows"] .glyph {
+    border-top: var(--hairline) dashed var(--rule);
   }
 
   .characters[data-apart] .glyph {
     justify-self: stretch;
     text-align: center;
-  }
-
-  .characters[data-apart="columns"] .glyph[data-variant="b"] {
-    border-left-color: var(--stage-line);
   }
 
   .characters:not([data-apart]) .glyph {
@@ -600,7 +631,7 @@ characters scrolls like a small one.
 
   /*
    * A character itself: nothing here may alter how glyphs rasterize.
-   * Each variant's font arrives in the custom properties of the root;
+   * Each layer's font arrives in the custom properties of the root;
    * the resets keep the UI's type settings from leaking in.
    */
   .glyph {
@@ -615,26 +646,6 @@ characters scrolls like a small one.
     white-space: pre;
   }
 
-  .glyph[data-variant="a"] {
-    font-family: var(--a-font-family);
-    font-feature-settings: var(--a-font-feature-settings);
-    font-optical-sizing: var(--a-font-optical-sizing);
-    font-size: var(--a-font-size);
-    font-style: var(--a-font-style);
-    font-variation-settings: var(--a-font-variation-settings);
-    font-weight: var(--a-font-weight);
-  }
-
-  .glyph[data-variant="b"] {
-    font-family: var(--b-font-family);
-    font-feature-settings: var(--b-font-feature-settings);
-    font-optical-sizing: var(--b-font-optical-sizing);
-    font-size: var(--b-font-size);
-    font-style: var(--b-font-style);
-    font-variation-settings: var(--b-font-variation-settings);
-    font-weight: var(--b-font-weight);
-  }
-
   /* The font has no such character: a dashed box, no fallback glyph */
   .glyph[data-missing]::before {
     display: inline-block;
@@ -646,33 +657,15 @@ characters scrolls like a small one.
     content: "";
   }
 
-  /* --- Overlay: tint ------------------------------------------------ */
+  /* --- Overlay: tint, each layer in its colour ---------------------- */
 
-  .characters[data-layout="tint"] .glyph[data-variant="a"] {
-    color: var(--variant-a);
+  .characters[data-layout="tint"] .glyph {
+    color: var(--layer);
   }
 
-  .characters[data-layout="tint"] .glyph[data-variant="b"] {
-    color: var(--variant-b);
-    mix-blend-mode: var(--tint-blend);
-  }
-
-  /* --- Overlay: difference ------------------------------------------ */
-
-  .characters[data-layout="difference"] .glyph[data-variant="b"] {
-    mix-blend-mode: difference;
-  }
-
-  /* Blended, the other variant's glyph says enough */
+  /* Blended, the other layers' glyphs say enough */
   .characters:is([data-layout="tint"], [data-layout="difference"])
     .glyph[data-missing] {
     display: none;
-  }
-
-  /* --- One alone, in the overlay's place ---------------------------- */
-
-  .characters[data-layout="solo"][data-alone="a"] .glyph[data-variant="b"],
-  .characters[data-layout="solo"][data-alone="b"] .glyph[data-variant="a"] {
-    visibility: hidden;
   }
 </style>

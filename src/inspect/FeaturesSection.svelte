@@ -1,8 +1,9 @@
 <!--
 @component
-A Features section of the panel: the OpenType features of one
-variant's font, each with a switch, for that variant alone. While A
-and B both show, each has a section of its own, headed by its badge.
+The Features section of the panel: the OpenType features of the
+selected layer's font, each with a switch, for that layer alone. With
+more than one layer, its badge heads the section, and the copy button
+gives every other layer the same choices.
 
 A switch shows whether the feature is applied. It takes the accent
 once the user moved it off the font's default.
@@ -24,20 +25,19 @@ once the user moved it off the font's default.
     flip,
     isOn,
     listFeatures,
-    sameChoices,
   } from "./features";
   import {
     featureGroupSection,
     type InspectStore,
-    otherVariant,
-    type VariantId,
+    type LayerId,
+    letterOf,
   } from "./inspect.svelte";
-  import VariantBadge from "./VariantBadge.svelte";
+  import LayerBadge from "./LayerBadge.svelte";
 
   interface Props {
     store: InspectStore;
-    /** The variant whose features these are. */
-    id: VariantId;
+    /** The layer whose features these are. */
+    id: LayerId;
     open: boolean;
     ontoggle: (open: boolean) => void;
   }
@@ -58,7 +58,7 @@ once the user moved it off the font's default.
 
   const choices = $derived(store.features(id));
 
-  /** Every tag the variant has a choice for. */
+  /** Every tag the layer has a choice for. */
   const chosen = $derived(Object.keys(choices));
 
   // -------------------------------------------------------------------
@@ -78,7 +78,7 @@ once the user moved it off the font's default.
 
   /** Whether a group shows its rows; a search opens every group. */
   function isOpen(group: string): boolean {
-    return !!query || !store.state.collapsed[featureGroupSection(id, group)];
+    return !!query || !store.state.collapsed[featureGroupSection(group)];
   }
 
   /** The rows of a group the user has switched. */
@@ -98,30 +98,27 @@ once the user moved it off the font's default.
     return chosen.length ? `${chosen.length} changed, ${total}` : total;
   });
 
-  const other = $derived(otherVariant(id).toUpperCase());
-
-  /** The other variant's choices differ from this one's. */
-  const copyable = $derived(!sameChoices(store.otherFeatures(id), choices));
+  const several = $derived(store.layers.length > 1);
 
   /** A switch's name for screen readers, e.g. `Ligatures, B`. */
   function labelOf(row: FeatureRow): string {
-    return store.comparing ? `${row.name}, ${id.toUpperCase()}` : row.name;
+    return several ? `${row.name}, ${letterOf(id)}` : row.name;
   }
 </script>
 
 <PanelSection title="Features" {open} {ontoggle} {summary}>
   {#snippet lead()}
-    {#if store.comparing}<VariantBadge variant={id} />{/if}
+    {#if several}<LayerBadge layer={id} />{/if}
   {/snippet}
 
   {#snippet actions()}
-    {#if store.comparing}
+    {#if several}
       <IconButton
         icon={IconCopy}
-        label="Copy {other}'s choices to {id.toUpperCase()}"
+        label="Give every other layer {letterOf(id)}'s choices"
         size="sm"
-        disabled={!copyable}
-        onclick={() => store.copyFeatures(id)}
+        disabled={store.sharesFeatures(id)}
+        onclick={() => store.shareFeatures(id)}
       />
     {/if}
 
@@ -134,7 +131,7 @@ once the user moved it off the font's default.
     />
   {/snippet}
 
-  <div class="features" data-anchor={ANCHOR.features[id]}>
+  <div class="features" data-anchor={ANCHOR.features}>
     {#if rows.length >= FILTER_FROM}
       <TextField
         label="Filter the features"
@@ -144,7 +141,7 @@ once the user moved it off the font's default.
         value={query}
         onchange={(text) => (query = text)}
         oncancel={() => (query = "")}
-        keys={id === "a" ? shortcut("inspect.features") : undefined}
+        keys={shortcut("inspect.features")}
       />
     {/if}
 
@@ -159,7 +156,7 @@ once the user moved it off the font's default.
             class="toggle"
             aria-expanded={shown}
             onclick={() =>
-              store.setCollapsed(featureGroupSection(id, group.id), shown)}
+              store.setCollapsed(featureGroupSection(group.id), shown)}
           >
             <span class="chevron">
               <Icon icon={IconChevron} size="sm" />

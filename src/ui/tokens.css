@@ -117,10 +117,12 @@
   --stage-ink: #121212;
   --stage-line: #e2e2e5;
 
-  /* Multiplied, A and B land close to black */
-  --variant-a: #d9441f;
-  --variant-b: #0b7fb0;
-  --on-variant: #ffffff;
+  /* A layer's colour, by its letter. Multiplied, they land near black */
+  --layer-a: #d9441f;
+  --layer-b: #0b7fb0;
+  --layer-c: #2e8b3e;
+  --layer-d: #c0328f;
+  --on-layer: #ffffff;
   --tint-blend: multiply;
 }
 
@@ -165,9 +167,32 @@
   --stage-ink: #f2f2f2;
   --stage-line: #27272a;
 
-  /* Screened, A and B land close to white */
-  --variant-a: #ff6b47;
-  --variant-b: #36c2ff;
-  --on-variant: #101114;
+  /* A layer's colour, by its letter. Screened, they land near white */
+  --layer-a: #ff6b47;
+  --layer-b: #36c2ff;
+  --layer-c: #5fd36e;
+  --layer-d: #ff6ec7;
+  --on-layer: #101114;
   --tint-blend: screen;
+}
+
+/* ------------------------------------------------------------------ */
+/* Layers                                                             */
+/* ------------------------------------------------------------------ */
+
+/* What is marked with a layer's id paints in `--layer`, its colour */
+[data-layer="a"] {
+  --layer: var(--layer-a);
+}
+
+[data-layer="b"] {
+  --layer: var(--layer-b);
+}
+
+[data-layer="c"] {
+  --layer: var(--layer-c);
+}
+
+[data-layer="d"] {
+  --layer: var(--layer-d);
 }

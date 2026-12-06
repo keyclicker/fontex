@@ -1,24 +1,31 @@
 <!--
 @component
-The stage of Specimen, Versus and Glyphs: sample text as plain DOM
-text in the real font, one layer per variant. No canvas, transforms or
-forced smoothing, so glyphs rasterize exactly as they would on any
-page. Specimen shows one layer, Versus both.
+The stage of Font, Compare and Characters: sample text as plain DOM
+text in the real font, one paragraph per layer. No canvas, transforms
+or forced smoothing, so glyphs rasterize exactly as they would on any
+page. Font shows the selected layer, Compare every visible one.
 
-In Versus the text can be aligned: cut into units that `Fit` keeps on
-shared lines and in shared slots; see `align.ts`.
+The paragraphs stand in a fixed order, by layer id: what shows, where
+and on top of what is written in attributes and CSS order, so that a
+selection, a reorder, a hidden or a shown layer never builds the text
+again.
 
-Glyphs shows every character the fonts cover in place of the text; see
-`Characters`. Text is drawn in its variant's font or not at all: a
+In Compare the text can be aligned: cut into units that `Fit` keeps
+on shared lines and in shared slots; see `align.ts`.
+
+Characters shows every character the fonts cover in place of the text;
+see `Characters`. Text is drawn in its layer's font or not at all: a
 font on its way holds the text's place with a quiet band, a character
 the font lacks shows as missing. With no font to show, the stage says
 why.
 -->
 <script lang="ts">
+  import type { Snippet } from "svelte";
+
   import { featureSettings, fontCss, type FontState } from "../catalog";
   import { shortcut } from "../keys/commands";
   import Empty from "../ui/Empty.svelte";
-  import { IconUnavailable } from "../ui/icons";
+  import { IconHidden, IconUnavailable } from "../ui/icons";
   import Kbd from "../ui/Kbd.svelte";
   import { tooltip } from "../ui/tooltip.svelte";
   import { count } from "./about";
@@ -27,11 +34,13 @@ why.
   import { Fit, slackOf } from "./fit";
   import {
     type InspectStore,
-    VARIANT_IDS,
-    type VariantId,
+    LAYER_IDS,
+    type LayerId,
+    letterOf,
   } from "./inspect.svelte";
+  import LayerBadge from "./LayerBadge.svelte";
+  import { fontAlias, fontFromVars, fontVars } from "./layer-fonts";
   import { styled, written } from "./restyle";
-  import VariantBadge from "./VariantBadge.svelte";
 
   interface Props {
     store: InspectStore;
@@ -41,53 +50,92 @@ why.
 
   const text = $derived(store.state.text);
 
-  // A label shows its variant alone: in any overlay, and in Specimen
-  const flips = $derived(store.overlaid || store.mode === "specimen");
-
   // Each character once: what the fonts are asked for
   const chars = $derived([...new Set(text)].join(""));
 
-  /** How the sample stands in each variant's font. */
+  /** Every layer, in the fixed order its elements stand in. */
+  const ids = $derived(LAYER_IDS.filter((id) => store.layer(id)));
+
+  /** The layers on the stage, top first. */
+  const drawn = $derived(store.drawn);
+
+  /** How the sample stands in each layer's font. */
   const states = $derived(
     Object.fromEntries(
-      VARIANT_IDS.map((id) => [id, store.fontState(id, chars)]),
-    ) as Record<VariantId, FontState>,
+      ids.map((id) => [id, store.fontState(id, chars)]),
+    ) as Partial<Record<LayerId, FontState>>,
   );
 
-  /** No variant on screen has a font, or one on its way. */
-  const blank = $derived(store.visible.every((id) => states[id] === "failed"));
+  /** No layer on the stage has a font, or one on its way. */
+  const blank = $derived(drawn.every((id) => states[id] === "failed"));
 
-  /** What the stage says when no font came: why, and the way out. */
-  const failure = $derived(
-    [
-      store.notice?.failed && store.notice.text,
-      "Pick another font, or reload to try again.",
-    ]
-      .filter(Boolean)
-      .join(" "),
-  );
+  /** What the stage says when it has nothing to draw: why, and the way on. */
+  const empty = $derived.by(() => {
+    if (!store.layers.length) {
+      return {
+        icon: IconUnavailable,
+        title: "No layers",
+        text: "Add a font in the layers, or pin one in the Library.",
+      };
+    }
+
+    if (!drawn.length) {
+      return {
+        icon: IconHidden,
+        title: "Every layer is hidden",
+        text: "Show one with its eye in the layers.",
+      };
+    }
+
+    const why = store.notice?.failed ? store.notice.text : "";
+
+    return {
+      icon: IconUnavailable,
+      title: "No font to show",
+      text: `${why} Pick another font, or reload to try again.`.trim(),
+    };
+  });
+
+  // -------------------------------------------------------------------
+  // Order
+  // -------------------------------------------------------------------
+
+  /** A layer's place on the stage, top first; `-1` off it. */
+  const rankOf = (id: LayerId): number => drawn.indexOf(id);
+
+  /**
+   * Columns of a split, as a grid template: every column but the last
+   * a whole number of pixels wide, so that each starts on a pixel and
+   * every layer rasterizes at the same subpixel phase.
+   */
+  const columns = $derived.by(() => {
+    const count = drawn.length;
+    if (count < 2) return "1fr";
+
+    return `repeat(${count - 1}, round(down, ${100 / count}%, 1px)) 1fr`;
+  });
 
   // -------------------------------------------------------------------
   // Rendering
   // -------------------------------------------------------------------
 
   /**
-   * Inline styles that set text in a variant's font and settings.
+   * Inline styles that set text in a layer's font and settings.
    *
    * @param state - Picks the mark after the font; the sample's state
    *   by default. A font on its way, or none, sets the text in the
-   *   blank mark alone, at the variant's size: it holds its place.
+   *   blank mark alone, at the layer's size: it holds its place.
    */
   function fontStyle(
-    id: VariantId,
-    state: FontState = states[id],
+    id: LayerId,
+    state: FontState = states[id] ?? "loading",
   ): Record<string, string> {
-    const variant = store.state.variants[id];
+    const layer = store.layer(id);
     const font = store.font(id);
     const auto = store.usesAutoOpsz(id);
     const size = `${store.size(id)}px`;
 
-    if (!font || store.loading[id] !== undefined) {
+    if (!layer || !font || store.loading[id] !== undefined) {
       return {
         ...fontCss({ family: "", axes: [] }, {}, "loading"),
         "font-feature-settings": "normal",
@@ -97,12 +145,12 @@ why.
     }
 
     // With auto on, `opsz` stays out: the browser derives it from size
-    const { opsz, ...rest } = variant.axes;
+    const { opsz, ...rest } = layer.axes;
     const values = auto || opsz === undefined ? rest : { ...rest, opsz };
 
     return {
       ...fontCss(font, values, state),
-      "font-feature-settings": featureSettings(variant.features),
+      "font-feature-settings": featureSettings(layer.features),
       "font-size": size,
       "font-optical-sizing": auto ? "auto" : "none",
     };
@@ -112,80 +160,66 @@ why.
    * A character in the grid: the grid knows which ones a font lacks
    * and marks them itself, so the blank mark stands for the rest.
    */
-  const glyphStyle = (id: VariantId) => fontStyle(id, "loading");
+  const glyphStyle = (id: LayerId) => fontStyle(id, "loading");
 
   /**
-   * A layer's own font. While the text is aligned, it comes as
-   * `--own-*` too, beside the other variant's as `--ghost-*`: every
-   * line is set in both, one of them unseen, so that lines stand as
-   * tall and baselines as low in A as in B.
+   * A layer's own font. While the text is aligned, it also names the
+   * font of another layer on the stage as `--ghost-*`: a text wider
+   * than a line is set in that font too, unseen, so that it stands as
+   * tall in both.
    */
-  function layerStyle(id: VariantId): Record<string, string> {
+  function layerStyle(id: LayerId): Record<string, string> {
     const own = fontStyle(id);
-    if (!sample) return own;
+    const partner = drawn.find((other) => other !== id);
 
-    const style = { ...own };
-    const ghost = fontStyle(id === "a" ? "b" : "a");
+    return sample && partner ? { ...own, ...fontAlias("ghost", partner) } : own;
+  }
 
-    for (const property of Object.keys(own)) {
-      style[`--own-${property}`] = own[property];
-      style[`--ghost-${property}`] = ghost[property];
-    }
+  /**
+   * Every layer's font as custom properties, for the unseen lines of
+   * aligned text. A layer off the stage takes no room in them.
+   */
+  function sheetStyle(): Record<string, string> {
+    if (!sample) return {};
 
-    return style;
+    return Object.assign(
+      {},
+      ...ids.map((id) =>
+        drawn.includes(id)
+          ? fontVars(id, fontStyle(id))
+          : fontVars(id, { "font-size": "0px" }),
+      ),
+    );
   }
 
   /** Legend line, e.g. `Inter · wght 400 · opsz auto · 28px`. */
-  function caption(id: VariantId): string {
-    const variant = store.state.variants[id];
+  function caption(id: LayerId): string {
+    const layer = store.layer(id);
     const font = store.font(id);
     const coming = store.loadingName(id);
 
     if (coming) return `Loading ${coming}…`;
-    if (!font) return `Couldn't load ${store.fontName(id)}`;
+    if (!layer || !font) return `Couldn't load ${store.fontName(id)}`;
 
     // A font still on its way has left no values for these axes yet
-    const known = font.axes.filter((axis) => axis.tag in variant.axes);
+    const known = font.axes.filter((axis) => axis.tag in layer.axes);
 
     const axes = known.map((axis) => {
       const auto = axis.tag === "opsz" && store.usesAutoOpsz(id);
 
-      return `${axis.tag} ${auto ? "auto" : variant.axes[axis.tag]}`;
+      return `${axis.tag} ${auto ? "auto" : layer.axes[axis.tag]}`;
     });
 
     return [font.label, ...axes, `${store.size(id)}px`].join(" · ");
   }
 
-  /** Keeps a layer in its variant's style, a write per frame at most. */
-  const painted = (id: VariantId) => styled(() => layerStyle(id));
+  /** Keeps a layer in its style, a write per frame at most. */
+  const painted = (id: LayerId) => styled(() => layerStyle(id));
 
-  const SOLO_KEYS = {
-    a: shortcut("inspect.solo-a"),
-    b: shortcut("inspect.solo-b"),
-  };
+  const SELECT_KEYS = [shortcut("inspect.previous"), shortcut("inspect.next")];
 
-  const SHOW_KEYS = {
-    a: shortcut("inspect.show-a"),
-    b: shortcut("inspect.show-b"),
-  };
-
-  /** The keys of a label: those that do what a click on it does. */
-  const flipKeys = $derived(store.comparing ? SOLO_KEYS : SHOW_KEYS);
-
-  /** What a click on a variant's label does now. */
-  function flipHint(id: VariantId): string {
-    if (!store.comparing) return `Show ${id.toUpperCase()}`;
-
-    return store.solo === id
-      ? "Back to the overlay"
-      : `${id.toUpperCase()} alone, as it renders`;
-  }
-
-  /** Show a variant by itself, or the overlay again. */
-  function flip(id: VariantId): void {
-    if (store.comparing) store.toggleSolo(id);
-    else store.setSpecimen(id);
-  }
+  // A label selects its layer: with more than one, while comparing
+  const selects = $derived(store.comparing && drawn.length > 1);
 
   // -------------------------------------------------------------------
   // Alignment
@@ -193,7 +227,7 @@ why.
 
   const align = $derived(store.alignment);
 
-  /** The text cut into units; `null` while each variant flows alone. */
+  /** The text cut into units; `null` while each layer flows alone. */
   const sample = $derived(align === "natural" ? null : cut(text, align));
 
   const fit = new Fit();
@@ -202,31 +236,46 @@ why.
     // What else moves a width: how the layers lie
     void [store.layout, store.state.split];
 
-    const fonts = { a: fontStyle("a"), b: fontStyle("b") };
+    const fonts = Object.fromEntries(drawn.map((id) => [id, fontStyle(id)]));
 
-    fit.request(sample && { cut: sample, fonts });
+    fit.request(sample && { cut: sample, layers: drawn, fonts });
   });
 </script>
+
+<!--
+  The unseen lines of aligned text: every layer's font around the
+  layer's own, each with no text of its own. That makes a line as tall,
+  and its baseline as low, as the same line of every other layer.
+-->
+{#snippet ghosts(chain: readonly LayerId[], units: Snippet)}
+  {#if chain.length}
+    <span class="ghost" style={fontFromVars(chain[0])}
+      >{@render ghosts(chain.slice(1), units)}</span
+    >
+  {:else}
+    {@render units()}
+  {/if}
+{/snippet}
 
 <main
   class="stage"
   data-mode={store.mode}
   data-layout={store.layout}
   data-split={store.state.split}
-  data-alone={store.alone}
+  style:--split-columns={columns}
 >
   <header class="legend">
-    {#each VARIANT_IDS as id (id)}
+    {#each drawn as id, rank (id)}
       <button
         type="button"
         class="chip"
-        data-variant={id}
-        disabled={!flips}
-        aria-pressed={flips && store.alone === id}
-        onclick={() => flip(id)}
-        {@attach flips ? tooltip(flipHint(id), flipKeys[id]) : undefined}
+        data-rank={rank}
+        disabled={!selects}
+        aria-pressed={selects ? store.selected === id : undefined}
+        onclick={() => store.select(id)}
+        {@attach selects ? tooltip(`Select ${letterOf(id)}`) : undefined}
       >
-        <VariantBadge variant={id} />
+        <LayerBadge layer={id} />
 
         <!--
           With the frame, like the layers: written at once, a caption
@@ -236,33 +285,39 @@ why.
       </button>
     {/each}
 
-    {#if flips && flipKeys.a && flipKeys.b}
+    {#if store.layers.length > 1 && SELECT_KEYS.every(Boolean)}
       <span
-        class="flip-keys"
-        {@attach tooltip(store.comparing ? "A alone, B alone" : "Show A, B")}
+        class="select-keys"
+        {@attach tooltip("Select the layer above, below")}
       >
-        <Kbd key={flipKeys.a} />
-        <Kbd key={flipKeys.b} />
+        {#each SELECT_KEYS as key (key)}<Kbd key={key!} />{/each}
       </span>
     {/if}
   </header>
 
   <!--
-    Hidden, not removed, in Glyphs: the layers are the same elements
-    when the text comes back. Svelte trims the white space
+    Hidden, not removed, in Characters: the layers are the same
+    elements when the text comes back. Svelte trims the white space
     around the blocks inside one; any left would show up in the sample.
   -->
   <div
     class="sheet"
-    hidden={store.mode === "glyphs" || blank}
+    hidden={store.mode === "characters" || blank}
     {@attach fit.attach}
+    {@attach styled(sheetStyle)}
   >
-    {#each VARIANT_IDS as id (id)}
+    {#each ids as id (id)}
       {@const loading = states[id] === "loading"}
+      {@const rank = rankOf(id)}
       <p
         class="layer"
         class:blank={states[id] === "failed"}
-        data-variant={id}
+        data-layer={id}
+        data-rank={rank < 0 ? undefined : rank}
+        data-base={rank === drawn.length - 1 || undefined}
+        hidden={rank < 0}
+        style:order={rank}
+        style:z-index={drawn.length - rank}
         {@attach painted(id)}
       >
         {#if sample}
@@ -270,11 +325,18 @@ why.
           {#key sample.mode}
             {#each sample.paragraphs as units, n (n)}
               <span class="para">
-                <span class="ghost">
+                {#snippet own()}
                   {#if sample.mode === "lines"}
-                    <span class="own run" class:font-loading={loading}></span>
+                    <span
+                      class="run"
+                      class:font-loading={loading}
+                      style={fontFromVars(id)}
+                    ></span>
                   {:else}
-                    <span class="own" class:font-loading={loading}>
+                    <span
+                      class:font-loading={loading}
+                      style={fontFromVars(id)}
+                    >
                       {#each units as unit, i (i)}
                         <span
                           class="unit"
@@ -284,7 +346,9 @@ why.
                       {/each}
                     </span>
                   {/if}
-                </span>
+                {/snippet}
+
+                {@render ghosts(ids, own)}
               </span>
             {/each}
           {/key}
@@ -295,10 +359,10 @@ why.
     {/each}
 
     {#if sample}
-      <!-- Each text of the sample once per variant: what `Fit` measures -->
+      <!-- Each text of the sample once per layer: what `Fit` measures -->
       <div class="probes" aria-hidden="true">
-        {#each VARIANT_IDS as id (id)}
-          <p class="probe" data-variant={id}>
+        {#each drawn as id (id)}
+          <p class="probe" data-layer={id}>
             {#each sample.texts as text, i (i)}
               <span class="unit">{text}</span>
             {/each}
@@ -319,9 +383,9 @@ why.
 
   {#if blank}
     <div class="status">
-      <Empty icon={IconUnavailable} title="No font to show" text={failure} />
+      <Empty icon={empty.icon} title={empty.title} text={empty.text} />
     </div>
-  {:else if store.mode === "glyphs"}
+  {:else if store.mode === "characters"}
     <Characters {store} fontStyle={glyphStyle} />
   {/if}
 </main>
@@ -376,13 +440,18 @@ why.
     outline-offset: -2px;
   }
 
+  /* The labels of the layers not selected, there to select them */
+  .chip[aria-pressed="false"] {
+    opacity: 0.6;
+  }
+
   .caption {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .flip-keys {
+  .select-keys {
     display: flex;
     gap: var(--space-xs);
     margin-left: auto;
@@ -430,7 +499,7 @@ why.
     line-height: 1.25;
   }
 
-  /* --- Aligned: lines that A and B share ----------------------------- */
+  /* --- Aligned: lines that every layer shares ------------------------ */
 
   /* Lines end where `Fit` says, never by themselves */
   .para,
@@ -438,31 +507,6 @@ why.
     display: block;
     margin: 0;
     white-space: pre;
-  }
-
-  /*
-   * Every line is set in both fonts: the other variant's around the
-   * layer's own, with no text of its own. That makes a line as tall,
-   * and its baseline as low, as the same line of the other layer.
-   */
-  .ghost {
-    font-family: var(--ghost-font-family);
-    font-feature-settings: var(--ghost-font-feature-settings);
-    font-optical-sizing: var(--ghost-font-optical-sizing);
-    font-size: var(--ghost-font-size);
-    font-style: var(--ghost-font-style);
-    font-variation-settings: var(--ghost-font-variation-settings);
-    font-weight: var(--ghost-font-weight);
-  }
-
-  .own {
-    font-family: var(--own-font-family);
-    font-feature-settings: var(--own-font-feature-settings);
-    font-optical-sizing: var(--own-font-optical-sizing);
-    font-size: var(--own-font-size);
-    font-style: var(--own-font-style);
-    font-variation-settings: var(--own-font-variation-settings);
-    font-weight: var(--own-font-weight);
   }
 
   /*
@@ -490,8 +534,8 @@ why.
   }
 
   /*
-   * Text wider than a line wraps by itself, with the other variant's
-   * copy under it, unseen: the taller of the two sets the height. Both
+   * Text wider than a line wraps by itself, with another layer's copy
+   * under it, unseen: the taller of the two sets the height. Both
    * stand in their own font alone, on one first baseline.
    */
   :is(.unit, .para):global(.long) {
@@ -507,7 +551,7 @@ why.
 
   .para:global(.long) .ghost {
     min-width: 0;
-    font: inherit;
+    font: inherit !important;
   }
 
   :is(.unit, .para):global(.long)::after {
@@ -529,6 +573,7 @@ why.
 
   .dropped {
     grid-column: 1 / -1;
+    order: 99;
     margin: 0;
     padding: 0 var(--stage-gutter) var(--space-3xl);
 
@@ -536,7 +581,7 @@ why.
     font-size: var(--text-sm);
   }
 
-  /* --- No font on screen ------------------------------------------- */
+  /* --- Nothing on screen -------------------------------------------- */
 
   .status {
     flex: 1;
@@ -546,17 +591,10 @@ why.
     --ink-muted: color-mix(in srgb, var(--stage-ink) 65%, transparent);
   }
 
-  /* --- Characters: the grid scrolls, the stage stands still ---------- */
+  /* --- Characters: the grid scrolls, the stage stands still --------- */
 
-  .stage[data-mode="glyphs"] {
+  .stage[data-mode="characters"] {
     overflow: hidden;
-  }
-
-  /* --- Single: Specimen's variant, the other out of the layout ------ */
-
-  .stage[data-layout="single"][data-alone="a"] .layer[data-variant="b"],
-  .stage[data-layout="single"][data-alone="b"] .layer[data-variant="a"] {
-    display: none;
   }
 
   /* --- Split: rows -------------------------------------------------- */
@@ -570,47 +608,58 @@ why.
     padding-bottom: var(--space-3xl);
   }
 
-  .stage[data-layout="split"] .layer[data-variant="b"] {
+  .stage[data-layout="split"] .layer:not([data-rank="0"]) {
     border-top: var(--hairline) solid var(--stage-line);
   }
 
-  /* --- Split: columns, in a stage wide enough for two --------------- */
+  /* --- Split: columns, in a stage wide enough for them --------------- */
 
   @container (width > 720px) {
-    .stage[data-mode="versus"][data-layout="split"][data-split="columns"]
+    .stage[data-mode="compare"][data-layout="split"][data-split="columns"]
       :is(.legend, .sheet) {
       display: grid;
       padding: 0;
 
-      /* Whole pixels for A, so B rasterizes at the same subpixel phase */
-      grid-template-columns: round(down, 50%, 1px) 1fr;
+      /* Whole pixels per column: see `columns` */
+      grid-template-columns: var(--split-columns);
     }
 
-    .stage[data-mode="versus"][data-layout="split"][data-split="columns"]
+    .stage[data-mode="compare"][data-layout="split"][data-split="columns"]
       .layer {
       padding-bottom: 96px;
     }
 
-    .stage[data-mode="versus"][data-layout="split"][data-split="columns"]
+    .stage[data-mode="compare"][data-layout="split"][data-split="columns"]
       .chip {
       padding-inline: var(--stage-gutter);
     }
 
-    .stage[data-mode="versus"][data-layout="split"][data-split="columns"]
-      :is(.layer, .chip)[data-variant="b"] {
+    /* Out of the columns: on the legend's right end, over the last */
+    .stage[data-mode="compare"][data-layout="split"][data-split="columns"]
+      .select-keys {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      align-items: center;
+
+      background: var(--stage);
+    }
+
+    .stage[data-mode="compare"][data-layout="split"][data-split="columns"]
+      :is(.layer, .chip):not([data-rank="0"]) {
       border-top: 0;
       border-left: var(--hairline) solid var(--stage-line);
     }
   }
 
-  /* --- Overlay: tint ------------------------------------------------ */
+  /* --- Overlay: tint, each layer in its colour ---------------------- */
 
-  .stage[data-layout="tint"] .layer[data-variant="a"] {
-    color: var(--variant-a);
+  .stage[data-layout="tint"] .layer {
+    color: var(--layer);
   }
 
-  .stage[data-layout="tint"] .layer[data-variant="b"] {
-    color: var(--variant-b);
+  .stage[data-layout="tint"] .layer:not([data-base]) {
     mix-blend-mode: var(--tint-blend);
   }
 
@@ -622,20 +671,7 @@ why.
     --stage-line: var(--difference-line);
   }
 
-  .stage[data-layout="difference"] .layer[data-variant="b"] {
+  .stage[data-layout="difference"] .layer:not([data-base]) {
     mix-blend-mode: difference;
-  }
-
-  /* --- One alone, in the overlay's place: native, no blending ------ */
-
-  .stage[data-layout="solo"][data-alone="a"] .layer[data-variant="b"],
-  .stage[data-layout="solo"][data-alone="b"] .layer[data-variant="a"] {
-    visibility: hidden;
-  }
-
-  /* The label of the variant not shown, there to bring it */
-  .stage:is([data-layout="solo"], [data-layout="single"])
-    .chip[aria-pressed="false"] {
-    opacity: 0.45;
   }
 </style>

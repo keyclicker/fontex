@@ -1,5 +1,5 @@
 /**
- * The character view's model: the characters two fonts cover, grouped
+ * The character view's model: the characters the fonts cover, grouped
  * by Unicode block and cut into the rows of a grid.
  */
 
@@ -85,7 +85,7 @@ export type GridRow = BlockRow | CharacterRow;
 
 /**
  * Whether a filter keeps a character, by the fonts that have it: bit
- * `i` of `mask` is font `i`, A then B. One font keeps everything.
+ * `i` of `mask` is font `i`. One font keeps everything.
  */
 export function keeps(
   filter: CharacterFilter,
@@ -94,56 +94,61 @@ export function keeps(
 ): boolean {
   if (fonts < 2) return true;
 
+  const every = mask === (1 << fonts) - 1;
+
   switch (filter) {
     case "all":
       return true;
-    case "both":
-      return mask === 0b11;
-    case "only-a":
-      return mask === 0b01;
-    case "only-b":
-      return mask === 0b10;
+    case "common":
+      return every;
+    case "gaps":
+      return !every;
   }
 }
 
-/**
- * How many characters each filter keeps, for two fonts.
- *
- * @example
- * filterCounts(coverage([0x41, 0x43]), coverage([0x42, 0x44]));
- * // { all: 4, both: 2, "only-a": 1, "only-b": 1 }
- */
-export function filterCounts(
-  a: Coverage,
-  b: Coverage,
-): Record<CharacterFilter, number> {
-  let both = 0;
+/** The code points two coverages share. */
+function intersect(a: Coverage, b: Coverage): Coverage {
+  const ranges: [number, number][] = [];
+  let count = 0;
   let j = 0;
 
-  // Both lists ascend: walk them side by side, summing the overlaps
+  // Both lists ascend: walk them side by side, keeping the overlaps
   for (const [first, last] of a.ranges) {
     while (j < b.ranges.length && b.ranges[j][1] < first) j++;
 
     for (let k = j; k < b.ranges.length && b.ranges[k][0] <= last; k++) {
-      const [from, to] = b.ranges[k];
+      const from = Math.max(first, b.ranges[k][0]);
+      const to = Math.min(last, b.ranges[k][1]);
 
-      both += Math.min(last, to) - Math.max(first, from) + 1;
+      ranges.push([from, to]);
+      count += to - from + 1;
     }
   }
 
-  return {
-    all: a.count + b.count - both,
-    both,
-    "only-a": a.count - both,
-    "only-b": b.count - both,
-  };
+  return { count, ranges };
 }
 
 /**
- * Lay the characters of one or two fonts out as grid rows: a heading
+ * How many characters each filter keeps, for any number of fonts.
+ *
+ * @example
+ * filterCounts([coverage([0x41, 0x43]), coverage([0x42, 0x43])]);
+ * // { all: 3, common: 1, gaps: 2 }
+ */
+export function filterCounts(
+  coverages: readonly Coverage[],
+): Record<CharacterFilter, number> {
+  const all = mergeCoverage(coverages).count;
+  const common = coverages.length ? coverages.reduce(intersect).count : 0;
+
+  return { all, common, gaps: all - common };
+}
+
+/**
+ * Lay the characters of any number of fonts out as grid rows: a heading
  * per Unicode block, then its characters, `columns` to a row.
  *
- * @param coverages - One per font, A then B; what each font covers.
+ * @param coverages - One per font, in order; what each font covers.
  * @param filter - Which characters to keep, by the fonts that have
  *   them; see {@link keeps}.
  *

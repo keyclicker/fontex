@@ -1,6 +1,6 @@
 /**
- * The state of fonts A and B, which Specimen, Versus and Glyphs show
- * three ways, and the store that mutates and persists it.
+ * The layers that Font, Compare and Characters show three ways, and the
+ * store that mutates and persists them.
  */
 
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
@@ -19,55 +19,71 @@ import {
 import type { Fonts } from "../fonts/fonts.svelte";
 import { createSaver, loadSaved } from "../persist";
 import { type AlignMode, matchedSize, type SizeMatch } from "./align";
+import { sameChoices } from "./features";
 import { DEFAULT_TEXT } from "./samples";
 
 // ---------------------------------------------------------------------
 // Model
 // ---------------------------------------------------------------------
 
-export type VariantId = "a" | "b";
-export const VARIANT_IDS: readonly VariantId[] = ["a", "b"];
+/**
+ * Every layer id there can be, in the order new layers take them. The
+ * id is the layer's letter and picks its colour, `--layer-<id>`; it
+ * stays with the layer through a reorder.
+ */
+export const LAYER_IDS = ["a", "b", "c", "d"] as const;
+
+export type LayerId = (typeof LAYER_IDS)[number];
 
 /**
- * The modes that show the store, each a view of the same A and B:
- * one font's text, A against B in text, A against B by character.
+ * The most layers at once. Past it, a knob drag over a 2.6k-character
+ * sample, aligned by words, no longer holds 60 fps.
  */
-export type InspectMode = "specimen" | "versus" | "glyphs";
+export const LAYER_LIMIT = LAYER_IDS.length;
 
-/** How Versus and Glyphs lay A and B out: side by side, or overlaid. */
+/** A layer's letter, as its badge shows it: `A`. */
+export function letterOf(id: LayerId): string {
+  return id.toUpperCase();
+}
+
+/**
+ * The modes that show the store, each a view of the same layers: the
+ * selected layer's text, every visible layer's text, every visible
+ * layer's characters.
+ */
+export type InspectMode = "font" | "compare" | "characters";
+
+/** How Compare and Characters lay the layers out: apart, or overlaid. */
 export type CompareMode = "split" | "overlay";
 export type SplitDirection = "columns" | "rows";
 export type OverlayStyle = "tint" | "difference";
 
-/**
- * How the stage lays the variants out: one alone, as Specimen shows
- * it; split; one of the overlay styles; or one variant alone in the
- * overlay's place, natively drawn.
- */
-export type StageLayout = "single" | "split" | OverlayStyle | "solo";
+/** How the stage lays the layers out: one alone, as Font shows it, or
+ * as Compare and Characters do. */
+export type StageLayout = "single" | "split" | OverlayStyle;
 
 /**
- * Which characters the character view lists while A and B draw with
- * different fonts: every one, those both fonts have, or those only one
- * of them has.
+ * Which characters the character view lists while its layers draw
+ * with different fonts: every one, those every layer has, or those
+ * some layer lacks.
  */
-export type CharacterFilter = "all" | "both" | "only-a" | "only-b";
+export type CharacterFilter = "all" | "common" | "gaps";
 
 /** Every {@link CharacterFilter}, in the order a cycle goes through. */
 export const CHARACTER_FILTERS: readonly CharacterFilter[] = [
   "all",
-  "both",
-  "only-a",
-  "only-b",
+  "common",
+  "gaps",
 ];
 
-/** One side of the comparison. */
-export interface Variant {
+/** One font in the list, with the values it is set in. */
+export interface Layer {
+  id: LayerId;
   /** Catalog id of its family, e.g. `google:roboto-flex`. */
   fontId: string;
   /** Font size in CSS px. */
   size: number;
-  /** Axis tag → value, for every knob axis of the variant's font. */
+  /** Axis tag → value, for every knob axis of the layer's font. */
   axes: Record<string, number>;
   /** Let the browser derive `opsz` from the font size. */
   autoOpsz: boolean;
@@ -76,6 +92,8 @@ export interface Variant {
    * default has no entry.
    */
   features: Record<string, boolean>;
+  /** Compare and Characters draw it. */
+  visible: boolean;
 }
 
 /** Everything that survives a reload. */
@@ -85,16 +103,19 @@ export interface InspectState {
   /** What the character view lists. */
   characters: CharacterFilter;
   compare: CompareMode;
-  /** How the split lays A and B out. */
+  /** How the split lays the layers out. */
   split: SplitDirection;
   overlay: OverlayStyle;
-  /** How A's text is laid against B's while both show. */
+  /** How the layers' texts are laid against each other in Compare. */
   align: AlignMode;
-  /** The height B is scaled to share with A while both show. */
+  /** The height every layer shares with the reference, in Compare. */
   match: SizeMatch;
-  /** Knob key → whether A and B share its value. Missing: linked. */
+  /** Knob key → whether every layer shares its value. Missing: linked. */
   links: Record<string, boolean>;
-  variants: Record<VariantId, Variant>;
+  /** Top of the list first: first in a split, on top in an overlay. */
+  layers: Layer[];
+  /** The layer the knobs show; `null` only with no layers. */
+  selected: LayerId | null;
   /** Panel width in CSS px. */
   panelWidth: number;
   /** Panel section id → whether it is collapsed. Missing: open. */
@@ -102,7 +123,7 @@ export interface InspectState {
 }
 
 /**
- * What a variant's font files say, as far as it is known.
+ * What a layer's font files say, as far as it is known.
  *
  * - `undefined`: not read yet; it is on its way.
  * - `null`: the files couldn't be had or read.
@@ -116,13 +137,13 @@ export interface Notice {
   failed: boolean;
 }
 
-const STATE_VERSION = 8;
+const STATE_VERSION = 9;
 const STORAGE_KEY = "fontex:inspect";
 
 /**
- * The family a fresh store shows, and where a variant goes whose
- * saved family can't be had: the curated Inter. It comes over the
- * network once, then from the font cache.
+ * The family a fresh store shows, and where a layer goes whose saved
+ * family can't be had: the curated Inter. It comes over the network
+ * once, then from the font cache.
  */
 export const DEFAULT_FONT_ID = "registry:inter";
 
@@ -134,22 +155,19 @@ export const SIZE_LIMITS = { min: 6, max: 320 } as const;
 
 export const PANEL_LIMITS = { min: 264, max: 560 } as const;
 
-// Knob keys, as used in `InspectState.links`
-export const FONT_KEY = "font";
+const DEFAULT_SIZE = 28;
+
+// Knob key of the size, as used in `InspectState.links`
 export const SIZE_KEY = "size";
 
 // Panel section ids, as used in `InspectState.collapsed`
 export const ALIGN_SECTION = "align";
 export const ABOUT_SECTION = "about";
+export const FEATURES_SECTION = "features";
 
-/** Section id of a variant's feature list. */
-export function featuresSection(id: VariantId): string {
-  return `features:${id}`;
-}
-
-/** Section id of a group of a variant's feature list. */
-export function featureGroupSection(id: VariantId, group: string): string {
-  return `${featuresSection(id)}:${group}`;
+/** Section id of a group of the feature list. */
+export function featureGroupSection(group: string): string {
+  return `${FEATURES_SECTION}:${group}`;
 }
 
 /** Knob key of a variation axis. */
@@ -162,12 +180,14 @@ export function clamp(value: number, min: number, max: number): number {
 }
 
 function defaultState(): InspectState {
-  const variant = (autoOpsz: boolean): Variant => ({
+  const layer = (id: LayerId, autoOpsz: boolean): Layer => ({
+    id,
     fontId: DEFAULT_FONT_ID,
-    size: 28,
+    size: DEFAULT_SIZE,
     axes: {},
     autoOpsz,
     features: {},
+    visible: true,
   });
 
   return {
@@ -180,21 +200,17 @@ function defaultState(): InspectState {
     align: "natural",
     match: "off",
 
-    // Start with something to compare: auto against the axis default.
-    // Families are apart from the start: two fonts are the usual case
-    links: { [FONT_KEY]: false, [axisKey("opsz")]: false },
-    variants: { a: variant(true), b: variant(false) },
+    // Start with something to compare: auto against the axis default
+    links: { [axisKey("opsz")]: false },
+    layers: [layer("a", true), layer("b", false)],
+    selected: "a",
 
     panelWidth: 304,
 
     // Reference material starts closed: the knobs come first
     collapsed: {
-      ...Object.fromEntries(
-        VARIANT_IDS.flatMap((id) => [
-          [featuresSection(id), true],
-          [featureGroupSection(id, "other"), true],
-        ]),
-      ),
+      [FEATURES_SECTION]: true,
+      [featureGroupSection("other")]: true,
       [ABOUT_SECTION]: true,
     },
   };
@@ -210,14 +226,14 @@ export function loadInspectState(): InspectState | null {
 // ---------------------------------------------------------------------
 
 /**
- * Owns the state of A and B. Every write goes through a method here;
- * components read `state` and the getters, which are reactive. What
- * the getters say about the screen follows the mode showing the store.
+ * Owns the layers. Every write goes through a method here; components
+ * read `state` and the getters, which are reactive. What the getters
+ * say about the screen follows the mode showing the store.
  *
- * A variant names its family by catalog id. Loading one takes a
- * moment: until it is here the variant keeps showing what it had, and
- * `loading` says what is coming. After a reload it has nothing to show
- * until its font is in: see {@link InspectStore.font}.
+ * A layer names its family by catalog id. Loading one takes a moment:
+ * until it is here the layer keeps showing what it had, and `loading`
+ * says what is coming. After a reload, or for a new layer, it has
+ * nothing to show until its font is in: see {@link InspectStore.font}.
  */
 export class InspectStore {
   readonly state: InspectState;
@@ -225,17 +241,8 @@ export class InspectStore {
   /** About the last font load; `null` before any. */
   notice: Notice | null = $state(null);
 
-  /**
-   * The variant shown alone in the overlay's place, if one is. For a
-   * quick look, so it isn't saved.
-   */
-  solo: VariantId | null = $state(null);
-
-  /** The variant Specimen shows. Not saved: Specimen opens on A. */
-  specimen: VariantId = $state("a");
-
-  /** Variant → id of the family on its way to it. */
-  readonly loading: Partial<Record<VariantId, string>> = $state({});
+  /** Layer → id of the family on its way to it. */
+  readonly loading: Partial<Record<LayerId, string>> = $state({});
 
   /** Settles once the saved fonts are back, or have failed. */
   readonly restored: Promise<void>;
@@ -252,6 +259,9 @@ export class InspectStore {
   /** Every read asked for, by {@link readKey}: none is asked twice. */
   private readonly asked = new Set<string>();
 
+  /** New layers whose first font is still on its way. */
+  private readonly adding = new Set<LayerId>();
+
   private readonly save = createSaver(STORAGE_KEY, () => this.state);
 
   /**
@@ -267,70 +277,107 @@ export class InspectStore {
   ) {
     this.state = $state(saved ?? defaultState());
 
+    // A selection always names a layer while there is one
+    const { layers, selected } = this.state;
+    if (!layers.some((layer) => layer.id === selected)) {
+      this.state.selected = layers[0]?.id ?? null;
+    }
+
     this.restored = this.restore();
   }
 
-  // --- Reads ---------------------------------------------------------
+  // --- Reads: layers -------------------------------------------------
+
+  get layers(): readonly Layer[] {
+    return this.state.layers;
+  }
+
+  /** A layer by id; `undefined` once it is removed. */
+  layer(id: LayerId): Layer | undefined {
+    return this.state.layers.find((layer) => layer.id === id);
+  }
+
+  /** The layer the knobs show, if there is one. */
+  get selected(): LayerId | null {
+    return this.state.selected;
+  }
+
+  /** Whether no layer can be added: the list holds {@link LAYER_LIMIT}. */
+  get full(): boolean {
+    return this.state.layers.length >= LAYER_LIMIT;
+  }
+
+  /** Every family on a layer, once, in list order: the Library's pins. */
+  get families(): string[] {
+    return [...new Set(this.state.layers.map((layer) => layer.fontId))];
+  }
+
+  /** Whether a family is on a layer. */
+  holds(familyId: string): boolean {
+    return this.state.layers.some((layer) => layer.fontId === familyId);
+  }
+
+  // --- Reads: the screen ---------------------------------------------
 
   /** The mode showing the store, if one is. */
   get mode(): InspectMode | null {
     return this.shown();
   }
 
-  /** Whether A and B are both on screen: in Versus and in Glyphs. */
+  /** Whether every visible layer is on screen: Compare, Characters. */
   get comparing(): boolean {
-    return this.mode === "versus" || this.mode === "glyphs";
+    return this.mode === "compare" || this.mode === "characters";
   }
 
-  /** Whether A and B are on screen on top of each other. */
+  /** Whether the layers are on screen on top of each other. */
   get overlaid(): boolean {
     return this.comparing && this.state.compare === "overlay";
   }
 
   get layout(): StageLayout {
-    const { compare, overlay } = this.state;
-
     if (!this.comparing) return "single";
-    if (compare === "split") return "split";
 
-    return this.solo ? "solo" : overlay;
+    return this.state.compare === "split" ? "split" : this.state.overlay;
   }
 
-  /** The variant on screen by itself: Specimen's, or one solo. */
-  get alone(): VariantId | null {
-    return this.comparing ? this.solo : this.specimen;
-  }
-
-  /** How the sample is aligned: each variant on its own but in Versus. */
+  /** How the sample is aligned: each layer on its own but in Compare. */
   get alignment(): AlignMode {
-    return this.mode === "versus" ? this.state.align : "natural";
+    return this.mode === "compare" ? this.state.align : "natural";
   }
 
   /**
-   * The size that size matching sets B in, so that it stands as tall
-   * as A. `undefined` while matching is off, B is not on screen, or a
-   * font's metrics are unread or don't state the height.
+   * The layers the panel speaks for, in list order: every visible one
+   * while comparing, the selected one in Font, none while no mode
+   * shows the store.
    */
-  get matchedSize(): number | undefined {
-    const { match, variants } = this.state;
-    if (!this.comparing || match === "off") return undefined;
+  get visible(): readonly LayerId[] {
+    if (this.comparing) {
+      return this.state.layers.flatMap((layer) =>
+        layer.visible ? [layer.id] : [],
+      );
+    }
 
-    const a = this.info("a")?.metrics;
-    const b = this.info("b")?.metrics;
+    const { selected } = this.state;
 
-    return a && b && matchedSize(variants.a.size, a, b, match);
+    return this.mode && selected ? [selected] : [];
   }
 
-  /** The font size a variant is set in: its own, or B's matched one. */
-  size(id: VariantId): number {
-    return (id === "b" && this.matchedSize) || this.state.variants[id].size;
+  /**
+   * The layers the stage draws: the visible ones, but the top two in
+   * Difference, which compares pairs.
+   */
+  get drawn(): readonly LayerId[] {
+    const { visible } = this;
+
+    return this.layout === "difference" ? visible.slice(0, 2) : visible;
   }
 
-  /** The variants on screen: none while no mode shows the store. */
-  get visible(): readonly VariantId[] {
-    if (this.comparing) return VARIANT_IDS;
-
-    return this.mode ? [this.specimen] : [];
+  /**
+   * The layer that size matching and the overlays measure the others
+   * by: the first visible one, while comparing.
+   */
+  get reference(): LayerId | undefined {
+    return this.comparing ? this.visible[0] : undefined;
   }
 
   /** Axis tags of the fonts on screen, in first-seen order. */
@@ -343,26 +390,55 @@ export class InspectStore {
   }
 
   /**
-   * The font a variant renders in. `undefined` while it has none: its
-   * saved family is still on its way, or couldn't be had; `loading`
-   * tells the two apart.
+   * The size that size matching sets a layer in, so that it stands as
+   * tall as the reference. `undefined` while matching is off, for the
+   * reference itself, or while a font's metrics are unread or don't
+   * state the height.
    */
-  font(id: VariantId): LoadedFont | undefined {
-    return this.loaded.get(this.state.variants[id].fontId);
+  matchedSize(id: LayerId): number | undefined {
+    const { match } = this.state;
+    const reference = this.reference;
+
+    if (match === "off" || !reference || reference === id) return undefined;
+
+    const own = this.info(id)?.metrics;
+    const theirs = this.info(reference)?.metrics;
+
+    return (
+      own &&
+      theirs &&
+      matchedSize(this.layer(reference)!.size, theirs, own, match)
+    );
+  }
+
+  /** The font size a layer is set in: its own, or its matched one. */
+  size(id: LayerId): number {
+    return this.matchedSize(id) ?? this.layer(id)?.size ?? DEFAULT_SIZE;
   }
 
   /**
-   * How `text` stands in a variant's font: `loading` while a family is
-   * on its way to the variant, or a face the text needs is; `failed`
+   * The font a layer renders in. `undefined` while it has none: its
+   * family is still on its way, or couldn't be had; `loading` tells
+   * the two apart.
+   */
+  font(id: LayerId): LoadedFont | undefined {
+    const layer = this.layer(id);
+
+    return layer && this.loaded.get(layer.fontId);
+  }
+
+  /**
+   * How `text` stands in a layer's font: `loading` while a family is
+   * on its way to the layer, or a face the text needs is; `failed`
    * with no font to draw with; else `ready`.
    */
-  fontState(id: VariantId, text: string): FontState {
+  fontState(id: LayerId, text: string): FontState {
     if (this.loading[id] !== undefined) return "loading";
 
     const font = this.font(id);
     if (!font) return "failed";
 
-    const css = fontCss(font, this.state.variants[id].axes);
+    const css = fontCss(font, this.layer(id)!.axes);
 
     return this.fonts.textState(
       {
@@ -374,46 +450,39 @@ export class InspectStore {
     );
   }
 
-  /** Name of a variant's family, whether its font is here or not. */
-  fontName(id: VariantId): string {
-    return this.font(id)?.label ?? this.nameOf(this.state.variants[id].fontId);
+  /** Name of a layer's family, whether its font is here or not. */
+  fontName(id: LayerId): string {
+    const layer = this.layer(id);
+
+    return this.font(id)?.label ?? (layer ? this.nameOf(layer.fontId) : "");
   }
 
-  axis(id: VariantId, tag: string): FontAxis | undefined {
+  axis(id: LayerId, tag: string): FontAxis | undefined {
     return this.font(id)?.axes.find((axis) => axis.tag === tag);
   }
 
   /** Whether `id` leaves `opsz` to the browser. */
-  usesAutoOpsz(id: VariantId): boolean {
-    return this.state.variants[id].autoOpsz && !!this.axis(id, "opsz");
+  usesAutoOpsz(id: LayerId): boolean {
+    return !!this.layer(id)?.autoOpsz && !!this.axis(id, "opsz");
   }
 
   /** The value the browser renders with, auto `opsz` included. */
-  axisValue(id: VariantId, tag: string): number {
-    const variant = this.state.variants[id];
+  axisValue(id: LayerId, tag: string): number {
     const axis = this.axis(id, tag);
 
-    if (axis && tag === "opsz" && variant.autoOpsz) {
+    if (axis && tag === "opsz" && this.usesAutoOpsz(id)) {
       return clamp(this.size(id), axis.min, axis.max);
     }
 
-    return variant.axes[tag] ?? 0;
+    return this.layer(id)?.axes[tag] ?? 0;
   }
 
   isLinked(key: string): boolean {
     return this.state.links[key] ?? true;
   }
 
-  /**
-   * Whether A and B can trade places: both are on screen, and no font
-   * is still on its way to one of them.
-   */
-  get swappable(): boolean {
-    return this.comparing && VARIANT_IDS.every((id) => !this.loading[id]);
-  }
-
-  /** Name of the family on its way to a variant, if one is. */
-  loadingName(id: VariantId): string | undefined {
+  /** Name of the family on its way to a layer, if one is. */
+  loadingName(id: LayerId): string | undefined {
     const fontId = this.loading[id];
     if (fontId === undefined) return undefined;
 
@@ -421,18 +490,19 @@ export class InspectStore {
   }
 
   /**
-   * The style a static family lacks at a variant's weight and slant,
+   * The style a static family lacks at a layer's weight and slant,
    * e.g. `No italic at 700`. The browser then shows the nearest face
    * it has; nothing is synthesized.
    */
-  missingStyle(id: VariantId): string | undefined {
-    const family = this.fonts.catalog.get(this.state.variants[id].fontId);
+  missingStyle(id: LayerId): string | undefined {
+    const layer = this.layer(id);
+    const family = layer && this.fonts.catalog.get(layer.fontId);
 
     // Only separate faces can be missing: an axis covers its range
     const snaps = (tag: string): boolean => !!this.axis(id, tag)?.stops;
     if (!family || !snaps("wght") || !snaps("ital")) return undefined;
 
-    const { wght, ital } = this.state.variants[id].axes;
+    const { wght, ital } = layer.axes;
     const italic = ital >= 0.5;
     const faces = italic ? family.italics : family.weights;
 
@@ -442,23 +512,24 @@ export class InspectStore {
   }
 
   /**
-   * The face a variant draws with: which of its family's font files.
-   * A drag along a variation axis stays on one face.
+   * The face a layer draws with: which of its family's font files. A
+   * drag along a variation axis stays on one face.
    */
-  face(id: VariantId): FaceStyle {
-    const family = this.fonts.catalog.get(this.state.variants[id].fontId);
+  face(id: LayerId): FaceStyle {
+    const layer = this.layer(id);
+    const family = layer && this.fonts.catalog.get(layer.fontId);
     if (!family) return { italic: false };
 
-    return faceStyle(family, this.state.variants[id].axes);
+    return faceStyle(family, layer.axes);
   }
 
   /**
-   * One variant per face on screen: A alone while B draws with the
-   * same font files, both when their fonts or faces differ.
+   * One layer per face on screen: of the layers that draw with the
+   * same font files, the first.
    */
-  get faces(): readonly VariantId[] {
-    const key = (id: VariantId): string =>
-      infoKey(this.state.variants[id].fontId, this.face(id));
+  get faces(): readonly LayerId[] {
+    const key = (id: LayerId): string =>
+      infoKey(this.layer(id)!.fontId, this.face(id));
 
     return this.visible.filter(
       (id, i, visible) =>
@@ -467,8 +538,8 @@ export class InspectStore {
   }
 
   /**
-   * Whether the character view can filter by coverage: A and B are on
-   * screen, drawing with different faces.
+   * Whether the character view can filter by coverage: the layers on
+   * screen draw with more than one face.
    */
   get filtersCharacters(): boolean {
     return this.faces.length > 1;
@@ -480,7 +551,7 @@ export class InspectStore {
   }
 
   /**
-   * What the font files of a variant's face say: names, metrics,
+   * What the font files of a layer's face say: names, metrics,
    * features, characters. Asking starts the read; the answer shows up
    * here once it is in.
    *
@@ -488,11 +559,11 @@ export class InspectStore {
    * text has needed are fetched only with `whole`; until they are in,
    * the part that is known is returned.
    */
-  info(id: VariantId, whole = false): KnownInfo {
+  info(id: LayerId, whole = false): KnownInfo {
     // No font to read: it is on its way, or couldn't be had
     if (!this.font(id)) return this.loading[id] ? undefined : null;
 
-    const { fontId } = this.state.variants[id];
+    const { fontId } = this.layer(id)!;
     const style = this.face(id);
 
     const key = infoKey(fontId, style);
@@ -509,9 +580,141 @@ export class InspectStore {
     return known;
   }
 
-  /** The feature choices a variant's text is set with. */
-  features(id: VariantId): Record<string, boolean> {
-    return this.state.variants[id].features;
+  /** The feature choices a layer's text is set with. */
+  features(id: LayerId): Record<string, boolean> {
+    return this.layer(id)?.features ?? {};
+  }
+
+  /**
+   * Whether every other layer holds a layer's feature choices already,
+   * as far as its font has those features.
+   */
+  sharesFeatures(id: LayerId): boolean {
+    return this.state.layers.every(
+      (other) =>
+        other.id === id ||
+        sameChoices(
+          this.choicesFor(other.id, this.features(id)),
+          other.features,
+        ),
+    );
+  }
+
+  // --- Layers --------------------------------------------------------
+
+  /** Make a layer the one the knobs show, and Font. */
+  select(id: LayerId): void {
+    if (!this.layer(id)) return;
+
+    this.state.selected = id;
+    this.save();
+  }
+
+  /** Select the layer `step` places down the list, stopping at its ends. */
+  selectNext(step: number): void {
+    const at = this.indexOf(this.state.selected);
+    if (at < 0) return;
+
+    const { layers } = this.state;
+    const next = clamp(at + step, 0, layers.length - 1);
+
+    this.select(layers[next].id);
+  }
+
+  /** Put a layer at `index` of the list, the others closing up. */
+  move(id: LayerId, index: number): void {
+    const { layers } = this.state;
+    const from = this.indexOf(id);
+    const to = clamp(index, 0, layers.length - 1);
+
+    if (from < 0 || from === to) return;
+
+    const [layer] = layers.splice(from, 1);
+    layers.splice(to, 0, layer);
+    this.save();
+  }
+
+  /** Move the selected layer `step` places down the list. */
+  moveSelected(step: number): void {
+    const { selected } = this.state;
+    if (!selected) return;
+
+    this.move(selected, this.indexOf(selected) + step);
+  }
+
+  /** Show or hide a layer in Compare and Characters. */
+  setVisible(id: LayerId, visible: boolean): void {
+    const layer = this.layer(id);
+    if (!layer) return;
+
+    layer.visible = visible;
+    this.save();
+  }
+
+  toggleVisible(id: LayerId): void {
+    this.setVisible(id, !this.layer(id)?.visible);
+  }
+
+  /**
+   * Add a layer at the bottom of the list with a family on it, and
+   * select it. Linked knobs give it their values; the rest start at
+   * its font's defaults. A family that can't be loaded takes its new
+   * layer away again.
+   */
+  async addLayer(familyId: string): Promise<void> {
+    const id = this.create(familyId);
+    if (!id) return;
+
+    this.adding.add(id);
+    const font = await this.apply([id], familyId);
+
+    // Unless a font was picked for it in the meantime
+    const stranded = this.adding.has(id) && !font && !this.loading[id];
+    this.adding.delete(id);
+
+    if (font) this.announce(font);
+    if (stranded) this.removeLayer(id);
+  }
+
+  /**
+   * Take a layer away. The selection moves to the layer that takes its
+   * place, or the one above it.
+   */
+  removeLayer(id: LayerId): void {
+    const { layers } = this.state;
+    const at = this.indexOf(id);
+    if (at < 0) return;
+
+    layers.splice(at, 1);
+    delete this.loading[id];
+    this.adding.delete(id);
+
+    if (this.state.selected === id) {
+      this.state.selected = (layers[at] ?? layers[at - 1])?.id ?? null;
+    }
+
+    this.claim();
+    this.save();
+  }
+
+  /** Take every layer away. */
+  clearLayers(): void {
+    for (const { id } of [...this.state.layers]) this.removeLayer(id);
+  }
+
+  /**
+   * Add a family as a layer, or take every layer it is on away: what
+   * the Library's pin does.
+   */
+  toggleFamily(familyId: string): void {
+    if (!this.holds(familyId)) {
+      void this.addLayer(familyId);
+      return;
+    }
+
+    for (const layer of [...this.state.layers]) {
+      if (layer.fontId === familyId) this.removeLayer(layer.id);
+    }
   }
 
   // --- View ----------------------------------------------------------
@@ -533,14 +736,8 @@ export class InspectStore {
     this.setCharacters(CHARACTER_FILTERS[next % CHARACTER_FILTERS.length]);
   }
 
-  /** Put a variant on Specimen. */
-  setSpecimen(id: VariantId): void {
-    this.specimen = id;
-  }
-
   setCompare(mode: CompareMode): void {
     this.state.compare = mode;
-    this.solo = null;
     this.save();
   }
 
@@ -551,18 +748,7 @@ export class InspectStore {
 
   setOverlay(style: OverlayStyle): void {
     this.state.overlay = style;
-    this.solo = null;
     this.save();
-  }
-
-  /**
-   * Show one variant alone in the overlay's place, or the overlay
-   * again when that variant is the one alone already.
-   */
-  toggleSolo(id: VariantId): void {
-    if (!this.overlaid) return;
-
-    this.solo = this.solo === id ? null : id;
   }
 
   setAlign(mode: AlignMode): void {
@@ -589,21 +775,25 @@ export class InspectStore {
 
   // --- Knobs ---------------------------------------------------------
 
-  /** Link or unlink a knob. Linking copies A's value onto B. */
+  /**
+   * Link or unlink a knob. Linking gives every layer the selected
+   * layer's value.
+   */
   setLinked(key: string, linked: boolean): void {
     this.state.links[key] = linked;
 
-    if (linked) {
-      const { a, b } = this.state.variants;
+    const source = this.state.selected && this.layer(this.state.selected);
 
-      if (key === FONT_KEY) this.shareFont();
-      if (key === SIZE_KEY) b.size = a.size;
+    if (linked && source) {
+      for (const layer of this.state.layers) {
+        if (key === SIZE_KEY) layer.size = source.size;
 
-      for (const tag of Object.keys(a.axes)) {
-        if (key !== axisKey(tag)) continue;
+        for (const tag of Object.keys(source.axes)) {
+          if (key !== axisKey(tag)) continue;
 
-        b.axes[tag] = a.axes[tag];
-        if (tag === "opsz") b.autoOpsz = a.autoOpsz;
+          layer.axes[tag] = source.axes[tag];
+          if (tag === "opsz") layer.autoOpsz = source.autoOpsz;
+        }
       }
 
       this.fit();
@@ -612,11 +802,11 @@ export class InspectStore {
     this.save();
   }
 
-  setSize(id: VariantId, size: number): void {
+  setSize(id: LayerId, size: number): void {
     const { min, max } = SIZE_LIMITS;
 
     for (const target of this.targets(SIZE_KEY, id)) {
-      this.state.variants[target].size = clamp(size, min, max);
+      target.size = clamp(size, min, max);
     }
 
     this.save();
@@ -626,63 +816,59 @@ export class InspectStore {
    * Set an axis on every target whose font has it: within its range,
    * or on the nearest stop of a static family.
    */
-  setAxis(id: VariantId, tag: string, value: number): void {
+  setAxis(id: LayerId, tag: string, value: number): void {
     for (const target of this.targets(axisKey(tag), id)) {
-      const axis = this.axis(target, tag);
+      const axis = this.axis(target.id, tag);
       if (!axis) continue;
 
-      this.state.variants[target].axes[tag] = snapToAxis(axis, value);
+      target.axes[tag] = snapToAxis(axis, value);
     }
 
     this.save();
   }
 
   /**
-   * Move the size by `step` px. A linked knob keeps one value, as
-   * when it is dragged; unlinked, each variant on screen moves from
-   * where it is, which keeps their difference.
+   * Move the selected layer's size by `step` px; every layer's, as
+   * one value, while the knob is linked.
    */
   nudgeSize(step: number): void {
-    for (const id of this.nudged(SIZE_KEY, this.visible)) {
-      this.setSize(id, this.state.variants[id].size + step);
-    }
+    const layer = this.state.selected && this.layer(this.state.selected);
+
+    if (layer) this.setSize(layer.id, layer.size + step);
   }
 
   /**
-   * Move an axis by `step`, on the variants `nudgeSize` would move.
-   * A static family goes to its next stop in that direction instead.
+   * Move an axis by `step`, as `nudgeSize` moves the size. A static
+   * family goes to its next stop in that direction instead. A linked
+   * knob starts from the first layer on screen that has the axis when
+   * the selected one lacks it, as its row shows.
    */
   nudgeAxis(tag: string, step: number): void {
-    const able = this.visible.filter((id) => this.axis(id, tag));
+    const { selected } = this.state;
+    const has = (id: LayerId | null): id is LayerId =>
+      !!id && !!this.axis(id, tag);
 
-    for (const id of this.nudged(axisKey(tag), able)) {
-      const { stops } = this.axis(id, tag)!;
-      const value = this.state.variants[id].axes[tag];
+    const from = has(selected)
+      ? selected
+      : this.isLinked(axisKey(tag))
+        ? this.visible.find(has)
+        : undefined;
 
-      this.setAxis(
-        id,
-        tag,
-        stops ? neighbour(stops, value, step) : value + step,
-      );
-    }
+    if (!from) return;
+
+    const { stops } = this.axis(from, tag)!;
+    const value = this.layer(from)!.axes[tag];
+
+    this.setAxis(
+      from,
+      tag,
+      stops ? neighbour(stops, value, step) : value + step,
+    );
   }
 
-  /**
-   * Trade A's and B's settings. The links stay: a linked knob holds
-   * the same value on both sides anyway.
-   */
-  swap(): void {
-    if (!this.swappable) return;
-
-    const { variants } = this.state;
-
-    [variants.a, variants.b] = [variants.b, variants.a];
-    this.save();
-  }
-
-  setAutoOpsz(id: VariantId, auto: boolean): void {
+  setAutoOpsz(id: LayerId, auto: boolean): void {
     for (const target of this.targets(axisKey("opsz"), id)) {
-      this.state.variants[target].autoOpsz = auto;
+      target.autoOpsz = auto;
     }
 
     this.save();
@@ -693,48 +879,47 @@ export class InspectStore {
    *
    * @param on - `undefined` for the default.
    */
-  setFeature(id: VariantId, tag: string, on: boolean | undefined): void {
-    const { features } = this.state.variants[id];
+  setFeature(id: LayerId, tag: string, on: boolean | undefined): void {
+    const layer = this.layer(id);
+    if (!layer) return;
 
-    if (on === undefined) delete features[tag];
-    else features[tag] = on;
+    if (on === undefined) delete layer.features[tag];
+    else layer.features[tag] = on;
 
     this.save();
   }
 
-  /** Hand every feature back to the font's default. */
-  resetFeatures(id: VariantId): void {
-    this.state.variants[id].features = {};
+  /** Hand every feature of a layer back to the font's default. */
+  resetFeatures(id: LayerId): void {
+    const layer = this.layer(id);
+    if (!layer) return;
+
+    layer.features = {};
     this.save();
   }
 
   /**
-   * The other variant's feature choices, as far as this variant's font
-   * has those features; all of them while its features aren't read.
+   * Give every other layer a layer's feature choices, as far as its
+   * own font has those features.
    */
-  otherFeatures(id: VariantId): Record<string, boolean> {
-    const theirs = this.features(otherVariant(id));
-    const tags = this.info(id)?.features.map((feature) => feature.tag);
+  shareFeatures(id: LayerId): void {
+    const choices = this.features(id);
 
-    return Object.fromEntries(
-      Object.entries(theirs).filter(([tag]) => !tags || tags.includes(tag)),
-    );
-  }
+    for (const other of this.state.layers) {
+      if (other.id !== id) other.features = this.choicesFor(other.id, choices);
+    }
 
-  /** Make a variant's feature choices those of the other variant. */
-  copyFeatures(id: VariantId): void {
-    this.state.variants[id].features = this.otherFeatures(id);
     this.save();
   }
 
   /**
-   * Move a variant to a named instance of its font, e.g. `Semibold
+   * Move a layer to a named instance of its font, e.g. `Semibold
    * Display`. An instance says where `opsz` is, so the browser stops
    * picking it.
    *
    * @param coordinates - Axis tag → value, for every axis of the font.
    */
-  applyInstance(id: VariantId, coordinates: Record<string, number>): void {
+  applyInstance(id: LayerId, coordinates: Record<string, number>): void {
     if ("opsz" in coordinates) this.setAutoOpsz(id, false);
 
     for (const [tag, value] of Object.entries(coordinates)) {
@@ -744,31 +929,23 @@ export class InspectStore {
 
   // --- Fonts ---------------------------------------------------------
 
-  /**
-   * Load a family and put it on the variants the font knob writes
-   * to: `id`, or both while the knob is linked.
-   */
-  async pickFont(id: VariantId, familyId: string): Promise<void> {
-    const font = await this.apply(this.targets(FONT_KEY, id), familyId);
+  /** Load a family and put it on a layer. */
+  async pickFont(id: LayerId, familyId: string): Promise<void> {
+    const font = await this.apply([id], familyId);
 
     if (font) this.announce(font);
   }
 
   /**
-   * Put a family on one variant from outside the panel, e.g. from
-   * the Library. B gets it alone; A shares it with B while the font
-   * knob is linked.
+   * Put a family on the selected layer from outside the panel, e.g.
+   * from the Library: on a first layer while there is none.
    */
-  openFont(id: VariantId, familyId: string): Promise<void> {
-    if (id === "b") this.separateFont();
+  openFont(familyId: string): Promise<void> {
+    const { selected } = this.state;
 
-    return this.pickFont(id, familyId);
-  }
-
-  /** Give B a font knob of its own: the family unlinked. */
-  separateFont(): void {
-    this.state.links[FONT_KEY] = false;
-    this.save();
+    return selected
+      ? this.pickFont(selected, familyId)
+      : this.addLayer(familyId);
   }
 
   async addFontFile(file: File): Promise<void> {
@@ -781,10 +958,52 @@ export class InspectStore {
 
   // --- Internals -----------------------------------------------------
 
+  private indexOf(id: LayerId | null): number {
+    return this.state.layers.findIndex((layer) => layer.id === id);
+  }
+
   /**
-   * Add a font of the user's own and show it. A new one goes onto A;
-   * one loaded again, say after a rebuild, is swapped in wherever it
-   * is used.
+   * Make a layer for a family at the bottom of the list and select
+   * it; its font isn't asked for. Linked knobs give it the selected
+   * layer's values.
+   *
+   * @returns Its id; `undefined` while the list is full.
+   */
+  private create(fontId: string): LayerId | undefined {
+    const taken = new Set(this.state.layers.map((layer) => layer.id));
+    const id = LAYER_IDS.find((free) => !taken.has(free));
+    if (!id) return undefined;
+
+    const source = this.state.selected && this.layer(this.state.selected);
+
+    const axes = Object.fromEntries(
+      Object.entries(source?.axes ?? {}).filter(([tag]) =>
+        this.isLinked(axisKey(tag)),
+      ),
+    );
+
+    const linkedOpsz = !!source && this.isLinked(axisKey("opsz"));
+
+    this.state.layers.push({
+      id,
+      fontId,
+      size: source && this.isLinked(SIZE_KEY) ? source.size : DEFAULT_SIZE,
+      axes,
+      autoOpsz: linkedOpsz ? source.autoOpsz : true,
+      features: {},
+      visible: true,
+    });
+
+    this.state.selected = id;
+    this.save();
+
+    return id;
+  }
+
+  /**
+   * Add a font of the user's own and show it. A new one goes onto a
+   * new layer, or the selected one while the list is full; one loaded
+   * again, say after a rebuild, is swapped in wherever it is used.
    *
    * @param source - What to call it if it fails: a file name or URL.
    */
@@ -802,10 +1021,10 @@ export class InspectStore {
       // A file loaded again may be another font under the same name
       this.forgetInfo((fontId) => fontId === id);
 
-      if (!known) {
-        for (const target of this.targets(FONT_KEY, "a")) {
-          this.state.variants[target].fontId = id;
-        }
+      const { selected } = this.state;
+
+      if (!known && !this.create(id) && selected) {
+        this.layer(selected)!.fontId = id;
       }
 
       this.fit();
@@ -819,19 +1038,19 @@ export class InspectStore {
 
   /**
    * Load a family, then switch `targets` to it. A target that was
-   * sent elsewhere in the meantime is left alone.
+   * sent elsewhere, or removed, in the meantime is left alone.
    *
    * @returns The font, or `null` if it couldn't be loaded.
    */
   private async apply(
-    targets: readonly VariantId[],
+    targets: readonly LayerId[],
     familyId: string,
   ): Promise<LoadedFont | null> {
     for (const target of targets) this.loading[target] = familyId;
     this.claim();
 
     /** The targets still waiting for this family, now released. */
-    const settle = (): VariantId[] => {
+    const settle = (): LayerId[] => {
       const waiting = targets.filter((id) => this.loading[id] === familyId);
       for (const target of waiting) delete this.loading[target];
 
@@ -843,7 +1062,8 @@ export class InspectStore {
       this.loaded.set(font.id, font);
 
       for (const target of settle()) {
-        this.state.variants[target].fontId = font.id;
+        const layer = this.layer(target);
+        if (layer) layer.fontId = font.id;
       }
 
       this.fit();
@@ -863,14 +1083,13 @@ export class InspectStore {
   }
 
   /**
-   * Load the fonts the saved variants name. A variant whose family
-   * can't be had goes to the default one, as a fresh store starts.
+   * Load the fonts the saved layers name. A layer whose family can't
+   * be had goes to the default one, as a fresh store starts.
    */
   private async restore(): Promise<void> {
-    const wanted = new Map<string, VariantId[]>();
+    const wanted = new Map<string, LayerId[]>();
 
-    for (const id of VARIANT_IDS) {
-      const { fontId } = this.state.variants[id];
+    for (const { id, fontId } of this.state.layers) {
       if (this.loaded.has(fontId)) continue;
 
       wanted.set(fontId, [...(wanted.get(fontId) ?? []), id]);
@@ -881,16 +1100,13 @@ export class InspectStore {
         const font = await this.apply(targets, fontId);
         if (font || fontId === DEFAULT_FONT_ID) return;
 
-        // Unless a font was picked for it in the meantime
+        // Unless a font was picked for it, or it left, in the meantime
         const stranded = targets.filter(
-          (id) =>
-            this.state.variants[id].fontId === fontId && !this.loading[id],
+          (id) => this.layer(id)?.fontId === fontId && !this.loading[id],
         );
         if (stranded.length === 0) return;
 
-        for (const id of stranded) {
-          this.state.variants[id].fontId = DEFAULT_FONT_ID;
-        }
+        for (const id of stranded) this.layer(id)!.fontId = DEFAULT_FONT_ID;
 
         this.save();
         await this.apply(stranded, DEFAULT_FONT_ID);
@@ -906,19 +1122,22 @@ export class InspectStore {
     );
   }
 
-  /** Put A's font on B, a font still on its way to A included. */
-  private shareFont(): void {
-    const { a, b } = this.state.variants;
+  /** The feature choices of `choices` that a layer's font has. */
+  private choicesFor(
+    id: LayerId,
+    choices: Record<string, boolean>,
+  ): Record<string, boolean> {
+    // Unread features: every choice comes over
+    const tags = this.info(id)?.features.map((feature) => feature.tag);
 
-    b.fontId = a.fontId;
-
-    if (this.loading.a === undefined) delete this.loading.b;
-    else this.loading.b = this.loading.a;
+    return Object.fromEntries(
+      Object.entries(choices).filter(([tag]) => !tags || tags.includes(tag)),
+    );
   }
 
   /**
    * Read a face's font information and keep it, unless its font left
-   * both variants in the meantime.
+   * every layer in the meantime.
    */
   private async read(
     fontId: string,
@@ -970,60 +1189,51 @@ export class InspectStore {
     };
   }
 
-  /** The variants a write to `key` on `id` lands on. */
-  private targets(key: string, id: VariantId): readonly VariantId[] {
-    return this.isLinked(key) ? VARIANT_IDS : [id];
+  /** The layers a write to `key` on `id` lands on. */
+  private targets(key: string, id: LayerId): Layer[] {
+    if (this.isLinked(key)) return this.state.layers;
+
+    const layer = this.layer(id);
+
+    return layer ? [layer] : [];
   }
 
   /**
-   * The variants a nudge of `key` starts from: the first of `able`
-   * for both while the knob is linked, as its shared lane does, else
-   * each of them.
-   */
-  private nudged(
-    key: string,
-    able: readonly VariantId[],
-  ): readonly VariantId[] {
-    return this.isLinked(key) ? able.slice(0, 1) : able;
-  }
-
-  /**
-   * Pull every variant back inside what its font allows, and claim
-   * the fonts they end up on. For changes of font or links only: a
-   * knob drag fits its own value.
+   * Pull every layer back inside what its font allows, and claim the
+   * fonts they end up on. For changes of font or links only: a knob
+   * drag fits its own value.
    */
   private fit(): void {
-    for (const id of VARIANT_IDS) {
-      const variant = this.state.variants[id];
-      const font = this.font(id);
+    for (const layer of this.state.layers) {
+      const font = this.loaded.get(layer.fontId);
 
       // Its font is on its way, or couldn't be had: the values wait
       if (!font) continue;
 
       const axes: Record<string, number> = {};
       for (const axis of font.axes) {
-        const value = variant.axes[axis.tag] ?? axis.default;
+        const value = layer.axes[axis.tag] ?? axis.default;
         axes[axis.tag] = snapToAxis(axis, value);
       }
 
-      variant.axes = axes;
-      variant.size = clamp(variant.size, SIZE_LIMITS.min, SIZE_LIMITS.max);
+      layer.axes = axes;
+      layer.size = clamp(layer.size, SIZE_LIMITS.min, SIZE_LIMITS.max);
     }
 
     this.claim();
   }
 
   /**
-   * Tell the fonts which families the variants show or wait for. Any
+   * Tell the fonts which families the layers show or wait for. Any
    * other may be released from now on, so its loaded font goes too.
    */
   private claim(): void {
     const used = new Set<string>();
 
-    for (const id of VARIANT_IDS) {
+    for (const { id, fontId } of this.state.layers) {
       const coming = this.loading[id];
 
-      used.add(this.state.variants[id].fontId);
+      used.add(fontId);
       if (coming !== undefined) used.add(coming);
     }
 
@@ -1035,11 +1245,6 @@ export class InspectStore {
 
     this.forgetInfo((id) => !used.has(id));
   }
-}
-
-/** B for A, A for B. */
-export function otherVariant(id: VariantId): VariantId {
-  return id === "a" ? "b" : "a";
 }
 
 /** Tells the faces of the fonts in use apart: `<family id>|<face>`. */

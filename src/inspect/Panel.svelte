@@ -1,7 +1,8 @@
 <!--
 @component
-The panel of Specimen, Versus and Glyphs: the sections the open mode
-uses, in its order. The Font section leads in every mode.
+The panel of Font, Compare and Characters: the layers on top, held in
+place, and under them the sections the open mode uses, in its order,
+scrolling. Style, Features and About show the selected layer.
 
 A control never changes what is above it: what it brings or takes
 away comes below it.
@@ -12,13 +13,13 @@ away comes below it.
   import AlignSection from "./AlignSection.svelte";
   import CompareSection from "./CompareSection.svelte";
   import FeaturesSection from "./FeaturesSection.svelte";
-  import FontSection from "./FontSection.svelte";
   import {
     ABOUT_SECTION,
     ALIGN_SECTION,
-    featuresSection,
+    FEATURES_SECTION,
     type InspectStore,
   } from "./inspect.svelte";
+  import LayersPane from "./LayersPane.svelte";
   import SampleSection from "./SampleSection.svelte";
   import StyleSection from "./StyleSection.svelte";
 
@@ -38,23 +39,44 @@ away comes below it.
   const mode = $derived(store.mode);
 </script>
 
-<FontSection {store} {fonts} {...section("font")} />
+<div class="panel">
+  <LayersPane {store} {fonts} />
 
-{#if mode === "versus" || mode === "glyphs"}
-  <CompareSection {store} {...section("compare")} />
-  <AlignSection {store} {...section(ALIGN_SECTION)} />
-{/if}
+  <div class="sections">
+    {#if store.comparing}
+      <CompareSection {store} {...section("compare")} />
+      <AlignSection {store} {...section(ALIGN_SECTION)} />
+    {/if}
 
-{#if mode === "specimen" || mode === "versus"}
-  <SampleSection {store} {...section("sample")} />
-{/if}
+    {#if mode === "font" || mode === "compare"}
+      <SampleSection {store} {...section("sample")} />
+    {/if}
 
-<StyleSection {store} {...section("style")} />
+    {#if store.selected}
+      <StyleSection {store} {...section("style")} />
+      <FeaturesSection
+        {store}
+        id={store.selected}
+        {...section(FEATURES_SECTION)}
+      />
 
-{#each store.visible as id (id)}
-  <FeaturesSection {store} {id} {...section(featuresSection(id))} />
-{/each}
+      {#if mode === "font" || mode === "compare"}
+        <AboutSection {store} {...section(ABOUT_SECTION)} />
+      {/if}
+    {/if}
+  </div>
+</div>
 
-{#if mode === "specimen" || mode === "versus"}
-  <AboutSection {store} {...section(ABOUT_SECTION)} />
-{/if}
+<style>
+  .panel {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .sections {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+</style>
