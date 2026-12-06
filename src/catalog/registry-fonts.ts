@@ -7,15 +7,13 @@
  * - Files come from the font's own upstream, pinned to a version.
  * - Every URL answers with `Access-Control-Allow-Origin`, or the page
  *   can't load it.
- * - A variable family declares its axes here. The app's `fvar` reader
- *   can't unpack WOFF2 in every browser, and a list needs the axes
+ * - A variable family declares its axes here: a list needs them
  *   before anything is fetched.
  *
  * `npm run check:registry` fetches every file and holds it to this.
  */
 
-import type { Axis } from "../fonts/axes";
-import type { Category } from "./types";
+import type { AxisRange, Category } from "./types";
 
 /** One font file of a registry family. */
 export interface RegistryFace {
@@ -42,7 +40,7 @@ export interface RegistryEntry {
   upstream: string;
 
   /** Axes every face shares, in `fvar` order. Leave out when static. */
-  axes?: Axis[];
+  axes?: AxisRange[];
   faces: RegistryFace[];
 
   /** Ids of the families this one should be shown instead of. */

@@ -7,11 +7,17 @@
   "description": "Variable font explorer: A/B compare with weight, size and optical size knobs",
   "scripts": {
     "dev": "vite",
+    "predev": "npm run build:core",
     "check": "svelte-check --tsconfig ./tsconfig.json",
+    "precheck": "npm run build:core",
     "build": "npm run check && vite build",
+    "build:core": "node scripts/build-core.mjs",
     "test": "vitest run",
+    "pretest": "npm run build:core",
+    "test:core": "cargo test --manifest-path core/Cargo.toml",
     "sync:google": "node scripts/sync-google.mjs",
     "sync:keys": "FONTEX_SYNC=1 vitest run tests/keys.test.ts",
+    "sync:unicode": "node scripts/sync-unicode.mjs",
     "check:registry": "FONTEX_LIVE=1 vitest run tests/catalog/registry.test.ts"
   },
   "devDependencies": {

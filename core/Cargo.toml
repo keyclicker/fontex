@@ -1,0 +1,42 @@
+[package]
+name = "fontex-core"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "AGPL-3.0-only"
+description = "Reads a font file into plain data: names, metrics, axes, features, coverage"
+publish = false
+
+[lib]
+# `rlib` for native callers (tests, a Tauri backend), `cdylib` for wasm
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# The wasm-bindgen layer and the TypeScript declarations of the model
+wasm = ["dep:wasm-bindgen", "dep:tsify", "dep:serde_json"]
+
+[dependencies]
+read-fonts = { version = "0.47", default-features = false, features = ["std"] }
+skrifa = { version = "0.50", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+
+# WOFF and WOFF2 to sfnt; zlib for WOFF is ours to bring
+wuff = { version = "0.2.10", default-features = false, features = ["brotli"] }
+miniz_oxide = { version = "0.9", default-features = false, features = ["with-alloc"] }
+
+# Pinned: the wasm-bindgen CLI must be this exact version
+wasm-bindgen = { version = "=0.2.130", optional = true }
+# Only its derive is used, for the TypeScript declarations; `js` is
+# the lighter of the two backends it can't build without
+tsify = { version = "0.5.8", default-features = false, features = ["js"], optional = true }
+serde_json = { version = "1", optional = true }
+
+[dev-dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = false

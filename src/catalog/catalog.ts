@@ -4,8 +4,16 @@
  */
 
 import { Emitter } from "./emitter";
+import { faceKey } from "./info";
 import { searchKey, sourceOf } from "./names";
-import type { Category, Family, FontSource, LoadedFont } from "./types";
+import type {
+  Category,
+  FaceInfo,
+  FaceStyle,
+  Family,
+  FontSource,
+  LoadedFont,
+} from "./types";
 import type { Rating, RatingRange, UserData } from "./userdata";
 
 /** What to show. Every field narrows the result; all are optional. */
@@ -44,6 +52,9 @@ export interface Query {
   sort?: "name" | "popularity" | "rating";
 }
 
+// Face descriptions kept: a few fonts' worth, each tens of kilobytes
+const INFO_LIMIT = 24;
+
 /** A family with its precomputed search key. */
 interface Entry {
   family: Family;
@@ -80,6 +91,12 @@ export class Catalog {
   private entries: Entry[] = [];
   private byId = new Map<string, Family>();
 
+  /**
+   * `<family id>|<face>|<whole>` → the face's description, for the
+   * ones asked for last; the first key is the oldest.
+   */
+  private readonly infos = new Map<string, Promise<FaceInfo>>();
+
   private readonly changes = new Emitter();
 
   /**
@@ -93,7 +110,12 @@ export class Catalog {
     private readonly userData?: UserData,
   ) {
     for (const source of sources) {
-      source.subscribe?.(() => void this.refresh(source.id));
+      source.subscribe?.(() => {
+        // Its fonts may be other files now
+        this.forgetInfo(source.id);
+
+        void this.refresh(source.id);
+      });
     }
   }
 
@@ -208,6 +230,37 @@ export class Catalog {
   }
 
   /**
+   * Describe one face of a family from its font files: names,
+   * metrics, axes, features and the characters it covers.
+   *
+   * The files at hand are read, which downloads nothing for a family
+   * that is loaded. A web font keeps the scripts no text has needed
+   * in files of their own: those are left out and counted in
+   * `unread`, unless `whole` is set. The answer is remembered.
+   *
+   * @param style - Which face; see {@link faceStyle}.
+   * @param whole - Also fetch the files that aren't at hand.
+   * @throws If the id is unknown, or the files can't be had or read.
+   *
+   * @example
+   * const font = await catalog.load(family.id);
+   * const info = await catalog.info(family.id, faceStyle(family, {}));
+   *
+   * info.features.map((feature) => feature.tag); // ["calt", "case", …]
+   */
+  async info(id: string, style: FaceStyle, whole = false): Promise<FaceInfo> {
+    // A whole description answers for a part of it too
+    const known = this.infos.get(infoKey(id, style, true));
+    if (known) return known;
+
+    const partial = await this.describe(id, style, false);
+
+    return whole && partial.unread > 0
+      ? this.describe(id, style, true)
+      : partial;
+  }
+
+  /**
    * CSS `font-family` to draw a list row in; see
    * {@link FontSource.preview}.
    */
@@ -229,6 +282,55 @@ export class Catalog {
         return (a, b) => this.rating(b) - this.rating(a);
       default:
         return () => 0;
+    }
+  }
+
+  /** Ask a source for a face's description, once. */
+  private describe(
+    id: string,
+    style: FaceStyle,
+    whole: boolean,
+  ): Promise<FaceInfo> {
+    const key = infoKey(id, style, whole);
+    const known = this.infos.get(key);
+
+    const info = known ?? this.read(id, style, whole);
+
+    // Back in as the newest; a failed read is asked again next time
+    this.infos.delete(key);
+    this.infos.set(key, info);
+
+    if (!known) {
+      info.catch(() => {
+        if (this.infos.get(key) === info) this.infos.delete(key);
+      });
+    }
+
+    if (this.infos.size > INFO_LIMIT) {
+      this.infos.delete(this.infos.keys().next().value!);
+    }
+
+    return info;
+  }
+
+  private async read(
+    id: string,
+    style: FaceStyle,
+    whole: boolean,
+  ): Promise<FaceInfo> {
+    await this.listings.get(sourceOf(id));
+
+    const family = this.get(id);
+    const source = family && this.source(family.source);
+    if (!source) throw new Error(`Unknown font: ${id}`);
+
+    return source.info(family, style, whole);
+  }
+
+  /** Drop the remembered descriptions of a source's families. */
+  private forgetInfo(sourceId: string): void {
+    for (const key of [...this.infos.keys()]) {
+      if (sourceOf(key) === sourceId) this.infos.delete(key);
     }
   }
 
@@ -281,6 +383,10 @@ export class Catalog {
 
     this.changes.emit();
   }
+}
+
+function infoKey(id: string, style: FaceStyle, whole: boolean): string {
+  return `${id}|${faceKey(style)}|${whole}`;
 }
 
 /** How well a name matches the text: lower sorts first. */

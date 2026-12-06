@@ -14,13 +14,14 @@ import {
   axisKey,
   type CompareState,
   CompareStore,
+  FEATURES_KEY,
   FONT_KEY,
   PANEL_LIMITS,
   SIZE_KEY,
   SIZE_LIMITS,
 } from "../src/compare/compare.svelte";
 import { Fonts } from "../src/fonts/fonts.svelte";
-import { FakeSource, family } from "./catalog/fixtures";
+import { FakeSource, family, feature, fontInfo } from "./catalog/fixtures";
 
 const WGHT = axisKey("wght");
 const OPSZ = axisKey("opsz");
@@ -73,14 +74,12 @@ const noStorage = { read: async () => null, write: async () => {} };
 /** A store over the fixture families, with `saved` as its past. */
 async function openStore(saved: CompareState | null = null) {
   const google = new GatedSource("google", [LATO, BROKEN]);
+  const bundled = new FakeSource("bundled", [INTER, LITERATA]);
   const userData = await UserData.open(noStorage);
   const memory = new FontMemory();
 
   const fonts = new Fonts({
-    catalog: new Catalog(
-      [new FakeSource("bundled", [INTER, LITERATA]), google],
-      userData,
-    ),
+    catalog: new Catalog([bundled, google], userData),
     userData,
     system: new SystemSource({ permission: async () => "prompt" }),
     user: new UserSource(),
@@ -90,8 +89,11 @@ async function openStore(saved: CompareState | null = null) {
 
   const store = await CompareStore.open(fonts, saved);
 
-  return { store, google, memory };
+  return { store, google, bundled, memory };
 }
+
+/** Let the promise chains behind a read of font information run out. */
+const settle = (): Promise<void> => new Promise((done) => setTimeout(done));
 
 /** A fresh store, with every font loading at once. */
 async function freshStore(): Promise<CompareStore> {
@@ -554,5 +556,295 @@ describe("CompareStore loading fonts", () => {
         "loaded from a file lasts for one session.",
       failed: true,
     });
+  });
+});
+
+describe("CompareStore features", () => {
+  it("starts with every feature at the font's default", async () => {
+    const store = await freshStore();
+
+    expect(store.features("a")).toEqual({});
+    expect(store.features("b")).toEqual({});
+  });
+
+  it("forces a feature on both variants while linked", async () => {
+    const store = await freshStore();
+
+    store.setFeature("a", "ss01", true);
+    store.setFeature("b", "liga", false);
+
+    for (const id of ["a", "b"] as const) {
+      expect(store.features(id)).toEqual({ ss01: true, liga: false });
+    }
+  });
+
+  it("keeps a choice of its own per variant once unlinked", async () => {
+    const store = await freshStore();
+
+    store.setLinked(FEATURES_KEY, false);
+    store.setFeature("a", "ss01", true);
+    store.setFeature("b", "zero", true);
+
+    expect(store.features("a")).toEqual({ ss01: true });
+    expect(store.features("b")).toEqual({ zero: true });
+  });
+
+  it("copies A's choices onto B when linked again", async () => {
+    const store = await freshStore();
+
+    store.setLinked(FEATURES_KEY, false);
+    store.setFeature("a", "ss01", true);
+    store.setFeature("b", "zero", true);
+    store.setLinked(FEATURES_KEY, true);
+
+    expect(store.features("b")).toEqual({ ss01: true });
+
+    // A copy: the two variants don't share one record
+    store.setLinked(FEATURES_KEY, false);
+    store.setFeature("b", "ss01", undefined);
+
+    expect(store.features("a")).toEqual({ ss01: true });
+  });
+
+  it("hands a feature back to the default, leaving no entry", async () => {
+    const store = await freshStore();
+
+    store.setFeature("a", "ss01", true);
+    store.setFeature("a", "ss01", undefined);
+
+    expect(store.features("a")).toEqual({});
+    expect(store.features("b")).toEqual({});
+  });
+
+  it("resets every choice of the variants it writes to", async () => {
+    const store = await freshStore();
+
+    store.setLinked(FEATURES_KEY, false);
+    store.setFeature("a", "ss01", true);
+    store.setFeature("b", "zero", true);
+    store.resetFeatures("a");
+
+    expect(store.features("a")).toEqual({});
+    expect(store.features("b")).toEqual({ zero: true });
+  });
+
+  it("keeps the choices through a change of font, a swap and a reload", async () => {
+    const saved = await savedAfter(async (store) => {
+      store.setCompare("split");
+      store.setLinked(FEATURES_KEY, false);
+      store.setLinked(FONT_KEY, false);
+      store.setFeature("a", "onum", true);
+
+      await store.pickFont("a", LATO.id);
+      store.swap();
+    });
+
+    expect(saved.variants.b.features).toEqual({ onum: true });
+
+    const { store, google } = await openStore(saved);
+    google.release();
+    await store.restored;
+
+    expect(store.features("b")).toEqual({ onum: true });
+    expect(store.features("a")).toEqual({});
+  });
+});
+
+describe("CompareStore instances", () => {
+  it("moves the axes to a named instance", async () => {
+    const store = await freshStore();
+
+    store.applyInstance("a", { wght: 600, opsz: 32 });
+
+    expect(store.state.variants.a.axes).toEqual({ opsz: 32, wght: 600 });
+  });
+
+  it("takes optical size out of the browser's hands", async () => {
+    const store = await freshStore();
+    expect(store.usesAutoOpsz("a")).toBe(true);
+
+    store.applyInstance("a", { wght: 600, opsz: 32 });
+
+    expect(store.usesAutoOpsz("a")).toBe(false);
+    expect(store.axisValue("a", "opsz")).toBe(32);
+  });
+
+  it("follows the links of the knobs, and skips axes without one", async () => {
+    const store = await freshStore();
+
+    store.setLinked(WGHT, false);
+    store.applyInstance("b", { wght: 700, slnt: -10 });
+
+    expect(store.state.variants.a.axes.wght).toBe(400);
+    expect(store.state.variants.b.axes).toEqual({ opsz: 14, wght: 700 });
+  });
+});
+
+describe("CompareStore content", () => {
+  it("shows the text until asked for the characters, and remembers", async () => {
+    const saved = await savedAfter((store) => {
+      expect(store.state.content).toBe("text");
+
+      store.setContent("characters");
+      store.setCharacters("different");
+    });
+
+    expect(saved).toMatchObject({
+      content: "characters",
+      characters: "different",
+    });
+  });
+
+  it("starts with the reference sections closed", async () => {
+    const { state } = await freshStore();
+
+    expect(state.collapsed).toMatchObject({ features: true, about: true });
+    expect(state.collapsed.style).toBeUndefined();
+  });
+});
+
+describe("CompareStore font information", () => {
+  it("reads a variant's font once it is asked for", async () => {
+    const { store, bundled } = await openStore();
+
+    const info = fontInfo({ features: [feature("ss01")] });
+    bundled.infos.set(INTER.id, info);
+
+    expect(store.info("a")).toBeUndefined();
+    expect(store.info("a")).toBeUndefined();
+    await settle();
+
+    expect(store.info("a")?.features).toEqual(info.features);
+    expect(bundled.asked).toEqual(["bundled:inter false undefined false"]);
+  });
+
+  it("reads the files at hand, and the rest only for the whole", async () => {
+    const { store, bundled } = await openStore();
+    bundled.unread = 3;
+
+    store.info("a");
+    await settle();
+
+    expect(store.info("a")).toMatchObject({ unread: 3 });
+    expect(bundled.asked).toHaveLength(1);
+
+    // The part stands in while the rest is read
+    expect(store.info("a", true)).toMatchObject({ unread: 3 });
+    await settle();
+
+    expect(store.info("a")).toMatchObject({ unread: 0 });
+    expect(bundled.asked).toEqual([
+      "bundled:inter false undefined false",
+      "bundled:inter false undefined true",
+    ]);
+  });
+
+  it("reads another face when a static family changes weight", async () => {
+    const { store, google } = await openStore();
+    google.release();
+
+    await store.pickFont("a", LATO.id);
+    store.setAxis("a", "wght", 700);
+
+    store.info("a");
+    await settle();
+
+    store.setAxis("a", "wght", 300);
+    expect(store.info("a")).toBeUndefined();
+    await settle();
+
+    expect(google.asked).toEqual([
+      "google:lato false 700 false",
+      "google:lato false 300 false",
+    ]);
+  });
+
+  it("stays on one face along a variation axis", async () => {
+    const { store, bundled } = await openStore();
+
+    store.info("a");
+    await settle();
+
+    store.setAxis("a", "wght", 650);
+    store.setSize("a", 60);
+
+    expect(store.info("a")).toBeDefined();
+    expect(bundled.asked).toHaveLength(1);
+  });
+
+  it("says when the files can't be read, and doesn't ask again", async () => {
+    const { store, bundled } = await openStore();
+    let asked = 0;
+
+    bundled.info = async () => {
+      asked++;
+      throw new Error("HTTP 404");
+    };
+
+    expect(store.info("a")).toBeUndefined();
+    await settle();
+
+    expect(store.info("a")).toBeNull();
+    expect(store.info("a")).toBeNull();
+    expect(asked).toBe(1);
+  });
+
+  it("forgets a font that left both variants", async () => {
+    const { store, google, bundled } = await openStore();
+    google.release();
+
+    await store.pickFont("a", LITERATA.id);
+    store.info("a");
+    await settle();
+
+    await store.pickFont("a", LATO.id);
+    await store.pickFont("a", LITERATA.id);
+
+    expect(store.info("a")).toBeUndefined();
+    await settle();
+
+    // Asked of the catalog again, which remembers: the source isn't
+    expect(store.info("a")).toBeDefined();
+    expect(bundled.asked).toEqual(["bundled:literata false undefined false"]);
+  });
+
+  it("waits for a font that is still on its way", async () => {
+    const saved = await savedAfter(async (store) => {
+      await store.pickFont("a", LATO.id);
+    });
+
+    const { store, google, bundled } = await openStore(saved);
+
+    // The default font stands in: nothing is read of it
+    expect(store.info("a")).toBeUndefined();
+    await settle();
+    expect(bundled.asked).toEqual([]);
+
+    google.release();
+    await store.restored;
+
+    store.info("a");
+    await settle();
+
+    expect(google.asked).toEqual(["google:lato false 400 false"]);
+  });
+
+  it("counts one face while A and B draw with the same files", async () => {
+    const { store, google } = await openStore();
+    google.release();
+
+    expect(store.faces).toEqual(["a"]);
+
+    store.setCompare("split");
+    expect(store.faces).toEqual(["a"]);
+
+    // Another weight of a variable font is the same face
+    store.setLinked(WGHT, false);
+    store.setAxis("b", "wght", 700);
+    expect(store.faces).toEqual(["a"]);
+
+    store.setLinked(FONT_KEY, false);
+    await store.pickFont("b", LATO.id);
+    expect(store.faces).toEqual(["a", "b"]);
   });
 });

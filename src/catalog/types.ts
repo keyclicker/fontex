@@ -3,7 +3,7 @@
  * and the interface a source implements.
  */
 
-import type { Axis } from "../fonts/axes";
+import type { Axis, FontInfo } from "../core";
 
 /** Broad design class, where the source knows it. */
 export type Category = "sans" | "serif" | "mono" | "display" | "handwriting";
@@ -15,6 +15,12 @@ export const CATEGORIES: readonly Category[] = [
   "display",
   "handwriting",
 ];
+
+/**
+ * A variation axis as a listing knows it: its range, without the
+ * names only the font file has.
+ */
+export type AxisRange = Pick<Axis, "tag" | "min" | "default" | "max">;
 
 /** One font family in the library, whatever its origin. */
 export interface Family {
@@ -31,9 +37,10 @@ export interface Family {
 
   /**
    * Variation axes, in `fvar` order. `[]` for a static family;
-   * `undefined` when the source can't tell (system font collections).
+   * `undefined` when the source can't tell (an unreadable system
+   * font).
    */
-  axes?: Axis[];
+  axes?: AxisRange[];
 
   /**
    * Upright weights, ascending: the static faces, or the named
@@ -66,7 +73,7 @@ export interface Family {
  * An axis as a knob sees it. A real variation axis is continuous; a
  * static family gets stand-ins that only take the values in `stops`.
  */
-export interface FontAxis extends Axis {
+export interface FontAxis extends AxisRange {
   /**
    * The only values the knob may take: the family's static weights on
    * `wght`, upright and italic on `ital`. Absent on a variation axis.
@@ -90,6 +97,39 @@ export interface LoadedFont {
 
   /** Its knobs; see {@link knobAxes}. */
   axes: FontAxis[];
+}
+
+/**
+ * One face of a family: what tells its font files apart. Get it from
+ * {@link faceStyle}.
+ */
+export interface FaceStyle {
+  italic: boolean;
+
+  /**
+   * Weight of a static face. Absent when weight is an axis, or the
+   * family has one weight: one file covers them all.
+   */
+  weight?: number;
+}
+
+/**
+ * A face of a family, described from the files that make it up: one
+ * file, or the script subsets a web font is split into.
+ *
+ * Features and coverage are those of every file read. The glyph count
+ * is their sum, so a glyph two subsets share counts twice. The rest
+ * is the first file's.
+ */
+export interface FaceInfo extends FontInfo {
+  /** Files read. */
+  files: number;
+
+  /**
+   * Files of the face that were not read: subsets for scripts no text
+   * has needed yet. What they hold is missing here.
+   */
+  unread: number;
 }
 
 /**
@@ -152,6 +192,16 @@ export interface FontSource {
    *   fly past in a scrolling list.
    */
   preview(family: Family, text?: string, fetch?: boolean): string;
+
+  /**
+   * Describe one face of a family from its font files; see
+   * {@link Catalog.info}, which remembers the answer.
+   *
+   * @param whole - Also fetch the files that aren't at hand. Without
+   *   it nothing is downloaded for a family that is loaded.
+   * @throws If the files can't be had or read.
+   */
+  info(family: Family, style: FaceStyle, whole: boolean): Promise<FaceInfo>;
 
   /**
    * Hear about changes to what {@link FontSource.list} returns.

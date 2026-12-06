@@ -3,11 +3,13 @@
  * the web: through the font cache, onto the page, into font memory.
  */
 
-import { type FaceSpec, FontCache } from "./cache";
+import { type CachedFile, type FaceSpec, FontCache } from "./cache";
 import { addFace, lazyFace, removeFaces } from "./faces";
+import { filesOf, readFace } from "./info";
 import { FontMemory } from "./memory";
 import { cssFamily } from "./names";
 import { Once } from "./once";
+import type { FaceInfo, FaceStyle } from "./types";
 
 /**
  * Loads whole families from their font files.
@@ -48,6 +50,38 @@ export class WebFonts {
     this.memory.families.touch(id);
 
     return this.loads.run(id, () => this.register(id, manifest));
+  }
+
+  /**
+   * Describe one face of a family from its files.
+   *
+   * The stored files are read as they are: for a family that is
+   * loaded, nothing is downloaded. A file for a script no text has
+   * needed isn't stored, and is left out unless `whole` is set; then
+   * it is fetched and stored, as when a text asks for it.
+   *
+   * @param manifest - As for {@link WebFonts.load}.
+   * @throws If the face has no file, or one can't be had or read.
+   */
+  async info(
+    id: string,
+    manifest: () => Promise<FaceSpec[]>,
+    style: FaceStyle,
+    whole: boolean,
+  ): Promise<FaceInfo> {
+    const files = filesOf(await this.cache.load(id, manifest), style);
+    if (files.length === 0) throw new Error("The family has no such face");
+
+    // With nothing at hand, one file still has to speak for the face
+    const wanted = files.filter(
+      ({ bytes }, i) => whole || bytes || (i === 0 && !files.some(stored)),
+    );
+
+    const read = await Promise.all(
+      wanted.map(({ url, bytes }) => bytes ?? this.cache.add(id, url)),
+    );
+
+    return readFace(read, files.length - read.length);
   }
 
   private async register(
@@ -102,11 +136,16 @@ export class WebFonts {
 
     face.loaded
       .then(() => this.cache.add(id, url))
-      .then((size) => this.memory.families.grow(id, size))
+      .then((bytes) => this.memory.families.grow(id, bytes.byteLength))
       .catch(() => {
         // Offline or blocked: the text shows in a fallback font
       });
 
     return face;
   }
+}
+
+/** Whether a file's bytes are at hand. */
+function stored(file: CachedFile): boolean {
+  return !!file.bytes;
 }

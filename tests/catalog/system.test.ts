@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  type AxisRange,
   type DocumentStorage,
   type Family,
   FontMemory,
@@ -12,59 +15,31 @@ import {
   type LocalFontsApi,
   readFamily,
 } from "../../src/catalog/system";
-import type { Axis } from "../../src/fonts/axes";
-import { fakePage } from "./fixtures";
+import { fakePage, fontFile as fontBytes } from "./fixtures";
 
-const WGHT: Axis = { tag: "wght", min: 100, default: 400, max: 800 };
-const WDTH: Axis = { tag: "wdth", min: 75, default: 100, max: 100 };
+const WGHT: AxisRange = { tag: "wght", min: 100, default: 400, max: 800 };
+const WDTH: AxisRange = { tag: "wdth", min: 75, default: 100, max: 100 };
 
 // ---------------------------------------------------------------------
 // Fixtures
 // ---------------------------------------------------------------------
 
-/**
- * A bare sfnt holding an `fvar` table with `axes`.
- *
- * @param size - Pad the file to this many bytes.
- * @param checksum - Stands in for what tells two fonts apart.
- */
-function fontFile(axes: Axis[], size = 0, checksum = 0): Blob {
-  const fvar = new DataView(new ArrayBuffer(16 + axes.length * 20));
-
-  fvar.setUint16(4, 16); // axesArrayOffset
-  fvar.setUint16(8, axes.length);
-  fvar.setUint16(10, 20); // axisSize
-
-  axes.forEach((axis, i) => {
-    const record = 16 + i * 20;
-
-    writeTag(fvar, record, axis.tag);
-    fvar.setInt32(record + 4, axis.min * 0x10000);
-    fvar.setInt32(record + 8, axis.default * 0x10000);
-    fvar.setInt32(record + 12, axis.max * 0x10000);
-  });
-
-  const length = Math.max(size, 28 + fvar.byteLength);
-  const font = new DataView(new ArrayBuffer(length));
-
-  font.setUint32(0, 0x00010000);
-  font.setUint16(4, 1); // numTables
-  writeTag(font, 12, axes.length ? "fvar" : "head");
-  font.setUint32(16, checksum);
-  font.setUint32(20, 28); // offset
-  font.setUint32(24, fvar.byteLength);
-  new Uint8Array(font.buffer).set(new Uint8Array(fvar.buffer), 28);
-
-  return new Blob([font.buffer]);
+/** A font file as the browser hands it out; see `fontBytes`. */
+function fontFile(axes: AxisRange[], size = 0, checksum = 0): Blob {
+  return new Blob([fontBytes(axes, size, checksum)]);
 }
 
-/** What a font collection looks like to the reader: unsupported. */
-function collectionFile(): Blob {
+/** A file the reader gives up on: a collection cut short. */
+function damagedFile(): Blob {
   return new Blob(["ttcf", new Uint8Array(64)]);
 }
 
-function writeTag(view: DataView, offset: number, tag: string): void {
-  for (let i = 0; i < 4; i++) view.setUint8(offset + i, tag.charCodeAt(i));
+/**
+ * The core's test collection: face 0 is the variable `Fontex Test`,
+ * face 1 the static `Fontex Test CFF`.
+ */
+function collectionFile(): Blob {
+  return new Blob([readFileSync("core/tests/fixtures/collection.ttc")]);
 }
 
 function face(family: string, style: string, file: Blob): LocalFont {
@@ -209,11 +184,59 @@ describe("groupLocalFonts", () => {
 
   it("leaves axes unknown when no file can be read", async () => {
     const [noto] = await familiesOf([
-      face("Noto Sans CJK JP", "Regular", collectionFile()),
+      face("Noto Sans CJK JP", "Regular", damagedFile()),
     ]);
 
     expect(noto.axes).toBeUndefined();
     expect(noto.weights).toEqual([400]);
+  });
+
+  it("reads each face of a collection, for the family it belongs to", async () => {
+    const file = collectionFile();
+
+    const families = await familiesOf([
+      {
+        postscriptName: "FontexTestCFF-Bold",
+        family: "Fontex Test CFF",
+        style: "Bold",
+        blob: async () => file,
+      },
+      {
+        postscriptName: "FontexTest-Thin",
+        family: "Fontex Test",
+        style: "Thin",
+        blob: async () => file,
+      },
+    ]);
+
+    // Face 1 is static; face 0 has the axes
+    expect(families[0]).toMatchObject({ axes: [], weights: [700] });
+    expect(families[1].axes).toEqual([
+      { tag: "wght", min: 100, default: 100, max: 900 },
+      { tag: "opsz", min: 8, default: 14, max: 144 },
+    ]);
+  });
+
+  it("reads a collection once for all of its families", async () => {
+    let reads = 0;
+
+    /** A blob that counts whole-file reads. */
+    class CountedBlob extends Blob {
+      override arrayBuffer(): Promise<ArrayBuffer> {
+        reads++;
+
+        return super.arrayBuffer();
+      }
+    }
+
+    const file = new CountedBlob([collectionFile()]);
+
+    await familiesOf([
+      face("Fontex Test", "Thin", file),
+      face("Fontex Test CFF", "Bold", file),
+    ]);
+
+    expect(reads).toBe(1);
   });
 
   it("reads only the families an earlier listing doesn't know", async () => {
@@ -363,6 +386,54 @@ describe("SystemSource", () => {
       { done: 2, total: 2 },
       undefined,
     ]);
+  });
+});
+
+describe("SystemSource.info", () => {
+  it("describes the face a style draws with", async () => {
+    const light = fontFile([], 100, 1);
+    const bold = fontFile([WGHT], 100, 2);
+
+    const source = new SystemSource(
+      fakeApi("granted", [
+        face("Plain", "Light", light),
+        face("Plain", "Bold", bold),
+      ]),
+    );
+    const [plain] = await source.list();
+
+    const info = await source.info(plain, { italic: false, weight: 700 });
+
+    expect(info.axes.map(({ tag }) => tag)).toEqual(["wght"]);
+    expect(info).toMatchObject({ files: 1, unread: 0 });
+  });
+
+  it("describes a face inside a collection", async () => {
+    const source = new SystemSource(
+      fakeApi("granted", [
+        {
+          postscriptName: "FontexTestCFF-Bold",
+          family: "Fontex Test CFF",
+          style: "Bold",
+          blob: async () => collectionFile(),
+        },
+      ]),
+    );
+    const [cff] = await source.list();
+
+    const info = await source.info(cff, { italic: false });
+
+    expect(info.names.family).toBe("Fontex Test CFF");
+    expect(info.container).toMatchObject({ face: 1, faceCount: 2 });
+  });
+
+  it("says so when the family isn't installed", async () => {
+    const source = new SystemSource(fakeApi("granted", []));
+    const gone = { id: "system:gone", source: "system", name: "Gone" };
+
+    await expect(
+      source.info({ ...gone, weights: [], italics: [] }, { italic: false }),
+    ).rejects.toThrow("Not installed");
   });
 });
 

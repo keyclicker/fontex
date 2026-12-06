@@ -1,25 +1,38 @@
 <!--
 @component
-The Compare side panel: how to compare, the sample text, the fonts and
-the style knobs.
+The Compare side panel: how to compare, what the stage shows, the
+fonts and the style knobs, then what the font files hold: features to
+switch, and facts to read.
 -->
 <script lang="ts">
   import type { Fonts } from "../fonts/fonts.svelte";
   import { ANCHOR, shortcut } from "../keys/commands";
   import Button from "../ui/Button.svelte";
   import IconButton from "../ui/IconButton.svelte";
-  import { IconColumns, IconFile, IconRows, IconSwap } from "../ui/icons";
+  import {
+    IconCharacters,
+    IconColumns,
+    IconFile,
+    IconPreviewText,
+    IconRows,
+    IconSwap,
+  } from "../ui/icons";
   import PanelSection from "../ui/PanelSection.svelte";
   import Segmented, { type Segment } from "../ui/Segmented.svelte";
   import TextArea from "../ui/TextArea.svelte";
   import TextField from "../ui/TextField.svelte";
+  import AboutSection from "./AboutSection.svelte";
   import AxisKnob from "./AxisKnob.svelte";
-  import type {
-    CompareMode,
-    CompareStore,
-    OverlayStyle,
-    SplitDirection,
+  import {
+    ABOUT_SECTION,
+    type CompareMode,
+    type CompareStore,
+    FEATURES_SECTION,
+    type OverlayStyle,
+    type SplitDirection,
+    type StageContent,
   } from "./compare.svelte";
+  import FeaturesSection from "./FeaturesSection.svelte";
   import FontKnob from "./FontKnob.svelte";
   import { SAMPLES } from "./samples";
   import SizeKnob from "./SizeKnob.svelte";
@@ -93,6 +106,20 @@ the style knobs.
   };
 
   // -------------------------------------------------------------------
+  // Sample
+  // -------------------------------------------------------------------
+
+  const CONTENTS: readonly Segment<StageContent>[] = [
+    { value: "text", label: "Text", icon: IconPreviewText },
+    {
+      value: "characters",
+      label: "Characters",
+      icon: IconCharacters,
+      keys: shortcut("compare.characters"),
+    },
+  ];
+
+  // -------------------------------------------------------------------
   // Fonts
   // -------------------------------------------------------------------
 
@@ -160,21 +187,35 @@ the style knobs.
   {/if}
 </PanelSection>
 
-<PanelSection title="Text" {...section("text")}>
-  <TextArea
-    label="Sample text"
-    value={store.state.text}
-    onchange={(text) => store.setText(text)}
-    anchor={ANCHOR.sampleText}
+<PanelSection title="Sample" {...section("sample")}>
+  <Segmented
+    label="What the stage shows"
+    segments={CONTENTS}
+    value={store.state.content}
+    onchange={(content) => store.setContent(content)}
   />
 
-  <div class="row">
-    {#each SAMPLES as sample (sample.label)}
-      <Button size="sm" onclick={() => store.setText(sample.text)}>
-        {sample.label}
-      </Button>
-    {/each}
-  </div>
+  {#if store.state.content === "text"}
+    <TextArea
+      label="Sample text"
+      value={store.state.text}
+      onchange={(text) => store.setText(text)}
+      anchor={ANCHOR.sampleText}
+    />
+
+    <div class="row">
+      {#each SAMPLES as sample (sample.label)}
+        <Button size="sm" onclick={() => store.setText(sample.text)}>
+          {sample.label}
+        </Button>
+      {/each}
+    </div>
+  {:else}
+    <p class="hint">
+      Every character the font covers, by Unicode block, set with the knobs and
+      features below.
+    </p>
+  {/if}
 </PanelSection>
 
 <PanelSection title="Font" {...section("font")}>
@@ -215,6 +256,9 @@ the style knobs.
     <AxisKnob {store} {tag} />
   {/each}
 </PanelSection>
+
+<FeaturesSection {store} {...section(FEATURES_SECTION)} />
+<AboutSection {store} {...section(ABOUT_SECTION)} />
 
 <style>
   .row {

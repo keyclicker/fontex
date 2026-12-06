@@ -21,6 +21,9 @@
  *
  * // A view says what it shows; the rest may be released
  * memory.claim(view, [family.id]);
+ *
+ * // What the font files say: features, metrics, characters
+ * const info = await catalog.info(family.id, faceStyle(family, {}));
  */
 
 import { BundledSource } from "./bundled";
@@ -46,17 +49,28 @@ export {
   type FontCacheStorage,
 } from "./cache";
 export { IdbFontCacheStorage } from "./cache-idb";
+export {
+  faceKey,
+  faceStyle,
+  matchWeight,
+  mergeCoverage,
+  mergeFeatures,
+  mergeInfo,
+} from "./info";
 export { Catalog, type Query } from "./catalog";
 export { GoogleSource } from "./google";
 export { FontMemory, MEMORY_BUDGET, type MemoryBudget } from "./memory";
 export { RegistrySource } from "./registry";
 export { REGISTRY, type RegistryEntry } from "./registry-fonts";
 export { type DocumentStorage, LocalDocumentStorage } from "./storage";
-export { fontCss, knobAxes, snapToAxis } from "./style";
+export { featureSettings, fontCss, knobAxes, snapToAxis } from "./style";
 export { type ListingProgress, SystemSource } from "./system";
 export {
+  type AxisRange,
   CATEGORIES,
   type Category,
+  type FaceInfo,
+  type FaceStyle,
   type Family,
   type FontAxis,
   type FontSource,

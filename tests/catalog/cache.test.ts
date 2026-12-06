@@ -247,7 +247,7 @@ describe("FontCache", () => {
 
     await load("google:lato");
 
-    expect(await cache.add("google:lato", cyrillic)).toBe(FILE);
+    expect((await cache.add("google:lato", cyrillic)).byteLength).toBe(FILE);
     expect(cache.usage().rest.bytes).toBe(2 * FILE);
 
     // Next session, both files come from the storage

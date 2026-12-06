@@ -11,6 +11,10 @@
  * draws an installed font at its named instances and ignores
  * `font-variation-settings` on it.
  *
+ * Of a collection (`.ttc`) Chromium registers the first face only. A
+ * variable face further in stays as installed: static, at its named
+ * instances.
+ *
  * Learning a family's axes means reading its files, so a listing is
  * remembered between sessions: only families whose faces changed are
  * read again. The files of a variable family are read when it loads,
@@ -20,15 +24,24 @@
  * interface.
  */
 
-import { type Axis, readAxes } from "../fonts/axes";
+import { type FontInfo, readFaces } from "../core";
 import { Emitter } from "./emitter";
 import { addFace, removeFaces } from "./faces";
+import { axisRanges, mergeInfo } from "./info";
 import { FontMemory } from "./memory";
 import { cssFamily, familyId, slugify } from "./names";
 import { Once } from "./once";
 import { type DocumentStorage, LocalDocumentStorage } from "./storage";
 import { knobAxes, parseStyleName, weightDescriptor } from "./style";
-import type { Family, FontSource, LoadedFont, SourceStatus } from "./types";
+import type {
+  AxisRange,
+  FaceInfo,
+  FaceStyle,
+  Family,
+  FontSource,
+  LoadedFont,
+  SourceStatus,
+} from "./types";
 
 export const SYSTEM_SOURCE_ID = "system";
 
@@ -75,18 +88,54 @@ function browserApi(): LocalFontsApi {
   };
 }
 
-/** One font file, shared by every face cut from it. */
+/**
+ * One face of a font file, shared by every style the browser lists
+ * from it: the named instances of a variable font are styles of one
+ * face.
+ */
 export interface LocalFile {
   blob: Blob;
 
-  /** Every face in it is italic. */
+  /** Index of the face in its file: above 0 only in a collection. */
+  face: number;
+
+  /** Every style of it is italic. */
   italic: boolean;
 
-  /** Weights of its faces, as their style names spell them. */
+  /** Weights of its styles, as their names spell them. */
   weights: number[];
 
-  /** `undefined` when our reader can't read it (a collection). */
-  axes?: Axis[];
+  /** `undefined` when the file can't be read. */
+  axes?: AxisRange[];
+}
+
+/**
+ * Reads font files, each once. The faces of a collection belong to
+ * several families, so a listing meets the file once per family.
+ */
+export class LocalFiles {
+  /** File key → the faces in it. */
+  private readonly read = new Map<string, Promise<FontInfo[] | undefined>>();
+
+  /**
+   * @returns What tells the file from another, and every face in it;
+   *   no faces when the file can't be read.
+   */
+  async faces(blob: Blob): Promise<{ key: string; faces?: FontInfo[] }> {
+    const key = await fileKey(blob);
+    let faces = this.read.get(key);
+
+    if (!faces) {
+      faces = blob
+        .arrayBuffer()
+        .then(readFaces)
+        .catch(() => undefined);
+
+      this.read.set(key, faces);
+    }
+
+    return { key, faces: await faces };
+  }
 }
 
 /** How far a listing has got, in families. */
@@ -118,7 +167,7 @@ interface ListingDocument {
   families: ListedFamily[];
 }
 
-const LISTING_VERSION = 1;
+const LISTING_VERSION = 2;
 
 /** Sort faces by family name, in the order the names first appear. */
 export function groupFaces(faces: LocalFont[]): Map<string, LocalFont[]> {
@@ -147,13 +196,18 @@ export function facesKey(faces: LocalFont[]): string {
     .join("\n");
 }
 
-/** Build a family record from its faces, reading axes from their files. */
+/**
+ * Build a family record from its faces, reading axes from their files.
+ *
+ * @param reader - Share one across the families of a listing.
+ */
 export async function readFamily(
   name: string,
   faces: LocalFont[],
+  reader = new LocalFiles(),
 ): Promise<LocalFamily> {
-  const files = await readFiles(faces);
-  const readable = files.flatMap((file) => (file.axes ? [file.axes] : []));
+  const files = await readFiles(faces, reader);
+  const readable = files.some((file) => file.axes);
 
   /** Distinct weights of the upright or the italic files. */
   const weightsOf = (italic: boolean): number[] => {
@@ -170,7 +224,9 @@ export async function readFamily(
       id: familyId(SYSTEM_SOURCE_ID, slugify(name)),
       source: SYSTEM_SOURCE_ID,
       name,
-      axes: readable.length ? readable.reduce(mergeAxes, []) : undefined,
+      axes: readable
+        ? files.filter(registrable).reduce(mergeAxes, [])
+        : undefined,
       weights: weightsOf(false),
       italics: weightsOf(true),
     },
@@ -204,6 +260,8 @@ export async function groupLocalFonts(
   const total = groups.filter((group) => !isKnown(group)).length;
   let done = 0;
 
+  const reader = new LocalFiles();
+
   const families: ListedFamily[] = [];
 
   for (const group of groups) {
@@ -212,7 +270,7 @@ export async function groupLocalFonts(
       continue;
     }
 
-    const { family } = await readFamily(group.name, group.group);
+    const { family } = await readFamily(group.name, group.group, reader);
 
     families.push({ family, faces: group.key });
     onprogress?.({ done: ++done, total });
@@ -221,39 +279,74 @@ export async function groupLocalFonts(
   return families;
 }
 
-/** Sort a family's faces into the files they come from. */
-async function readFiles(faces: LocalFont[]): Promise<LocalFile[]> {
+/** Sort a family's styles into the faces of the files they come from. */
+async function readFiles(
+  fonts: LocalFont[],
+  reader: LocalFiles,
+): Promise<LocalFile[]> {
   const files = new Map<string, LocalFile>();
 
-  for (const face of faces) {
-    const blob = await face.blob();
-    const key = await fileKey(blob);
-    const style = parseStyleName(face.style);
+  for (const font of fonts) {
+    const blob = await font.blob();
+    const style = parseStyleName(font.style);
+
+    const read = await reader.faces(blob);
+    const face = faceIndex(read.faces ?? [], font);
+
+    const key = `${read.key}#${face}`;
     const known = files.get(key);
 
-    // A named instance of a file we have: only its style is news
+    // A named instance of a face we have: only its style is news
     if (known) {
       known.italic &&= style.italic;
       known.weights.push(style.weight);
       continue;
     }
 
-    let axes: Axis[] | undefined;
-    try {
-      axes = await readAxes(await blob.arrayBuffer());
-    } catch {
-      // Unreadable by our reader; the family may still be static
-    }
-
+    // Unreadable, the family may still be static
     files.set(key, {
       blob,
+      face,
       italic: style.italic,
       weights: [style.weight],
-      axes,
+      axes: read.faces && axisRanges(read.faces[face].axes),
     });
   }
 
   return [...files.values()];
+}
+
+/**
+ * Which face of its file a listed font is. The browser doesn't say;
+ * the PostScript name does, of the face or of one of its named
+ * instances, and failing that the family name.
+ *
+ * @param faces - Every face of the file.
+ */
+function faceIndex(faces: FontInfo[], font: LocalFont): number {
+  if (faces.length < 2) return 0;
+
+  const named = faces.findIndex(
+    ({ names, instances }) =>
+      names.postscriptName === font.postscriptName ||
+      instances.some(
+        (instance) => instance.postscriptName === font.postscriptName,
+      ),
+  );
+  if (named >= 0) return named;
+
+  return Math.max(
+    0,
+    faces.findIndex(({ names }) => names.family === font.family),
+  );
+}
+
+/**
+ * Whether the page can register a face from its file: it has to be
+ * readable, and the first of its file.
+ */
+function registrable(file: LocalFile): boolean {
+  return !!file.axes && file.face === 0;
 }
 
 // Covers the table directory, checksums included, of any sane font
@@ -269,11 +362,11 @@ async function fileKey(blob: Blob): Promise<string> {
   return `${blob.size}:${new Uint8Array(head).join()}`;
 }
 
-/** Union of two axis lists; a shared tag takes the wider range. */
-function mergeAxes(into: Axis[], more: Axis[]): Axis[] {
+/** Add a file's axes to a list; a shared tag takes the wider range. */
+function mergeAxes(into: AxisRange[], file: LocalFile): AxisRange[] {
   const merged = into.map((axis) => ({ ...axis }));
 
-  for (const axis of more) {
+  for (const axis of file.axes ?? []) {
     const known = merged.find((candidate) => candidate.tag === axis.tag);
 
     if (!known) {
@@ -405,8 +498,7 @@ export class SystemSource implements FontSource {
       const faces = groupFaces((await this.api.query?.()) ?? []);
       const fresh = await readFamily(family.name, faces.get(family.name) ?? []);
 
-      // What our reader can't read, the browser can't register
-      const files = fresh.files.filter((file) => file.axes);
+      const files = fresh.files.filter(registrable);
       if (files.length === 0) throw new Error(`Not installed: ${family.name}`);
 
       const added = await Promise.all(
@@ -432,6 +524,30 @@ export class SystemSource implements FontSource {
 
       return loaded(name);
     });
+  }
+
+  /**
+   * One file holds a face; which one, the style names say. Reading it
+   * is local, so the face is always described whole.
+   */
+  async info(family: Family, style: FaceStyle): Promise<FaceInfo> {
+    const listed = groupFaces((await this.api.query?.()) ?? []);
+
+    const styled = (listed.get(family.name) ?? []).map((font) => ({
+      font,
+      ...parseStyleName(font.style),
+    }));
+    const slanted = styled.filter(({ italic }) => italic === style.italic);
+
+    const match =
+      slanted.find(({ weight }) => weight === (style.weight ?? weight)) ??
+      styled[0];
+    if (!match) throw new Error(`Not installed: ${family.name}`);
+
+    const file = await match.font.blob();
+    const faces = await readFaces(await file.arrayBuffer());
+
+    return mergeInfo([faces[faceIndex(faces, match.font)]]);
   }
 
   /**
@@ -503,6 +619,9 @@ export class SystemSource implements FontSource {
   }
 }
 
-function sameAxes(a: Axis[] | undefined, b: Axis[] | undefined): boolean {
+function sameAxes(
+  a: AxisRange[] | undefined,
+  b: AxisRange[] | undefined,
+): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }

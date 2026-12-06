@@ -64,7 +64,7 @@ Compare.
     if (license) rows.push(["Licence", license]);
 
     if (!axes) {
-      rows.push(["Axes", "Unknown: this font file can't be read yet"]);
+      rows.push(["Axes", "Unknown: this font file can't be read"]);
     } else if (axes.length) {
       rows.push([
         "Axes",

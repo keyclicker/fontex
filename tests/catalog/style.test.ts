@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { fontCss, knobAxes, snapToAxis } from "../../src/catalog";
+import {
+  featureSettings,
+  fontCss,
+  knobAxes,
+  snapToAxis,
+} from "../../src/catalog";
 import {
   faceStyles,
   parseStyleName,
@@ -201,5 +206,27 @@ describe("faceStyles", () => {
       { weight: 100, italic: false },
       { weight: 100, italic: true },
     ]);
+  });
+});
+
+describe("featureSettings", () => {
+  it("writes nothing while every feature is at its default", () => {
+    expect(featureSettings({})).toBe("normal");
+  });
+
+  it("writes the forced features, on and off, in tag order", () => {
+    expect(featureSettings({ ss01: true, liga: false, case: true })).toBe(
+      '"case" 1, "liga" 0, "ss01" 1',
+    );
+  });
+
+  it("keeps a tag with a space, as short tags are padded", () => {
+    expect(featureSettings({ "cv1 ": true })).toBe('"cv1 " 1');
+  });
+
+  it("leaves out what isn't a feature tag", () => {
+    expect(featureSettings({ 'a"; }': true, toolong: true, "": true })).toBe(
+      "normal",
+    );
   });
 });
