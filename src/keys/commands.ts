@@ -12,6 +12,7 @@
 import { tick } from "svelte";
 
 import type { Rating } from "../catalog";
+import type { AlignMode, SizeMatch } from "../compare/align";
 import {
   ABOUT_SECTION,
   type CompareMode,
@@ -69,6 +70,25 @@ const overlay =
     compare.setOverlay(style);
     compare.setCompare("overlay");
   };
+
+const align =
+  (mode: AlignMode): Run =>
+  ({ compare }) =>
+    compare.setAlign(mode);
+
+/** A and B both show their text: there is something to align. */
+const aligns: Check = ({ compare }) =>
+  compare.comparing && compare.state.content === "text";
+
+// The order the size matching key steps through
+const MATCHES: readonly SizeMatch[] = ["off", "x-height", "cap-height"];
+
+/** Match the size by the next height, or by none after the last. */
+const nextMatch: Run = ({ compare }) => {
+  const at = MATCHES.indexOf(compare.state.match);
+
+  compare.setMatch(MATCHES[(at + 1) % MATCHES.length]);
+};
 
 /** Open a variant's font picker. B gets a font knob of its own first. */
 const pickFont =
@@ -431,6 +451,46 @@ export const COMMANDS = [
     scope: "compare",
     enabled: ({ compare }) => compare.swappable,
     run: ({ compare }) => compare.swap(),
+  },
+  {
+    id: "compare.align-natural",
+    title: "Align naturally, each on its own",
+    keys: ["1"],
+    scope: "compare",
+    enabled: aligns,
+    run: align("natural"),
+  },
+  {
+    id: "compare.align-lines",
+    title: "Align by lines",
+    keys: ["2"],
+    scope: "compare",
+    enabled: aligns,
+    run: align("lines"),
+  },
+  {
+    id: "compare.align-words",
+    title: "Align by words",
+    keys: ["3"],
+    scope: "compare",
+    enabled: aligns,
+    run: align("words"),
+  },
+  {
+    id: "compare.align-letters",
+    title: "Align by letters",
+    keys: ["4"],
+    scope: "compare",
+    enabled: aligns,
+    run: align("letters"),
+  },
+  {
+    id: "compare.match",
+    title: "Match B's size to A: off, x-height, cap height",
+    keys: ["M"],
+    scope: "compare",
+    enabled: ({ compare }) => compare.comparing,
+    run: nextMatch,
   },
   {
     id: "compare.font-a",

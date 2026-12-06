@@ -4,6 +4,9 @@ The stage: sample text as plain DOM text in the real font, one layer
 per variant. No canvas, transforms or forced smoothing, so glyphs
 rasterize exactly as they would on any page.
 
+While A and B both show, the text can be aligned: cut into units that
+`Fit` keeps on shared lines and in shared slots; see `align.ts`.
+
 In place of the text it can show every character the fonts cover; see
 `Characters`.
 -->
@@ -11,13 +14,16 @@ In place of the text it can show every character the fonts cover; see
   import { featureSettings, fontCss } from "../catalog";
   import { shortcut } from "../keys/commands";
   import Kbd from "../ui/Kbd.svelte";
+  import { count } from "./about";
+  import { cut, UNIT_LIMIT } from "./align";
   import Characters from "./Characters.svelte";
   import {
     type CompareStore,
     VARIANT_IDS,
     type VariantId,
   } from "./compare.svelte";
-  import { styled } from "./restyle";
+  import { Fit, slackOf } from "./fit";
+  import { styled, written } from "./restyle";
   import VariantBadge from "./VariantBadge.svelte";
 
   interface Props {
@@ -34,7 +40,7 @@ In place of the text it can show every character the fonts cover; see
   // -------------------------------------------------------------------
 
   /** Inline styles that set text in a variant's font and settings. */
-  function layerStyle(id: VariantId): Record<string, string> {
+  function fontStyle(id: VariantId): Record<string, string> {
     const variant = store.state.variants[id];
     const font = store.font(id);
     const auto = store.usesAutoOpsz(id);
@@ -46,9 +52,30 @@ In place of the text it can show every character the fonts cover; see
     return {
       ...fontCss(font, values),
       "font-feature-settings": featureSettings(variant.features),
-      "font-size": `${variant.size}px`,
+      "font-size": `${store.size(id)}px`,
       "font-optical-sizing": auto ? "auto" : "none",
     };
+  }
+
+  /**
+   * A layer's own font. While the text is aligned, it comes as
+   * `--own-*` too, beside the other variant's as `--ghost-*`: every
+   * line is set in both, one of them unseen, so that lines stand as
+   * tall and baselines as low in A as in B.
+   */
+  function layerStyle(id: VariantId): Record<string, string> {
+    const own = fontStyle(id);
+    if (!sample) return own;
+
+    const style = { ...own };
+    const ghost = fontStyle(id === "a" ? "b" : "a");
+
+    for (const property of Object.keys(own)) {
+      style[`--own-${property}`] = own[property];
+      style[`--ghost-${property}`] = ghost[property];
+    }
+
+    return style;
   }
 
   /** Legend line, e.g. `Inter · wght 400 · opsz auto · 28px`. */
@@ -65,13 +92,33 @@ In place of the text it can show every character the fonts cover; see
       return `${axis.tag} ${auto ? "auto" : variant.axes[axis.tag]}`;
     });
 
-    return [font.label, ...axes, `${variant.size}px`].join(" · ");
+    return [font.label, ...axes, `${store.size(id)}px`].join(" · ");
   }
 
   /** Keeps a layer in its variant's style, a write per frame at most. */
   const painted = (id: VariantId) => styled(() => layerStyle(id));
 
   const flipKey = shortcut("compare.flip");
+
+  // -------------------------------------------------------------------
+  // Alignment
+  // -------------------------------------------------------------------
+
+  const align = $derived(store.alignment);
+
+  /** The text cut into units; `null` while each variant flows alone. */
+  const sample = $derived(align === "natural" ? null : cut(text, align));
+
+  const fit = new Fit();
+
+  $effect(() => {
+    // What else moves a width: how the layers lie
+    void [store.view, store.state.split];
+
+    const fonts = { a: fontStyle("a"), b: fontStyle("b") };
+
+    fit.request(sample && { cut: sample, fonts });
+  });
 </script>
 
 <main
@@ -92,7 +139,12 @@ In place of the text it can show every character the fonts cover; see
         onclick={() => store.show(id)}
       >
         <VariantBadge variant={id} />
-        <span class="caption">{caption(id)}</span>
+
+        <!--
+          With the frame, like the layers: written at once, a caption
+          would lay the sample under it out again on every knob step.
+        -->
+        <span class="caption" {@attach written(() => caption(id))}></span>
       </button>
     {/each}
 
@@ -103,17 +155,70 @@ In place of the text it can show every character the fonts cover; see
 
   <!--
     Hidden, not removed, while the characters show: the layers are the
-    same elements when the text comes back. No whitespace inside one:
-    it would show up in the sample.
+    same elements when the text comes back. Svelte trims the white space
+    around the blocks inside one; any left would show up in the sample.
   -->
-  <div class="sheet" hidden={store.state.content !== "text"}>
+  <div
+    class="sheet"
+    hidden={store.state.content !== "text"}
+    {@attach fit.attach}
+  >
     {#each VARIANT_IDS as id (id)}
-      <p class="layer" data-variant={id} {@attach painted(id)}>{text}</p>
+      <p class="layer" data-variant={id} {@attach painted(id)}>
+        {#if sample}
+          <!-- A change of mode builds the paragraphs anew, marks gone -->
+          {#key sample.mode}
+            {#each sample.paragraphs as units, n (n)}
+              <span class="para">
+                <span class="ghost">
+                  {#if sample.mode === "lines"}
+                    <span class="own run"></span>
+                  {:else}
+                    <span class="own">
+                      {#each units as unit, i (i)}
+                        <span
+                          class="unit"
+                          style:padding="var({slackOf(id, unit.text)}, 0)"
+                          >{sample.texts[unit.text]}</span
+                        >
+                      {/each}
+                    </span>
+                  {/if}
+                </span>
+              </span>
+            {/each}
+          {/key}
+        {:else}
+          {text}
+        {/if}
+      </p>
     {/each}
+
+    {#if sample}
+      <!-- Each text of the sample once per variant: what `Fit` measures -->
+      <div class="probes" aria-hidden="true">
+        {#each VARIANT_IDS as id (id)}
+          <p class="probe" data-variant={id}>
+            {#each sample.texts as text, i (i)}
+              <span class="unit">{text}</span>
+            {/each}
+          </p>
+        {/each}
+      </div>
+    {/if}
+
+    {#if sample?.dropped}
+      <p class="dropped">
+        {count(sample.dropped)} more characters are not shown:
+        {sample.mode === "words" ? "Words" : "Letters"} lays out the first
+        {count(UNIT_LIMIT[sample.mode])}
+        {sample.mode === "words" ? "words" : "characters"}.
+      </p>
+    {/if}
   </div>
 
   {#if store.state.content === "characters"}
-    <Characters {store} fontStyle={layerStyle} />
+    <Characters {store} {fontStyle} />
   {/if}
 </main>
 
@@ -201,13 +306,123 @@ In place of the text it can show every character the fonts cover; see
     margin: 0;
     padding: var(--space-3xl) var(--stage-gutter) 96px;
 
+    overflow-wrap: break-word;
+    white-space: pre-wrap;
+  }
+
+  .layer,
+  .probe {
     font-family: initial;
     font-synthesis: none;
     font-variant: normal;
     font-weight: 400;
     line-height: 1.25;
-    overflow-wrap: break-word;
-    white-space: pre-wrap;
+  }
+
+  /* --- Aligned: lines that A and B share ----------------------------- */
+
+  /* Lines end where `Fit` says, never by themselves */
+  .para,
+  .probe {
+    display: block;
+    margin: 0;
+    white-space: pre;
+  }
+
+  /*
+   * Every line is set in both fonts: the other variant's around the
+   * layer's own, with no text of its own. That makes a line as tall,
+   * and its baseline as low, as the same line of the other layer.
+   */
+  .ghost {
+    font-family: var(--ghost-font-family);
+    font-feature-settings: var(--ghost-font-feature-settings);
+    font-optical-sizing: var(--ghost-font-optical-sizing);
+    font-size: var(--ghost-font-size);
+    font-style: var(--ghost-font-style);
+    font-variation-settings: var(--ghost-font-variation-settings);
+    font-weight: var(--ghost-font-weight);
+  }
+
+  .own {
+    font-family: var(--own-font-family);
+    font-feature-settings: var(--own-font-feature-settings);
+    font-optical-sizing: var(--own-font-optical-sizing);
+    font-size: var(--own-font-size);
+    font-style: var(--own-font-style);
+    font-variation-settings: var(--own-font-variation-settings);
+    font-weight: var(--own-font-weight);
+  }
+
+  /*
+   * A unit is shaped alone, so it is as wide in a layer as in a probe:
+   * text shaping stops at an inline box that isn't on the plain
+   * baseline, and a length says so while it moves nothing.
+   */
+  .unit {
+    vertical-align: 0;
+  }
+
+  /* `Fit` marks the last unit of a line */
+  .unit:global(.end)::after {
+    content: "\A";
+  }
+
+  /* Out of sight and out of the sheet's layout: measuring stays cheap */
+  .probes {
+    position: absolute;
+    width: 0;
+    height: 0;
+
+    contain: strict;
+    visibility: hidden;
+  }
+
+  /*
+   * Text wider than a line wraps by itself, with the other variant's
+   * copy under it, unseen: the taller of the two sets the height. Both
+   * stand in their own font alone, on one first baseline.
+   */
+  :is(.unit, .para):global(.long) {
+    display: flex;
+    align-items: baseline;
+  }
+
+  :is(.unit, .para):global(.long),
+  .para:global(.long) .ghost {
+    overflow-wrap: anywhere;
+    white-space: break-spaces;
+  }
+
+  .para:global(.long) .ghost {
+    min-width: 0;
+    font: inherit;
+  }
+
+  :is(.unit, .para):global(.long)::after {
+    flex: none;
+    width: 100%;
+    margin-left: -100%;
+
+    content: attr(data-text);
+    visibility: hidden;
+
+    font-family: var(--ghost-font-family);
+    font-feature-settings: var(--ghost-font-feature-settings);
+    font-optical-sizing: var(--ghost-font-optical-sizing);
+    font-size: var(--ghost-font-size);
+    font-style: var(--ghost-font-style);
+    font-variation-settings: var(--ghost-font-variation-settings);
+    font-weight: var(--ghost-font-weight);
+  }
+
+  .dropped {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 0 var(--stage-gutter) var(--space-3xl);
+
+    color: color-mix(in srgb, var(--stage-ink) 65%, transparent);
+    font-size: var(--text-sm);
   }
 
   /* --- Characters: the grid scrolls, the stage stands still ---------- */

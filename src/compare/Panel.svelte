@@ -22,6 +22,12 @@ switch, and facts to read.
   import TextArea from "../ui/TextArea.svelte";
   import TextField from "../ui/TextField.svelte";
   import AboutSection from "./AboutSection.svelte";
+  import {
+    type AlignMode,
+    matchHeight,
+    type SizeMatch,
+    UNIT_LIMIT,
+  } from "./align";
   import AxisKnob from "./AxisKnob.svelte";
   import {
     ABOUT_SECTION,
@@ -31,6 +37,7 @@ switch, and facts to read.
     type OverlayStyle,
     type SplitDirection,
     type StageContent,
+    VARIANT_IDS,
   } from "./compare.svelte";
   import FeaturesSection from "./FeaturesSection.svelte";
   import FontKnob from "./FontKnob.svelte";
@@ -104,6 +111,77 @@ switch, and facts to read.
       `Press ${shortcut("compare.flip")} or click a label above the ` +
       "text to flip.",
   };
+
+  const ALIGNS: readonly Segment<AlignMode>[] = [
+    {
+      value: "natural",
+      label: "Natural",
+      keys: shortcut("compare.align-natural"),
+    },
+    { value: "lines", label: "Lines", keys: shortcut("compare.align-lines") },
+    { value: "words", label: "Words", keys: shortcut("compare.align-words") },
+    {
+      value: "letters",
+      label: "Letters",
+      keys: shortcut("compare.align-letters"),
+    },
+  ];
+
+  const ALIGN_HINTS: Record<AlignMode, string> = {
+    natural: "A and B each wrap on their own, so their lines drift apart.",
+    lines: "A line holds the same words in A and B, spaced as each font does.",
+    words:
+      "A word starts at the same place in A and B: " +
+      "the narrower one gets the wider gaps. " +
+      `The first ${UNIT_LIMIT.words} words show.`,
+    letters:
+      "A character sits in the same slot in A and B, " +
+      "with no kerning or ligatures across slots. " +
+      `The first ${UNIT_LIMIT.letters} characters show.`,
+  };
+
+  const MATCHES: readonly Segment<SizeMatch>[] = [
+    { value: "off", label: "Size as set", keys: shortcut("compare.match") },
+    {
+      value: "x-height",
+      label: "x-height",
+      hint: "B at the size where its x is as tall as A's",
+    },
+    {
+      value: "cap-height",
+      label: "Cap height",
+      hint: "B at the size where its capitals are as tall as A's",
+    },
+  ];
+
+  const HEIGHTS = {
+    "x-height": "x-height",
+    "cap-height": "cap height",
+  } as const;
+
+  /** What size matching did, or which font keeps it from working. */
+  const matchHint = $derived.by(() => {
+    const { match } = store.state;
+    if (match === "off") return undefined;
+
+    const size = store.matchedSize;
+    const height = HEIGHTS[match];
+
+    if (size !== undefined) {
+      return `B is set at ${size}px: its ${height} equals A's.`;
+    }
+
+    const without = VARIANT_IDS.find((id) => {
+      const metrics = store.info(id)?.metrics;
+
+      return metrics && matchHeight(metrics, match) === undefined;
+    });
+
+    return (
+      without &&
+      `${store.font(without).label} states no ${height}: sizes stay as set.`
+    );
+  });
 
   // -------------------------------------------------------------------
   // Sample
@@ -184,6 +262,26 @@ switch, and facts to read.
       onchange={(style) => store.setOverlay(style)}
     />
     <p class="hint">{OVERLAY_HINTS[store.state.overlay]}</p>
+  {/if}
+
+  {#if store.comparing}
+    {#if store.state.content === "text"}
+      <Segmented
+        label="Alignment of A and B"
+        segments={ALIGNS}
+        value={store.state.align}
+        onchange={(mode) => store.setAlign(mode)}
+      />
+      <p class="hint">{ALIGN_HINTS[store.state.align]}</p>
+    {/if}
+
+    <Segmented
+      label="Size matching"
+      segments={MATCHES}
+      value={store.state.match}
+      onchange={(match) => store.setMatch(match)}
+    />
+    {#if matchHint}<p class="hint">{matchHint}</p>{/if}
   {/if}
 </PanelSection>
 

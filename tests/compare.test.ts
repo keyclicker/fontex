@@ -703,6 +703,108 @@ describe("CompareStore content", () => {
   });
 });
 
+describe("CompareStore alignment and size matching", () => {
+  /** A store comparing Inter (A) with Literata (B), metrics read. */
+  async function comparing() {
+    const { store, bundled } = await openStore();
+
+    const metrics = fontInfo().metrics;
+
+    bundled.infos.set(
+      INTER.id,
+      fontInfo({ metrics: { ...metrics, xHeight: 546, capHeight: 728 } }),
+    );
+    bundled.infos.set(
+      LITERATA.id,
+      fontInfo({ metrics: { ...metrics, xHeight: 500, capHeight: 700 } }),
+    );
+
+    await store.openFont("b", LITERATA.id);
+
+    store.info("a");
+    store.info("b");
+    await settle();
+
+    return store;
+  }
+
+  it("starts unaligned, at the sizes set", async () => {
+    const store = await freshStore();
+
+    expect(store.state.align).toBe("natural");
+    expect(store.state.match).toBe("off");
+  });
+
+  it("aligns only while A and B both show", async () => {
+    const store = await freshStore();
+    store.setAlign("words");
+
+    expect(store.alignment).toBe("natural");
+
+    store.setCompare("overlay");
+    expect(store.alignment).toBe("words");
+  });
+
+  it("sets B at the size where the chosen height equals A's", async () => {
+    const store = await comparing();
+    store.setSize("a", 40);
+
+    expect(store.matchedSize).toBeUndefined();
+    expect(store.size("b")).toBe(40);
+
+    store.setMatch("x-height");
+    expect(store.size("a")).toBe(40);
+    expect(store.size("b")).toBe(43.68);
+
+    store.setMatch("cap-height");
+    expect(store.size("b")).toBe(41.6);
+  });
+
+  it("matches nothing while B is off the stage", async () => {
+    const store = await comparing();
+    store.setMatch("x-height");
+    store.setCompare("off");
+
+    expect(store.size("b")).toBe(28);
+  });
+
+  it("keeps the sizes set when a font states no such height", async () => {
+    const store = await freshStore();
+    store.setCompare("split");
+    store.setMatch("x-height");
+
+    store.info("a");
+    await settle();
+
+    expect(store.matchedSize).toBeUndefined();
+    expect(store.size("b")).toBe(28);
+  });
+
+  it("picks the optical size of a matched B from the size it is set in", async () => {
+    const store = await comparing();
+
+    store.setLinked(OPSZ, true);
+    store.setAutoOpsz("a", true);
+    store.setMatch("x-height");
+
+    expect(store.size("b")).toBe(30.58);
+    expect(store.axisValue("b", "opsz")).toBe(30.58);
+    expect(store.axisValue("a", "opsz")).toBe(28);
+  });
+
+  it("restores the alignment and the size matching", async () => {
+    const saved = await savedAfter((store) => {
+      store.setAlign("letters");
+      store.setMatch("cap-height");
+    });
+
+    const { store } = await openStore(saved);
+
+    expect(store.state.align).toBe("letters");
+    expect(store.state.match).toBe("cap-height");
+  });
+});
+
 describe("CompareStore font information", () => {
   it("reads a variant's font once it is asked for", async () => {
     const { store, bundled } = await openStore();
