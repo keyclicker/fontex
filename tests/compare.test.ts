@@ -182,6 +182,7 @@ describe("CompareStore", () => {
 
   it("refits the axes when the font changes", async () => {
     const store = await freshStore();
+    store.setLinked(FONT_KEY, true);
 
     store.setAxis("a", "opsz", 14);
     await store.pickFont("a", LITERATA.id);
@@ -189,6 +190,15 @@ describe("CompareStore", () => {
     // Literata's `opsz` runs 7 to 72: 14 survives, on both variants
     expect(store.state.variants.b.fontId).toBe(LITERATA.id);
     expect(store.state.variants.a.axes).toEqual({ opsz: 14, wght: 400 });
+  });
+
+  it("starts with the families apart", async () => {
+    const store = await freshStore();
+
+    await store.pickFont("a", LITERATA.id);
+
+    expect(store.isLinked(FONT_KEY)).toBe(false);
+    expect(store.state.variants.b.fontId).toBe(DEFAULT_FONT_ID);
   });
 
   it("derives auto optical size from the font size", async () => {
@@ -466,6 +476,7 @@ describe("CompareStore loading fonts", () => {
 
   it("claims the fonts on its variants, and the one on its way", async () => {
     const { store, google, memory } = await openStore();
+    store.setLinked(FONT_KEY, true);
 
     const picked = store.pickFont("a", LATO.id);
 
@@ -484,7 +495,6 @@ describe("CompareStore loading fonts", () => {
     const { store, google, memory } = await openStore();
     google.release();
 
-    store.setLinked(FONT_KEY, false);
     await store.pickFont("b", LATO.id);
 
     expect(memory.holds(LATO.id)).toBe(true);
