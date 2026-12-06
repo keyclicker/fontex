@@ -17,13 +17,15 @@ reader compiled to WebAssembly. Overview: `README.md`.
   `src/catalog/` stays free of Svelte and of UI.
 - Whatever draws in a family's own font claims it with `Fonts.claim`,
   or the font may be released under it. `FontSample` and
-  `CompareStore` do.
+  `InspectStore` do.
 - After editing `src/catalog/registry-fonts.ts`:
   `npm run check:registry`.
-- `src/compare/unicode-blocks.json` is written by
+- `src/inspect/unicode-blocks.json` is written by
   `npm run sync:unicode`: run it after a new Unicode version.
+- `src/shell/wordmark.json`, the logo's outlines, is written by
+  `npm run sync:wordmark` (needs `uv`). Never edit it by hand.
 - Font information reaches the UI through `Fonts.info` or
-  `CompareStore.info`, never `readFont`. Ask for `whole` only where
+  `InspectStore.info`, never `readFont`. Ask for `whole` only where
   every character shows: it downloads.
 - Text in a variant's font is styled with `styled` (`restyle.ts`):
   once per frame, changed values only.

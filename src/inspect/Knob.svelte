@@ -11,15 +11,15 @@ under a lane says what the value can't deliver.
   import { IconLinked, IconUnlinked } from "../ui/icons";
   import { tooltip } from "../ui/tooltip.svelte";
   import {
-    type CompareStore,
+    type InspectStore,
     VARIANT_IDS,
     type VariantId,
-  } from "./compare.svelte";
+  } from "./inspect.svelte";
   import VariantBadge from "./VariantBadge.svelte";
 
   interface Props {
-    store: CompareStore;
-    /** Knob key, as used in `CompareState.links`. */
+    store: InspectStore;
+    /** Knob key, as used in `InspectState.links`. */
     key: string;
     title: string;
     /**

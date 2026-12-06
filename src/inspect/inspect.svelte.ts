@@ -1,6 +1,6 @@
 /**
- * Compare mode state: the two variants under comparison, how they are
- * shown, and the store that mutates and persists them.
+ * Inspect mode state: the two variants, A and B, how they are compared,
+ * and the store that mutates and persists them.
  */
 
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
@@ -26,12 +26,16 @@ import { DEFAULT_TEXT } from "./samples";
 export type VariantId = "a" | "b";
 export const VARIANT_IDS: readonly VariantId[] = ["a", "b"];
 
+/** How A and B are compared: not at all, side by side, or overlaid. */
 export type CompareMode = "off" | "split" | "overlay";
 export type SplitDirection = "columns" | "rows";
-export type OverlayStyle = "tint" | "difference" | "flip";
+export type OverlayStyle = "tint" | "difference";
 
-/** What the stage lays out: one of the overlay styles, or the mode. */
-export type StageView = "off" | "split" | OverlayStyle;
+/**
+ * What the stage lays out: one of the overlay styles, the mode, or
+ * one variant alone in the overlay's place, natively drawn.
+ */
+export type StageView = "off" | "split" | OverlayStyle | "solo";
 
 /** What the stage shows: the sample text, or every character. */
 export type StageContent = "text" | "characters";
@@ -69,7 +73,7 @@ export interface Variant {
 }
 
 /** Everything that survives a reload. */
-export interface CompareState {
+export interface InspectState {
   version: typeof STATE_VERSION;
   text: string;
   content: StageContent;
@@ -79,8 +83,6 @@ export interface CompareState {
   /** How the split lays A and B out. */
   split: SplitDirection;
   overlay: OverlayStyle;
-  /** The variant the Flip overlay currently shows. */
-  shown: VariantId;
   /** How A's text is laid against B's while both show. */
   align: AlignMode;
   /** The height B is scaled to share with A while both show. */
@@ -110,10 +112,10 @@ export interface Notice {
 }
 
 const STATE_VERSION = 7;
-const STORAGE_KEY = "fontex:compare";
+const STORAGE_KEY = "fontex:inspect";
 
 /**
- * The family a fresh Compare shows, and where a variant goes whose
+ * The family a fresh Inspect shows, and where a variant goes whose
  * saved family can't be had: the curated Inter. It comes over the
  * network once, then from the font cache.
  */
@@ -127,18 +129,22 @@ export const SIZE_LIMITS = { min: 6, max: 320 } as const;
 
 export const PANEL_LIMITS = { min: 264, max: 560 } as const;
 
-// Knob keys, as used in `CompareState.links`
+// Knob keys, as used in `InspectState.links`
 export const FONT_KEY = "font";
 export const SIZE_KEY = "size";
-export const FEATURES_KEY = "features";
 
-// Panel section ids, as used in `CompareState.collapsed`
-export const FEATURES_SECTION = "features";
+// Panel section ids, as used in `InspectState.collapsed`
+export const ALIGN_SECTION = "align";
 export const ABOUT_SECTION = "about";
 
-/** Section id of a group of the feature list. */
-export function featureGroupSection(group: string): string {
-  return `${FEATURES_SECTION}:${group}`;
+/** Section id of a variant's feature list. */
+export function featuresSection(id: VariantId): string {
+  return `features:${id}`;
+}
+
+/** Section id of a group of a variant's feature list. */
+export function featureGroupSection(id: VariantId, group: string): string {
+  return `${featuresSection(id)}:${group}`;
 }
 
 /** Knob key of a variation axis. */
@@ -150,7 +156,7 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function defaultState(): CompareState {
+function defaultState(): InspectState {
   const variant = (autoOpsz: boolean): Variant => ({
     fontId: DEFAULT_FONT_ID,
     size: 28,
@@ -167,7 +173,6 @@ function defaultState(): CompareState {
     compare: "off",
     split: "columns",
     overlay: "tint",
-    shown: "a",
     align: "natural",
     match: "off",
 
@@ -180,16 +185,20 @@ function defaultState(): CompareState {
 
     // Reference material starts closed: the knobs come first
     collapsed: {
-      [FEATURES_SECTION]: true,
+      ...Object.fromEntries(
+        VARIANT_IDS.flatMap((id) => [
+          [featuresSection(id), true],
+          [featureGroupSection(id, "other"), true],
+        ]),
+      ),
       [ABOUT_SECTION]: true,
-      [featureGroupSection("other")]: true,
     },
   };
 }
 
 /** Read the saved state; `null` when absent or from another version. */
-export function loadCompareState(): CompareState | null {
-  return loadSaved<CompareState>(STORAGE_KEY, STATE_VERSION);
+export function loadInspectState(): InspectState | null {
+  return loadSaved<InspectState>(STORAGE_KEY, STATE_VERSION);
 }
 
 // ---------------------------------------------------------------------
@@ -197,19 +206,25 @@ export function loadCompareState(): CompareState | null {
 // ---------------------------------------------------------------------
 
 /**
- * Owns the compare state. Every write goes through a method here;
+ * Owns the Inspect state. Every write goes through a method here;
  * components read `state` and the getters, which are reactive.
  *
  * A variant names its family by catalog id. Loading one takes a
  * moment: until it is here the variant keeps showing what it had, and
  * `loading` says what is coming. After a reload it has nothing to show
- * until its font is in: see {@link CompareStore.font}.
+ * until its font is in: see {@link InspectStore.font}.
  */
-export class CompareStore {
-  readonly state: CompareState;
+export class InspectStore {
+  readonly state: InspectState;
 
   /** About the last font load; `null` before any. */
   notice: Notice | null = $state(null);
+
+  /**
+   * The variant shown alone in the overlay's place, if one is. For a
+   * quick look, so it isn't saved.
+   */
+  solo: VariantId | null = $state(null);
 
   /** Variant → id of the family on its way to it. */
   readonly loading: Partial<Record<VariantId, string>> = $state({});
@@ -234,7 +249,7 @@ export class CompareStore {
   /** Starts loading the fonts `saved` names, or the default font. */
   constructor(
     private readonly fonts: Fonts,
-    saved: CompareState | null,
+    saved: InspectState | null,
   ) {
     this.state = $state(saved ?? defaultState());
 
@@ -251,7 +266,9 @@ export class CompareStore {
   get view(): StageView {
     const { compare, overlay } = this.state;
 
-    return compare === "overlay" ? overlay : compare;
+    if (compare !== "overlay") return compare;
+
+    return this.solo ? "solo" : overlay;
   }
 
   /** How the sample is aligned: each variant on its own unless both show. */
@@ -468,6 +485,7 @@ export class CompareStore {
 
   setCompare(mode: CompareMode): void {
     this.state.compare = mode;
+    this.solo = null;
     this.save();
   }
 
@@ -478,12 +496,18 @@ export class CompareStore {
 
   setOverlay(style: OverlayStyle): void {
     this.state.overlay = style;
+    this.solo = null;
     this.save();
   }
 
-  show(id: VariantId): void {
-    this.state.shown = id;
-    this.save();
+  /**
+   * Show one variant alone in the overlay's place, or the overlay
+   * again when that variant is the one alone already.
+   */
+  toggleSolo(id: VariantId): void {
+    if (this.state.compare !== "overlay") return;
+
+    this.solo = this.solo === id ? null : id;
   }
 
   setAlign(mode: AlignMode): void {
@@ -494,11 +518,6 @@ export class CompareStore {
   setMatch(match: SizeMatch): void {
     this.state.match = match;
     this.save();
-  }
-
-  /** Show the other variant in the Flip overlay. */
-  flip(): void {
-    this.show(this.state.shown === "a" ? "b" : "a");
   }
 
   setPanelWidth(width: number): void {
@@ -524,7 +543,6 @@ export class CompareStore {
 
       if (key === FONT_KEY) this.shareFont();
       if (key === SIZE_KEY) b.size = a.size;
-      if (key === FEATURES_KEY) b.features = { ...a.features };
 
       for (const tag of Object.keys(a.axes)) {
         if (key !== axisKey(tag)) continue;
@@ -621,22 +639,36 @@ export class CompareStore {
    * @param on - `undefined` for the default.
    */
   setFeature(id: VariantId, tag: string, on: boolean | undefined): void {
-    for (const target of this.targets(FEATURES_KEY, id)) {
-      const { features } = this.state.variants[target];
+    const { features } = this.state.variants[id];
 
-      if (on === undefined) delete features[tag];
-      else features[tag] = on;
-    }
+    if (on === undefined) delete features[tag];
+    else features[tag] = on;
 
     this.save();
   }
 
   /** Hand every feature back to the font's default. */
   resetFeatures(id: VariantId): void {
-    for (const target of this.targets(FEATURES_KEY, id)) {
-      this.state.variants[target].features = {};
-    }
+    this.state.variants[id].features = {};
+    this.save();
+  }
 
+  /**
+   * The other variant's feature choices, as far as this variant's font
+   * has those features; all of them while its features aren't read.
+   */
+  otherFeatures(id: VariantId): Record<string, boolean> {
+    const theirs = this.features(otherVariant(id));
+    const tags = this.info(id)?.features.map((feature) => feature.tag);
+
+    return Object.fromEntries(
+      Object.entries(theirs).filter(([tag]) => !tags || tags.includes(tag)),
+    );
+  }
+
+  /** Make a variant's feature choices those of the other variant. */
+  copyFeatures(id: VariantId): void {
+    this.state.variants[id].features = this.otherFeatures(id);
     this.save();
   }
 
@@ -782,7 +814,7 @@ export class CompareStore {
 
   /**
    * Load the fonts the saved variants name. A variant whose family
-   * can't be had goes to the default one, as a fresh Compare starts.
+   * can't be had goes to the default one, as a fresh Inspect starts.
    */
   private async restore(): Promise<void> {
     const wanted = new Map<string, VariantId[]>();
@@ -953,6 +985,11 @@ export class CompareStore {
 
     this.forgetInfo((id) => !used.has(id));
   }
+}
+
+/** B for A, A for B. */
+export function otherVariant(id: VariantId): VariantId {
+  return id === "a" ? "b" : "a";
 }
 
 /** Tells the faces of the fonts in use apart: `<family id>|<face>`. */

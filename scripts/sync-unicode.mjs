@@ -1,5 +1,5 @@
 /**
- * Refresh `src/compare/unicode-blocks.json`, the Unicode block list
+ * Refresh `src/inspect/unicode-blocks.json`, the Unicode block list
  * the character view groups by. Run it with `npm run sync:unicode`,
  * after a new Unicode version.
  */
@@ -9,7 +9,7 @@
 import { writeFileSync } from "node:fs";
 
 const BLOCKS_URL = "https://www.unicode.org/Public/UCD/latest/ucd/Blocks.txt";
-const OUTPUT = new URL("../src/compare/unicode-blocks.json", import.meta.url);
+const OUTPUT = new URL("../src/inspect/unicode-blocks.json", import.meta.url);
 
 // A line of the file: `0400..04FF; Cyrillic`
 const BLOCK = /^([0-9A-F]+)\.\.([0-9A-F]+); (.+)$/;

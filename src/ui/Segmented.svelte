@@ -2,6 +2,7 @@
 @component
 A row of mutually exclusive choices for one setting. A segment shows
 its label, with an icon in front and a count after when it has them.
+A `disabled` row keeps its place and its value, faded.
 -->
 <script lang="ts" module>
   import type { IconComponent } from "./icons";
@@ -30,9 +31,12 @@ its label, with an icon in front and a count after when it has them.
     segments: readonly Segment<T>[];
     value: T;
     onchange: (value: T) => void;
+    /** The setting doesn't apply now; say why next to it. */
+    disabled?: boolean;
   }
 
-  let { label, segments, value, onchange }: Props = $props();
+  let { label, segments, value, onchange, disabled = false }: Props =
+    $props();
 
   /** The tooltip of a segment that has something to add. */
   function tip({ label, hint, keys }: Segment<T>) {
@@ -46,6 +50,7 @@ its label, with an icon in front and a count after when it has them.
       type="button"
       class="segment"
       aria-pressed={segment.value === value}
+      {disabled}
       onclick={() => onchange(segment.value)}
       {@attach tip(segment)}
     >
@@ -90,8 +95,13 @@ its label, with an icon in front and a count after when it has them.
     white-space: nowrap;
   }
 
-  .segment:hover {
+  .segment:enabled:hover {
     color: var(--ink);
+  }
+
+  .segment:disabled {
+    cursor: default;
+    opacity: 0.5;
   }
 
   .count {

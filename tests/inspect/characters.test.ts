@@ -10,7 +10,7 @@ import {
   type GridRow,
   hexOf,
   keeps,
-} from "../../src/compare/characters";
+} from "../../src/inspect/characters";
 import type { Coverage } from "../../src/core";
 
 /** A coverage over the given ranges. */

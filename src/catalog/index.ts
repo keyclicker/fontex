@@ -10,7 +10,7 @@
  * const [family] = catalog.search({ text: "inter" });
  * row.style.fontFamily = `"${catalog.preview(family)}"`;
  *
- * // The Compare stage
+ * // The Inspect stage
  * const font = await catalog.load(family.id);
  * restyle(layer, fontCss(font, { wght: 500, opsz: 20 }));
  *

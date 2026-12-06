@@ -1,7 +1,7 @@
 /** The app as one object, and what takes more than one of its stores. */
 
-import type { CompareStore, VariantId } from "../compare/compare.svelte";
 import type { Fonts } from "../fonts/fonts.svelte";
+import type { InspectStore, VariantId } from "../inspect/inspect.svelte";
 import type { LibraryStore } from "../library/library.svelte";
 import type { Shell } from "./shell.svelte";
 
@@ -9,19 +9,19 @@ import type { Shell } from "./shell.svelte";
 export interface App {
   shell: Shell;
   fonts: Fonts;
-  compare: CompareStore;
+  inspect: InspectStore;
   library: LibraryStore;
 }
 
 /**
- * Show a family in Compare, as variant A or B. The font loads while
- * Compare opens.
+ * Show a family in Inspect, as variant A or B. The font loads while
+ * Inspect opens.
  */
-export function openInCompare(
-  { shell, compare }: App,
+export function inspectFont(
+  { shell, inspect }: App,
   familyId: string,
   variant: VariantId,
 ): void {
-  shell.setMode("compare");
-  void compare.openFont(variant, familyId);
+  shell.setMode("inspect");
+  void inspect.openFont(variant, familyId);
 }

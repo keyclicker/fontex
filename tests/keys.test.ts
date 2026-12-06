@@ -95,16 +95,16 @@ describe("parseBinding", () => {
 });
 
 describe("matches", () => {
-  const flip = parseBinding("X");
+  const solo = parseBinding("X");
   const palette = parseBinding("Mod+K");
 
   it("takes the key with exactly its modifiers", () => {
-    expect(matches(flip, press("KeyX"), false)).toBe(true);
+    expect(matches(solo, press("KeyX"), false)).toBe(true);
 
-    expect(matches(flip, press("KeyX", "shift"), false)).toBe(false);
-    expect(matches(flip, press("KeyX", "ctrl"), false)).toBe(false);
-    expect(matches(flip, press("KeyX", "alt"), false)).toBe(false);
-    expect(matches(flip, press("KeyC"), false)).toBe(false);
+    expect(matches(solo, press("KeyX", "shift"), false)).toBe(false);
+    expect(matches(solo, press("KeyX", "ctrl"), false)).toBe(false);
+    expect(matches(solo, press("KeyX", "alt"), false)).toBe(false);
+    expect(matches(solo, press("KeyC"), false)).toBe(false);
   });
 
   it("goes by the physical key under a non-Latin layout", () => {
@@ -114,7 +114,7 @@ describe("matches", () => {
       key: "ч",
     };
 
-    expect(matches(flip, cyrillic, false)).toBe(true);
+    expect(matches(solo, cyrillic, false)).toBe(true);
     expect(matches(parseBinding("C"), cyrillic, false)).toBe(false);
   });
 
@@ -127,8 +127,8 @@ describe("matches", () => {
   });
 
   it("leaves a combo with the other platform's modifier alone", () => {
-    expect(matches(flip, press("KeyX", "meta"), false)).toBe(false);
-    expect(matches(flip, press("KeyX", "ctrl"), true)).toBe(false);
+    expect(matches(solo, press("KeyX", "meta"), false)).toBe(false);
+    expect(matches(solo, press("KeyX", "ctrl"), true)).toBe(false);
     expect(matches(palette, press("KeyK", "ctrl", "meta"), false)).toBe(false);
   });
 });
@@ -255,7 +255,7 @@ describe("leavesField", () => {
 
 describe("Keymap", () => {
   interface Fake {
-    flipping: boolean;
+    overlaid: boolean;
   }
 
   const command = (
@@ -275,21 +275,21 @@ describe("Keymap", () => {
     command("theme", "Shift+T"),
     command("palette", "Mod+K", { inDialogs: true }),
     command("lists", "L", { scope: "library" }),
-    command("split", "S", { scope: "compare" }),
-    command("flip", "X", {
-      scope: "compare",
-      enabled: (app) => app.flipping,
+    command("split", "S", { scope: "inspect" }),
+    command("solo", "X", {
+      scope: "inspect",
+      enabled: (app) => app.overlaid,
     }),
-    command("larger", "]", { scope: "compare", repeat: true }),
+    command("larger", "]", { scope: "inspect", repeat: true }),
     command("next", "ArrowDown", { scope: "library", repeat: true }),
   ]);
 
-  /** The id of the command a press runs in Compare, or in `mode`. */
+  /** The id of the command a press runs in Inspect, or in `mode`. */
   function found(
     stroke: KeyPress,
     target: FocusTarget | null = BODY,
-    mode: "compare" | "library" = "compare",
-    app: Fake = { flipping: true },
+    mode: "inspect" | "library" = "inspect",
+    app: Fake = { overlaid: true },
   ): string | undefined {
     return keymap.find(stroke, { app, mode, target, mac: false })?.id;
   }
@@ -312,9 +312,9 @@ describe("Keymap", () => {
   });
 
   it("skips a command that isn't enabled", () => {
-    expect(found(press("KeyX"))).toBe("flip");
+    expect(found(press("KeyX"))).toBe("solo");
     expect(
-      found(press("KeyX"), BODY, "compare", { flipping: false }),
+      found(press("KeyX"), BODY, "inspect", { overlaid: false }),
     ).toBeUndefined();
   });
 
@@ -363,9 +363,9 @@ describe("Keymap", () => {
   it("reports commands that would fight over a key", () => {
     const clashing = new Keymap<Fake>([
       command("theme", "Shift+T"),
-      command("tint", "Shift+T", { scope: "compare" }),
+      command("tint", "Shift+T", { scope: "inspect" }),
       command("lists", "L", { scope: "library" }),
-      command("link", "L", { scope: "compare" }),
+      command("link", "L", { scope: "inspect" }),
     ]);
 
     // Two modes are never open together: `L` is free in each
@@ -477,35 +477,47 @@ describe("COMMANDS", () => {
   it("opens the modes and the inspector with the same keys everywhere", () => {
     const app = {} as App;
 
-    for (const mode of ["library", "compare"] as const) {
-      const found = (code: string): string | undefined =>
-        KEYMAP.find(press(code, "shift"), {
+    for (const mode of ["library", "inspect"] as const) {
+      const found = (code: string, ...held: Modifier[]): string | undefined =>
+        KEYMAP.find(press(code, ...held), {
           app,
           mode,
           target: BODY,
           mac: false,
         })?.id;
 
-      expect(found("KeyL")).toBe("app.library");
-      expect(found("KeyC")).toBe("app.compare");
-      expect(found("KeyI")).toBe("app.inspector");
+      expect(found("KeyQ")).toBe("app.library");
+      expect(found("KeyW")).toBe("app.inspect");
+      expect(found("KeyI", "shift")).toBe("app.inspector");
     }
+
+    // Single keys: they wait while the user types
+    const typed = KEYMAP.find(press("KeyW"), {
+      app,
+      mode: "library",
+      target: SEARCH,
+      mac: false,
+    });
+
+    expect(typed).toBeUndefined();
   });
 
   it("runs a letter shortcut under a Cyrillic layout", () => {
-    const app = { compare: { view: "flip" } } as unknown as App;
+    const app = {
+      inspect: { state: { compare: "overlay" } },
+    } as unknown as App;
 
     // `ч` on a Ukrainian layout, `X` on a US one
     const stroke = { ...press("KeyX"), key: "ч" };
 
     const command = KEYMAP.find(stroke, {
       app,
-      mode: "compare",
+      mode: "inspect",
       target: BODY,
       mac: false,
     });
 
-    expect(command?.id).toBe("compare.flip");
+    expect(command?.id).toBe("inspect.solo-b");
   });
 });
 

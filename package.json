@@ -4,7 +4,7 @@
   "license": "AGPL-3.0-only",
   "version": "0.1.0",
   "type": "module",
-  "description": "Variable font explorer: A/B compare with weight, size and optical size knobs",
+  "description": "Variable font explorer: inspect a font up close, compare it with another",
   "scripts": {
     "dev": "vite",
     "predev": "npm run build:core",
@@ -18,6 +18,7 @@
     "sync:google": "node scripts/sync-google.mjs",
     "sync:keys": "FONTEX_SYNC=1 vitest run tests/keys.test.ts",
     "sync:unicode": "node scripts/sync-unicode.mjs",
+    "sync:wordmark": "uv run scripts/wordmark.py",
     "check:registry": "FONTEX_LIVE=1 vitest run tests/catalog/registry.test.ts"
   },
   "devDependencies": {

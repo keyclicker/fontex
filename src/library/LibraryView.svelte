@@ -6,8 +6,8 @@ the selected one.
 -->
 <script lang="ts">
   import { HIGH_RATING } from "../catalog";
-  import type { VariantId } from "../compare/compare.svelte";
   import type { Fonts } from "../fonts/fonts.svelte";
+  import type { VariantId } from "../inspect/inspect.svelte";
   import type { Shell } from "../shell/shell.svelte";
   import Button from "../ui/Button.svelte";
   import Empty from "../ui/Empty.svelte";
@@ -37,11 +37,11 @@ the selected one.
     shell: Shell;
     store: LibraryStore;
     fonts: Fonts;
-    /** Show a family in Compare, as variant A or B. */
-    oncompare: (familyId: string, variant: VariantId) => void;
+    /** Show a family in Inspect, as variant A or B. */
+    oninspect: (familyId: string, variant: VariantId) => void;
   }
 
-  let { shell, store, fonts, oncompare }: Props = $props();
+  let { shell, store, fonts, oninspect }: Props = $props();
 
   const SYSTEM = "system";
   const USER = "user";
@@ -68,7 +68,7 @@ the selected one.
         title: "No fonts of your own yet",
         text:
           "Drop a font file on the window, or load a file or a URL in " +
-          "Compare. Files last for the session; URLs come back.",
+          "Inspect. Files last for the session; URLs come back.",
       };
     }
 
@@ -131,7 +131,7 @@ the selected one.
           {store}
           {fonts}
           family={store.selected}
-          oncompare={(variant) => oncompare(store.selected!.id, variant)}
+          oninspect={(variant) => oninspect(store.selected!.id, variant)}
         />
       {:else}
         <Empty

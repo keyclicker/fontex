@@ -4,7 +4,7 @@ The coloured marker of variant A, B, or of both when they share a
 value.
 -->
 <script lang="ts">
-  import type { VariantId } from "./compare.svelte";
+  import type { VariantId } from "./inspect.svelte";
 
   interface Props {
     variant: VariantId | "ab";

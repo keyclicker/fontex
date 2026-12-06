@@ -1,5 +1,5 @@
 /**
- * The About section of the Compare panel: what a font's files say of
+ * The About section of the Inspect panel: what a font's files say of
  * it, as rows of label and value, and two fonts' rows side by side.
  */
 

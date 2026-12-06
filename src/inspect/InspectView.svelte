@@ -1,18 +1,18 @@
 <!--
 @component
-Compare mode: the stage, and the panel of knobs as its inspector.
+Inspect mode: the stage, and the panel of knobs as its inspector.
 -->
 <script lang="ts">
   import type { Fonts } from "../fonts/fonts.svelte";
   import type { Shell } from "../shell/shell.svelte";
   import PanelLayout from "../ui/PanelLayout.svelte";
-  import { type CompareStore, PANEL_LIMITS } from "./compare.svelte";
+  import { type InspectStore, PANEL_LIMITS } from "./inspect.svelte";
   import Panel from "./Panel.svelte";
   import Stage from "./Stage.svelte";
 
   interface Props {
     shell: Shell;
-    store: CompareStore;
+    store: InspectStore;
     fonts: Fonts;
   }
 

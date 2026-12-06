@@ -5,16 +5,16 @@ The font size knob, in CSS px.
 <script lang="ts">
   import { shortcut } from "../keys/commands";
   import Slider from "../ui/Slider.svelte";
-  import { type CompareStore, SIZE_KEY, SIZE_LIMITS } from "./compare.svelte";
+  import { type InspectStore, SIZE_KEY, SIZE_LIMITS } from "./inspect.svelte";
   import Knob from "./Knob.svelte";
 
   interface Props {
-    store: CompareStore;
+    store: InspectStore;
   }
 
   let { store }: Props = $props();
 
-  const keys = `${shortcut("compare.smaller")} ${shortcut("compare.larger")}`;
+  const keys = `${shortcut("inspect.smaller")} ${shortcut("inspect.larger")}`;
 </script>
 
 <Knob {store} key={SIZE_KEY} title="Size" {keys}>

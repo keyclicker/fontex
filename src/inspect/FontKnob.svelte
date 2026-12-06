@@ -7,22 +7,22 @@ The font family knob: which family of the catalog each variant uses.
   import { ANCHOR, shortcut } from "../keys/commands";
   import FontPicker from "../ui/FontPicker.svelte";
   import {
-    type CompareStore,
+    type InspectStore,
     FONT_KEY,
     type VariantId,
-  } from "./compare.svelte";
+  } from "./inspect.svelte";
   import Knob from "./Knob.svelte";
 
   interface Props {
-    store: CompareStore;
+    store: InspectStore;
     fonts: Fonts;
   }
 
   let { store, fonts }: Props = $props();
 
   const PICKER_KEYS: Record<VariantId, string | undefined> = {
-    a: shortcut("compare.font-a"),
-    b: shortcut("compare.font-b"),
+    a: shortcut("inspect.font-a"),
+    b: shortcut("inspect.font-b"),
   };
 </script>
 

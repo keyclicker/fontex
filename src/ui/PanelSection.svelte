@@ -1,9 +1,9 @@
 <!--
 @component
-A titled block of a side panel. Its header collapses it; `summary`
-and `actions` sit at the header's right end. A collapsed section opens
-when a control inside it is reached by its anchor. One that opens is
-scrolled into view.
+A titled block of a side panel. Its header collapses it; `lead` sits
+before the title, `summary` and `actions` at the header's right end.
+A collapsed section opens when a control inside it is reached by its
+anchor. One that opens is scrolled into view.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -15,6 +15,8 @@ scrolled into view.
 
   interface Props {
     title: string;
+    /** Drawn before the title, e.g. a badge saying whose it is. */
+    lead?: Snippet;
     open: boolean;
     ontoggle: (open: boolean) => void;
     /**
@@ -27,7 +29,8 @@ scrolled into view.
     children: Snippet;
   }
 
-  let { title, open, ontoggle, summary, actions, children }: Props = $props();
+  let { title, lead, open, ontoggle, summary, actions, children }: Props =
+    $props();
 
   let section: HTMLElement | undefined = $state();
 
@@ -57,6 +60,7 @@ scrolled into view.
       onclick={() => ontoggle(!open)}
     >
       <span class="chevron"><Icon icon={IconChevron} size="sm" /></span>
+      {@render lead?.()}
       {title}
 
       {#if summary}<span class="summary">{summary}</span>{/if}

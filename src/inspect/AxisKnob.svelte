@@ -12,13 +12,13 @@ browser.
   import Slider from "../ui/Slider.svelte";
   import {
     axisKey,
-    type CompareStore,
+    type InspectStore,
     type VariantId,
-  } from "./compare.svelte";
+  } from "./inspect.svelte";
   import Knob from "./Knob.svelte";
 
   interface Props {
-    store: CompareStore;
+    store: InspectStore;
     /** Four-character axis tag, e.g. `wght`. */
     tag: string;
   }
@@ -54,7 +54,7 @@ browser.
 
   // The keys that nudge an axis, for the ones that have them
   const AXIS_KEYS: Record<string, string> = {
-    wght: `${shortcut("compare.lighter")} ${shortcut("compare.bolder")}`,
+    wght: `${shortcut("inspect.lighter")} ${shortcut("inspect.bolder")}`,
   };
 
   /** Slider step that gives a few hundred stops across the axis. */

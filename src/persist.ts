@@ -15,7 +15,7 @@ const SAVE_DELAY_MS = 300;
 /**
  * Read a saved document.
  *
- * @param key - Storage key, e.g. `fontex:compare`.
+ * @param key - Storage key, e.g. `fontex:inspect`.
  * @param version - The version the caller understands.
  * @returns The document, or `null` when absent, unreadable or from
  *   another version.

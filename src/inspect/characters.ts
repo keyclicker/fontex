@@ -5,7 +5,7 @@
 
 import { mergeCoverage } from "../catalog";
 import type { Coverage } from "../core";
-import type { CharacterFilter } from "./compare.svelte";
+import type { CharacterFilter } from "./inspect.svelte";
 import blocksJson from "./unicode-blocks.json?raw";
 
 // ---------------------------------------------------------------------
