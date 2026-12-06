@@ -32,7 +32,7 @@ The font family knob: which family of the catalog each variant uses.
       {fonts}
       {label}
       value={store.state.variants[id].fontId}
-      name={store.font(id).label}
+      name={store.fontName(id)}
       loading={store.loadingName(id)}
       onpick={(family) => void store.pickFont(id, family.id)}
       anchor={ANCHOR.fontPicker[id]}

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { FontReadError, preloadCore, readFont } from "../src/core";
+import { interFile } from "./catalog/fixtures";
 
 // ---------------------------------------------------------------------
 // Fonts
@@ -11,13 +12,6 @@ import { FontReadError, preloadCore, readFont } from "../src/core";
 /** A test font of the crate; `core/tests/fixtures/make.py` made it. */
 function fixture(name: string): Uint8Array {
   return readFileSync(`core/tests/fixtures/${name}`);
-}
-
-/** A real web font: a subset from one of the bundled families. */
-function bundled(family: string, file: string): Uint8Array {
-  return readFileSync(
-    `node_modules/@fontsource-variable/${family}/files/${file}`,
-  );
 }
 
 /** The error a read is rejected with. */
@@ -221,7 +215,7 @@ describe("features", () => {
 // ---------------------------------------------------------------------
 
 describe("a real WOFF2 web font", () => {
-  const inter = readFont(bundled("inter", "inter-latin-opsz-normal.woff2"));
+  const inter = readFont(interFile("latin"));
 
   it("is Inter, with its two axes", async () => {
     const { container, names, axes } = await inter;

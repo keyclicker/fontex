@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   Catalog,
-  DEFAULT_FONT_ID,
   type Family,
   FontCache,
   FontMemory,
+  REGISTRY,
   SystemSource,
   UserData,
   UserSource,
@@ -14,6 +14,7 @@ import {
   axisKey,
   type CompareState,
   CompareStore,
+  DEFAULT_FONT_ID,
   FEATURES_KEY,
   FONT_KEY,
   PANEL_LIMITS,
@@ -30,14 +31,14 @@ const OPSZ = axisKey("opsz");
 // Fixtures
 // ---------------------------------------------------------------------
 
-const INTER = family("bundled", "Inter", {
+const INTER = family("registry", "Inter", {
   axes: [
     { tag: "opsz", min: 14, default: 14, max: 32 },
     { tag: "wght", min: 100, default: 400, max: 900 },
   ],
 });
 
-const LITERATA = family("bundled", "Literata", {
+const LITERATA = family("registry", "Literata", {
   axes: [
     { tag: "opsz", min: 7, default: 12, max: 72 },
     { tag: "wght", min: 200, default: 400, max: 900 },
@@ -71,15 +72,20 @@ class GatedSource extends FakeSource {
 
 const noStorage = { read: async () => null, write: async () => {} };
 
-/** A store over the fixture families, with `saved` as its past. */
-async function openStore(saved: CompareState | null = null) {
+/**
+ * A store over the fixture families, with `saved` as its past. The
+ * default font is in once it returns; Google's wait for `release()`.
+ */
+async function openStore(
+  saved: CompareState | null = null,
+  registry = new FakeSource("registry", [INTER, LITERATA]),
+) {
   const google = new GatedSource("google", [LATO, BROKEN]);
-  const bundled = new FakeSource("bundled", [INTER, LITERATA]);
   const userData = await UserData.open(noStorage);
   const memory = new FontMemory();
 
   const fonts = new Fonts({
-    catalog: new Catalog([bundled, google], userData),
+    catalog: new Catalog([registry, google], userData),
     userData,
     system: new SystemSource({ permission: async () => "prompt" }),
     user: new UserSource(),
@@ -87,9 +93,10 @@ async function openStore(saved: CompareState | null = null) {
     memory,
   });
 
-  const store = await CompareStore.open(fonts, saved);
+  const store = new CompareStore(fonts, saved);
+  await settle();
 
-  return { store, google, bundled, memory };
+  return { store, google, registry, memory };
 }
 
 /** Let the promise chains behind a read of font information run out. */
@@ -118,6 +125,12 @@ async function savedAfter(
 // ---------------------------------------------------------------------
 
 describe("CompareStore", () => {
+  it("starts on a curated family", () => {
+    const curated = REGISTRY.map((entry) => `registry:${entry.slug}`);
+
+    expect(curated).toContain(DEFAULT_FONT_ID);
+  });
+
   it("starts both variants on the default font, at its defaults", async () => {
     const { state } = await freshStore();
 
@@ -350,7 +363,7 @@ describe("CompareStore from the keyboard", () => {
     store.swap();
 
     expect(store.state.variants).toEqual({ a: b, b: a });
-    expect(store.font("a").id).toBe(LATO.id);
+    expect(store.font("a")?.id).toBe(LATO.id);
   });
 
   it("doesn't swap with B off screen or a font on its way", async () => {
@@ -430,13 +443,13 @@ describe("CompareStore loading fonts", () => {
     const picked = store.pickFont("a", LATO.id);
 
     expect(store.loadingName("a")).toBe("Lato");
-    expect(store.font("a").id).toBe(DEFAULT_FONT_ID);
+    expect(store.font("a")?.id).toBe(DEFAULT_FONT_ID);
 
     google.release();
     await picked;
 
     expect(store.loadingName("a")).toBeUndefined();
-    expect(store.font("a").id).toBe(LATO.id);
+    expect(store.font("a")?.id).toBe(LATO.id);
     expect(store.notice).toMatchObject({ failed: false });
   });
 
@@ -503,14 +516,14 @@ describe("CompareStore loading fonts", () => {
     await store.pickFont("b", LITERATA.id);
 
     expect(memory.holds(LATO.id)).toBe(false);
-    expect(store.font("b").id).toBe(LITERATA.id);
+    expect(store.font("b")?.id).toBe(LITERATA.id);
 
     // Back again: loaded anew, since nothing kept it
     const loads = google.loads;
     await store.pickFont("b", LATO.id);
 
     expect(google.loads).toBe(loads + 1);
-    expect(store.font("b").id).toBe(LATO.id);
+    expect(store.font("b")?.id).toBe(LATO.id);
   });
 
   it("lets go of a font whose load failed", async () => {
@@ -541,14 +554,15 @@ describe("CompareStore loading fonts", () => {
 
     const { store, google } = await openStore(saved);
 
-    // Not here yet: the default font stands in, the values wait
-    expect(store.font("a").id).toBe(DEFAULT_FONT_ID);
+    // Not here yet: nothing stands in, the values wait
+    expect(store.font("a")).toBeUndefined();
     expect(store.loadingName("a")).toBe("Lato");
+    expect(store.state.variants.a.axes).toEqual({ wght: 700, ital: 1 });
 
     google.release();
     await store.restored;
 
-    expect(store.font("a").id).toBe(LATO.id);
+    expect(store.font("a")?.id).toBe(LATO.id);
     expect(store.state.variants.a.axes).toEqual({ wght: 700, ital: 1 });
   });
 
@@ -560,10 +574,58 @@ describe("CompareStore loading fonts", () => {
     await store.restored;
 
     expect(store.state.variants.a.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.font("a")?.id).toBe(DEFAULT_FONT_ID);
     expect(store.notice).toEqual({
-      text:
-        "Couldn't load gone.ttf. It is gone from the catalog: a font " +
-        "loaded from a file lasts for one session.",
+      text: "Couldn't load gone.ttf. It is no longer in the catalog.",
+      failed: true,
+    });
+  });
+
+  it("falls back from a source that is gone, as the built-in one", async () => {
+    const saved = await savedAfter(() => {});
+    saved.variants.a.fontId = "bundled:inter";
+    saved.variants.b.fontId = "bundled:literata";
+
+    const { store } = await openStore(saved);
+    await store.restored;
+
+    expect(store.state.variants.a.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.state.variants.b.fontId).toBe(DEFAULT_FONT_ID);
+    expect(store.font("b")?.id).toBe(DEFAULT_FONT_ID);
+  });
+
+  it("shows nothing until the default font is here", async () => {
+    const registry = new GatedSource("registry", [INTER, LITERATA]);
+    const { store } = await openStore(null, registry);
+
+    expect(store.font("a")).toBeUndefined();
+    expect(store.loadingName("a")).toBe("Inter");
+    expect(store.info("a")).toBeUndefined();
+    expect(store.axisTags).toEqual([]);
+
+    registry.release();
+    await store.restored;
+
+    expect(store.font("a")?.id).toBe(DEFAULT_FONT_ID);
+    expect(store.state.variants.a.axes).toEqual({ opsz: 14, wght: 400 });
+  });
+
+  it("names a variant whose font can't be had, and reads nothing", async () => {
+    const offline = new FakeSource("registry", [INTER, LITERATA]);
+    offline.load = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+
+    const { store } = await openStore(null, offline);
+    await store.restored;
+
+    expect(store.font("a")).toBeUndefined();
+    expect(store.loadingName("a")).toBeUndefined();
+    expect(store.fontName("a")).toBe("Inter");
+    expect(store.info("a")).toBeNull();
+    expect(offline.asked).toEqual([]);
+    expect(store.notice).toEqual({
+      text: "Couldn't load Inter. The network request failed.",
       failed: true,
     });
   });
@@ -749,15 +811,15 @@ describe("CompareStore content", () => {
 describe("CompareStore alignment and size matching", () => {
   /** A store comparing Inter (A) with Literata (B), metrics read. */
   async function comparing() {
-    const { store, bundled } = await openStore();
+    const { store, registry } = await openStore();
 
     const metrics = fontInfo().metrics;
 
-    bundled.infos.set(
+    registry.infos.set(
       INTER.id,
       fontInfo({ metrics: { ...metrics, xHeight: 546, capHeight: 728 } }),
     );
-    bundled.infos.set(
+    registry.infos.set(
       LITERATA.id,
       fontInfo({ metrics: { ...metrics, xHeight: 500, capHeight: 700 } }),
     );
@@ -850,37 +912,37 @@ describe("CompareStore alignment and size matching", () => {
 
 describe("CompareStore font information", () => {
   it("reads a variant's font once it is asked for", async () => {
-    const { store, bundled } = await openStore();
+    const { store, registry } = await openStore();
 
     const info = fontInfo({ features: [feature("ss01")] });
-    bundled.infos.set(INTER.id, info);
+    registry.infos.set(INTER.id, info);
 
     expect(store.info("a")).toBeUndefined();
     expect(store.info("a")).toBeUndefined();
     await settle();
 
     expect(store.info("a")?.features).toEqual(info.features);
-    expect(bundled.asked).toEqual(["bundled:inter false undefined false"]);
+    expect(registry.asked).toEqual(["registry:inter false undefined false"]);
   });
 
   it("reads the files at hand, and the rest only for the whole", async () => {
-    const { store, bundled } = await openStore();
-    bundled.unread = 3;
+    const { store, registry } = await openStore();
+    registry.unread = 3;
 
     store.info("a");
     await settle();
 
     expect(store.info("a")).toMatchObject({ unread: 3 });
-    expect(bundled.asked).toHaveLength(1);
+    expect(registry.asked).toHaveLength(1);
 
     // The part stands in while the rest is read
     expect(store.info("a", true)).toMatchObject({ unread: 3 });
     await settle();
 
     expect(store.info("a")).toMatchObject({ unread: 0 });
-    expect(bundled.asked).toEqual([
-      "bundled:inter false undefined false",
-      "bundled:inter false undefined true",
+    expect(registry.asked).toEqual([
+      "registry:inter false undefined false",
+      "registry:inter false undefined true",
     ]);
   });
 
@@ -905,7 +967,7 @@ describe("CompareStore font information", () => {
   });
 
   it("stays on one face along a variation axis", async () => {
-    const { store, bundled } = await openStore();
+    const { store, registry } = await openStore();
 
     store.info("a");
     await settle();
@@ -914,14 +976,14 @@ describe("CompareStore font information", () => {
     store.setSize("a", 60);
 
     expect(store.info("a")).toBeDefined();
-    expect(bundled.asked).toHaveLength(1);
+    expect(registry.asked).toHaveLength(1);
   });
 
   it("says when the files can't be read, and doesn't ask again", async () => {
-    const { store, bundled } = await openStore();
+    const { store, registry } = await openStore();
     let asked = 0;
 
-    bundled.info = async () => {
+    registry.info = async () => {
       asked++;
       throw new Error("HTTP 404");
     };
@@ -935,7 +997,7 @@ describe("CompareStore font information", () => {
   });
 
   it("forgets a font that left both variants", async () => {
-    const { store, google, bundled } = await openStore();
+    const { store, google, registry } = await openStore();
     google.release();
 
     await store.pickFont("a", LITERATA.id);
@@ -950,7 +1012,7 @@ describe("CompareStore font information", () => {
 
     // Asked of the catalog again, which remembers: the source isn't
     expect(store.info("a")).toBeDefined();
-    expect(bundled.asked).toEqual(["bundled:literata false undefined false"]);
+    expect(registry.asked).toEqual(["registry:literata false undefined false"]);
   });
 
   it("waits for a font that is still on its way", async () => {
@@ -958,12 +1020,12 @@ describe("CompareStore font information", () => {
       await store.pickFont("a", LATO.id);
     });
 
-    const { store, google, bundled } = await openStore(saved);
+    const { store, google, registry } = await openStore(saved);
 
-    // The default font stands in: nothing is read of it
+    // Nothing stands in, so nothing else is read
     expect(store.info("a")).toBeUndefined();
     await settle();
-    expect(bundled.asked).toEqual([]);
+    expect(registry.asked).toEqual([]);
 
     google.release();
     await store.restored;

@@ -1,5 +1,3 @@
-import { readFileSync } from "node:fs";
-
 import { describe, expect, it } from "vitest";
 
 import {
@@ -11,7 +9,7 @@ import {
   listFeatures,
 } from "../../src/compare/features";
 import { readFont } from "../../src/core";
-import { feature } from "../catalog/fixtures";
+import { feature, interFile } from "../catalog/fixtures";
 
 const on = { default: "on" } as const;
 
@@ -107,12 +105,7 @@ describe("listFeatures", () => {
   });
 
   it("orders the features of a real font", async () => {
-    const inter = await readFont(
-      readFileSync(
-        "node_modules/@fontsource-variable/inter/files/" +
-          "inter-latin-opsz-normal.woff2",
-      ),
-    );
+    const inter = await readFont(interFile("latin"));
 
     const { groups, shaper } = listFeatures({ a: inter.features });
 

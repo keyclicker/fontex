@@ -4,6 +4,8 @@
  * and of the font cache's storage.
  */
 
+import { readFileSync } from "node:fs";
+
 import { vi } from "vitest";
 
 import type {
@@ -19,6 +21,18 @@ import type {
 import { knobAxes, mergeInfo } from "../../src/catalog";
 import { familyId, slugify } from "../../src/catalog/names";
 import type { Feature, FontInfo } from "../../src/core";
+
+/**
+ * A real web font: one script subset of Inter, e.g. `latin`, from
+ * `@fontsource-variable/inter`. Tests alone use that package.
+ */
+export function interFile(subset: string): Uint8Array<ArrayBuffer> {
+  const dir = "node_modules/@fontsource-variable/inter/files";
+
+  return new Uint8Array(
+    readFileSync(`${dir}/inter-${subset}-opsz-normal.woff2`),
+  );
+}
 
 /** Build a family record; `source` and `name` make the id. */
 export function family(

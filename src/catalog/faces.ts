@@ -59,24 +59,3 @@ export function lazyFace(
 export function removeFaces(faces: readonly FontFace[]): void {
   for (const face of faces) document.fonts.delete(face);
 }
-
-/**
- * Load the faces of a stylesheet-declared family now, instead of on
- * first use: a knob that reaches a new weight shouldn't flash the
- * fallback font while its face loads.
- *
- * @param family - CSS `font-family` the rules were added under.
- * @param styles - One entry per face to fetch.
- */
-export async function warmUp(
-  family: string,
-  styles: { weight: number; italic: boolean }[],
-): Promise<void> {
-  await Promise.all(
-    styles.map(({ weight, italic }) => {
-      const style = italic ? "italic" : "normal";
-
-      return document.fonts.load(`${style} ${weight} 16px "${family}"`, "Aa");
-    }),
-  );
-}

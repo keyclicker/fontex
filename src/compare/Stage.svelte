@@ -8,12 +8,16 @@ While A and B both show, the text can be aligned: cut into units that
 `Fit` keeps on shared lines and in shared slots; see `align.ts`.
 
 In place of the text it can show every character the fonts cover; see
-`Characters`.
+`Characters`. A variant without a font yet shows nothing; with none on
+screen, the stage says what is coming, or why nothing is.
 -->
 <script lang="ts">
   import { featureSettings, fontCss } from "../catalog";
   import { shortcut } from "../keys/commands";
+  import Empty from "../ui/Empty.svelte";
+  import { IconPreviewText, IconUnavailable } from "../ui/icons";
   import Kbd from "../ui/Kbd.svelte";
+  import Spinner from "../ui/Spinner.svelte";
   import { count } from "./about";
   import { cut, UNIT_LIMIT } from "./align";
   import Characters from "./Characters.svelte";
@@ -35,6 +39,24 @@ In place of the text it can show every character the fonts cover; see
   const text = $derived(store.state.text);
   const flipping = $derived(store.view === "flip");
 
+  /** No variant on screen has a font to draw with. */
+  const blank = $derived(store.visible.every((id) => !store.font(id)));
+
+  /** The family on its way to a variant on screen, if one is. */
+  const coming = $derived(
+    store.visible.map((id) => store.loadingName(id)).find(Boolean),
+  );
+
+  /** What the stage says when no font came: why, and the way out. */
+  const failure = $derived(
+    [
+      store.notice?.failed && store.notice.text,
+      "Pick another font, or reload to try again.",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  );
+
   // -------------------------------------------------------------------
   // Rendering
   // -------------------------------------------------------------------
@@ -44,6 +66,9 @@ In place of the text it can show every character the fonts cover; see
     const variant = store.state.variants[id];
     const font = store.font(id);
     const auto = store.usesAutoOpsz(id);
+
+    // No font to set it in: the layer stays out of sight
+    if (!font) return {};
 
     // With auto on, `opsz` stays out: the browser derives it from size
     const { opsz, ...rest } = variant.axes;
@@ -82,6 +107,12 @@ In place of the text it can show every character the fonts cover; see
   function caption(id: VariantId): string {
     const variant = store.state.variants[id];
     const font = store.font(id);
+
+    if (!font) {
+      const name = store.loadingName(id);
+
+      return name ? `Loading ${name}…` : `Couldn't load ${store.fontName(id)}`;
+    }
 
     // A font still on its way has left no values for these axes yet
     const known = font.axes.filter((axis) => axis.tag in variant.axes);
@@ -160,11 +191,16 @@ In place of the text it can show every character the fonts cover; see
   -->
   <div
     class="sheet"
-    hidden={store.state.content !== "text"}
+    hidden={store.state.content !== "text" || blank}
     {@attach fit.attach}
   >
     {#each VARIANT_IDS as id (id)}
-      <p class="layer" data-variant={id} {@attach painted(id)}>
+      <p
+        class="layer"
+        class:blank={!store.font(id)}
+        data-variant={id}
+        {@attach painted(id)}
+      >
         {#if sample}
           <!-- A change of mode builds the paragraphs anew, marks gone -->
           {#key sample.mode}
@@ -217,7 +253,17 @@ In place of the text it can show every character the fonts cover; see
     {/if}
   </div>
 
-  {#if store.state.content === "characters"}
+  {#if blank}
+    <div class="status">
+      {#if coming}
+        <Empty icon={IconPreviewText} title="Loading {coming}…">
+          <Spinner size="md" />
+        </Empty>
+      {:else}
+        <Empty icon={IconUnavailable} title="No font to show" text={failure} />
+      {/if}
+    </div>
+  {:else if store.state.content === "characters"}
     <Characters {store} {fontStyle} />
   {/if}
 </main>
@@ -308,6 +354,11 @@ In place of the text it can show every character the fonts cover; see
 
     overflow-wrap: break-word;
     white-space: pre-wrap;
+  }
+
+  /* No font yet: nothing in a font that isn't the variant's own */
+  .layer.blank {
+    visibility: hidden;
   }
 
   .layer,
@@ -423,6 +474,16 @@ In place of the text it can show every character the fonts cover; see
 
     color: color-mix(in srgb, var(--stage-ink) 65%, transparent);
     font-size: var(--text-sm);
+  }
+
+  /* --- No font on screen ------------------------------------------- */
+
+  .status {
+    flex: 1;
+
+    /* The stage's own ink: the difference overlay turns it around */
+    --ink: var(--stage-ink);
+    --ink-muted: color-mix(in srgb, var(--stage-ink) 65%, transparent);
   }
 
   /* --- Characters: the grid scrolls, the stage stands still ---------- */

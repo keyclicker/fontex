@@ -8,7 +8,6 @@ import type { LucideIcon } from "@lucide/svelte";
 export { default as IconAdd } from "@lucide/svelte/icons/plus";
 export { default as IconAddToList } from "@lucide/svelte/icons/list-plus";
 export { default as IconAllFonts } from "@lucide/svelte/icons/layers";
-export { default as IconBundled } from "@lucide/svelte/icons/package";
 export { default as IconCharacters } from "@lucide/svelte/icons/grid-3x3";
 export { default as IconCheck } from "@lucide/svelte/icons/check";
 export { default as IconChevron } from "@lucide/svelte/icons/chevron-right";

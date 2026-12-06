@@ -26,7 +26,6 @@
  * const info = await catalog.info(family.id, faceStyle(family, {}));
  */
 
-import { BundledSource } from "./bundled";
 import { FontCache, type FontCacheStorage } from "./cache";
 import { IdbFontCacheStorage } from "./cache-idb";
 import { Catalog } from "./catalog";
@@ -39,7 +38,6 @@ import { UserSource } from "./user";
 import { USER_DATA_KEY, UserData } from "./userdata";
 import { WebFonts } from "./webfonts";
 
-export { BundledSource, DEFAULT_FONT_ID } from "./bundled";
 export {
   CACHE_BUDGET,
   type CachedFamily,
@@ -130,8 +128,8 @@ function browserStorage(): CatalogStorage {
 }
 
 /**
- * Build the standard catalog: registry, Google Fonts, system, user
- * and bundled fonts. Nothing is listed yet: call `catalog.refresh()`.
+ * Build the standard catalog: registry, Google Fonts, system and
+ * user fonts. Nothing is listed yet: call `catalog.refresh()`.
  *
  * @param storage - The browser's by default.
  */
@@ -157,7 +155,6 @@ export async function openCatalog(
       new GoogleSource(undefined, web),
       system,
       user,
-      new BundledSource(),
     ],
     userData,
   );

@@ -7,7 +7,6 @@ import {
   snapToAxis,
 } from "../../src/catalog";
 import {
-  faceStyles,
   parseStyleName,
   weightDescriptor,
 } from "../../src/catalog/style";
@@ -178,34 +177,6 @@ describe("parseStyleName", () => {
     ["Condensed", 400, false],
   ])("reads %s", (style, weight, italic) => {
     expect(parseStyleName(style)).toEqual({ weight, italic });
-  });
-});
-
-describe("faceStyles", () => {
-  it("names every file of a static family", () => {
-    const lato = family("google", "Lato", {
-      weights: [400, 700],
-      italics: [400],
-    });
-
-    expect(faceStyles(lato)).toEqual([
-      { weight: 400, italic: false },
-      { weight: 700, italic: false },
-      { weight: 400, italic: true },
-    ]);
-  });
-
-  it("names one upright and one italic file of a variable family", () => {
-    const inter = family("google", "Inter", {
-      axes: [WGHT],
-      weights: [100, 400, 900],
-      italics: [100, 400, 900],
-    });
-
-    expect(faceStyles(inter)).toEqual([
-      { weight: 100, italic: false },
-      { weight: 100, italic: true },
-    ]);
   });
 });
 
