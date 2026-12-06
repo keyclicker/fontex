@@ -98,7 +98,7 @@ describe("fontCss", () => {
     const font = { family: "fontex-google-inter", axes: [OPSZ, WGHT] };
 
     expect(fontCss(font, { opsz: 20, wght: 650 })).toEqual({
-      "font-family": '"fontex-google-inter"',
+      "font-family": '"fontex-google-inter", fontex-missing',
       "font-weight": "650",
       "font-style": "normal",
       "font-variation-settings": '"opsz" 20, "wght" 650',
@@ -143,7 +143,13 @@ describe("fontCss", () => {
   it("escapes the family name", () => {
     const css = fontCss({ family: 'Odd "Name"', axes: [] }, {});
 
-    expect(css["font-family"]).toBe('"Odd \\"Name\\""');
+    expect(css["font-family"]).toBe('"Odd \\"Name\\"", fontex-missing');
+  });
+
+  it("holds the place of characters on their way, blank", () => {
+    const css = fontCss({ family: "Inter", axes: [] }, {}, "loading");
+
+    expect(css["font-family"]).toBe('"Inter", fontex-pending');
   });
 });
 

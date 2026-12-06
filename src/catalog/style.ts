@@ -8,6 +8,7 @@
  * `font-variation-settings`.
  */
 
+import { fontStack, type FontState } from "./marks";
 import type { AxisRange, Family, FontAxis } from "./types";
 
 /** The weight CSS calls `normal`. */
@@ -72,12 +73,15 @@ export function snapToAxis(axis: FontAxis, value: number): number {
  * @param font - A loaded font; only its CSS family and axes are read.
  * @param values - Axis tag → value. An axis left out stays at the
  *   browser's choice, which is how `opsz` follows the font size.
+ * @param state - How the text stands in the font: picks the mark the
+ *   family is followed by; see {@link fontStack}.
  * @returns Property → value, ready for `restyle()`. Synthesis is off:
  *   a missing bold or italic shows as missing, never faked.
  */
 export function fontCss(
   font: { family: string; axes: FontAxis[] },
   values: Record<string, number>,
+  state: FontState = "ready",
 ): Record<string, string> {
   const variations: string[] = [];
   let weight = "normal";
@@ -99,7 +103,7 @@ export function fontCss(
   }
 
   return {
-    "font-family": `"${font.family.replace(/["\\]/g, "\\$&")}"`,
+    "font-family": fontStack(font.family, state),
     "font-weight": weight,
     "font-style": style,
     "font-variation-settings": variations.join(", ") || "normal",

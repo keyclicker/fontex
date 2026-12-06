@@ -54,3 +54,20 @@ textarea {
   scrollbar-color: var(--line-strong) transparent;
   scrollbar-width: thin;
 }
+
+/*
+ * Text in a font that is on its way: its characters hold their place,
+ * blank (see `src/catalog/marks.ts`), over a quiet band. On the inline
+ * element that holds the text: a band per line. It stands still: an
+ * animation would repaint every row on its way, every frame.
+ */
+.font-loading {
+  border-radius: var(--radius-sm);
+
+  background: linear-gradient(
+    transparent 24%,
+    color-mix(in srgb, currentColor 10%, transparent) 24% 84%,
+    transparent 84%
+  );
+  box-decoration-break: clone;
+}

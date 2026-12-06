@@ -17,6 +17,7 @@ import type {
   FontCacheStorage,
   FontSource,
   LoadedFont,
+  PreviewFont,
 } from "../../src/catalog";
 import { knobAxes, mergeInfo } from "../../src/catalog";
 import { familyId, slugify } from "../../src/catalog/names";
@@ -256,8 +257,8 @@ export class FakeSource implements FontSource {
     return mergeInfo([info], whole ? 0 : this.unread);
   }
 
-  preview(found: Family): string {
-    return `preview-${found.id}`;
+  preview(found: Family): PreviewFont {
+    return { family: `preview-${found.id}`, state: "ready" };
   }
 
   subscribe(listener: () => void): () => void {

@@ -16,6 +16,7 @@ import type {
   Family,
   FontSource,
   LoadedFont,
+  PreviewFont,
   SourceStatus,
 } from "./types";
 
@@ -95,8 +96,13 @@ export class UserSource implements FontSource {
     return mergeInfo([font.info]);
   }
 
-  preview(family: Family): string {
-    return this.fonts.get(family.id)?.loaded.family ?? "";
+  /** A user font is on the page from the moment it is listed. */
+  preview(family: Family): PreviewFont {
+    const font = this.fonts.get(family.id);
+
+    return font
+      ? { family: font.loaded.family, state: "ready" }
+      : { family: "", state: "failed" };
   }
 
   subscribe(listener: () => void): () => void {

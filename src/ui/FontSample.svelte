@@ -1,12 +1,21 @@
 <!--
 @component
 Text drawn in a family's own font, through the catalog's cheap
-preview: a subset with just these characters. Until it arrives, and
-for characters the font lacks, the UI font shows. A style the family
-lacks is drawn in its nearest real one, never faked.
+preview: a subset with just these characters. It is drawn in that
+font or not at all: until the font is in, a quiet band holds its
+place; a character the font lacks shows as missing; a font that
+can't be had says so. A style the family lacks is drawn in its
+nearest real one, never faked.
 -->
 <script lang="ts">
-  import { drawnStyle, type Family, type PreviewStyle } from "../catalog";
+  import {
+    drawnStyle,
+    type Family,
+    fontCss,
+    knobAxes,
+    type PreviewStyle,
+    REGULAR,
+  } from "../catalog";
   import type { Fonts } from "../fonts/fonts.svelte";
 
   interface Props {
@@ -31,7 +40,7 @@ lacks is drawn in its nearest real one, never faked.
     size,
     quiet = false,
     wrap = false,
-    style,
+    style = { weight: REGULAR, italic: false },
   }: Props = $props();
 
   const shown = $derived(text || family.name);
@@ -45,27 +54,43 @@ lacks is drawn in its nearest real one, never faked.
     return () => fonts.claim(owner, []);
   });
 
-  const drawn = $derived(style && drawnStyle(family, style));
+  const drawn = $derived(drawnStyle(family, style));
 
   // Asking is what starts the fetch
-  const preview = $derived(fonts.preview(family, shown, !quiet, drawn));
+  const font = $derived(fonts.preview(family, shown, !quiet, drawn));
 
-  const stack = $derived(
-    preview
-      ? `"${preview.replace(/["\\]/g, "\\$&")}", var(--font-ui)`
-      : "var(--font-ui)",
-  );
+  /**
+   * The family's default instance at the drawn weight and slant, as a
+   * preview subset is: once the whole family is in, it draws alike.
+   */
+  const css = $derived.by(() => {
+    const axes = knobAxes(family);
+    const values = Object.fromEntries(
+      axes.map(({ tag, default: value }) => [tag, value]),
+    );
+
+    return fontCss(
+      { family: font.family, axes },
+      { ...values, wght: drawn.weight, ital: Number(drawn.italic) },
+      font.state,
+    );
+  });
 </script>
 
-<span
-  class="sample"
-  class:wrap
-  style:font-family={stack}
-  style:font-size={size ? `${size}px` : undefined}
-  style:font-weight={drawn?.weight}
-  style:font-style={drawn && (drawn.italic ? "italic" : "normal")}
-  >{shown}</span
->
+{#if font.state === "failed"}
+  <span class="sample failed">Couldn't load {family.name}</span>
+{:else}
+  <span
+    class="sample"
+    class:wrap
+    style:font-family={css["font-family"]}
+    style:font-size={size ? `${size}px` : undefined}
+    style:font-weight={drawn.weight}
+    style:font-style={drawn.italic ? "italic" : "normal"}
+    style:font-variation-settings={css["font-variation-settings"]}
+    ><span class:font-loading={font.state === "loading"}>{shown}</span></span
+  >
+{/if}
 
 <style>
   /* The part of a row that gives way: it shrinks, then cuts off */
@@ -84,5 +109,13 @@ lacks is drawn in its nearest real one, never faked.
   .sample.wrap {
     overflow-wrap: anywhere;
     white-space: pre-wrap;
+  }
+
+  /* No font to show: plain words, never a stand-in */
+  .failed {
+    align-self: center;
+
+    color: var(--ink-faint);
+    font-size: var(--text-sm);
   }
 </style>

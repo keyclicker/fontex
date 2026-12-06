@@ -9,17 +9,22 @@
 import { createSubscriber } from "svelte/reactivity";
 
 import {
+  addMarks,
   type CacheUsage,
   type Catalog,
   type FaceInfo,
+  type FaceQuery,
   type Facets,
   type FaceStyle,
   type Family,
   type FontList,
+  type FontState,
   type ListingProgress,
   type LoadedFont,
   openCatalog,
   type OpenCatalog,
+  pageState,
+  type PreviewFont,
   type PreviewStyle,
   type Query,
   type SourceStatus,
@@ -123,6 +128,7 @@ export class Fonts {
   private readonly watchUserData: () => void;
   private readonly watchProgress: () => void;
   private readonly watchCache: () => void;
+  private readonly watchFaces: () => void;
 
   /** Settles once the saved URL fonts are back, or have failed. */
   private readonly restored: Promise<void>;
@@ -145,7 +151,7 @@ export class Fonts {
    * neither is waited for.
    */
   constructor(private readonly opened: OpenCatalog) {
-    const { catalog, userData, system, cache } = opened;
+    const { catalog, userData, system, cache, memory } = opened;
 
     this.watchCatalog = createSubscriber((update) => catalog.subscribe(update));
     this.watchUserData = createSubscriber((update) =>
@@ -155,6 +161,7 @@ export class Fonts {
       system.watchProgress(update),
     );
     this.watchCache = createSubscriber((update) => cache.subscribe(update));
+    this.watchFaces = createSubscriber((update) => memory.subscribe(update));
 
     // A listing that ends may have changed what its source can do
     catalog.subscribe(() => void this.probe());
@@ -165,9 +172,14 @@ export class Fonts {
     void catalog.refresh();
   }
 
-  /** Build the standard catalog and wrap it. */
+  /**
+   * Build the standard catalog and wrap it, once the marks that stand
+   * in for missing and loading characters are on the page.
+   */
   static async open(): Promise<Fonts> {
-    return new Fonts(await openCatalog());
+    const [opened] = await Promise.all([openCatalog(), addMarks()]);
+
+    return new Fonts(opened);
   }
 
   // --- Reads ---------------------------------------------------------
@@ -233,19 +245,52 @@ export class Fonts {
   }
 
   /**
-   * See {@link Catalog.preview}. Nothing is fetched until the font
-   * cache has said what it stores: a row would ask for a preview of a
-   * family that is stored whole. The call reruns once it has.
+   * See {@link Catalog.preview}, and the page's word on it: `ready`
+   * once every face the text needs is loaded. Reruns as fonts come
+   * onto the page.
+   *
+   * Nothing is fetched until the font cache has said what it stores:
+   * a row would ask for a preview of a family that is stored whole.
+   * The call reruns once it has.
+   *
+   * @param style - What the text is drawn in: a real style of the
+   *   family, see {@link drawnStyle}.
    */
   preview(
     family: Family,
-    text?: string,
-    fetch = true,
-    style?: PreviewStyle,
-  ): string {
+    text: string,
+    fetch: boolean,
+    style: PreviewStyle,
+  ): PreviewFont {
     const { catalog } = this.opened;
+    this.watchFaces();
 
-    return catalog.preview(family, text, fetch && this.cacheReady, style);
+    const font = catalog.preview(
+      family,
+      text,
+      fetch && this.cacheReady,
+      style,
+    );
+    if (font.state !== "ready") return font;
+
+    const query = {
+      family: font.family,
+      weight: String(style.weight),
+      style: style.italic ? "italic" : "normal",
+    };
+
+    return { ...font, state: this.textState(query, text) };
+  }
+
+  /**
+   * Whether text set in a font on the page can be drawn now; see
+   * {@link pageState}. Faces still to fetch are asked for, and the
+   * call reruns once they are in.
+   */
+  textState(font: FaceQuery, text: string): FontState {
+    this.watchFaces();
+
+    return pageState(font, text, () => this.opened.memory.changed());
   }
 
   /**

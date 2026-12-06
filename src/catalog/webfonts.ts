@@ -9,7 +9,7 @@ import { filesOf, readFace } from "./info";
 import { FontMemory } from "./memory";
 import { cssFamily } from "./names";
 import { Once } from "./once";
-import type { FaceInfo, FaceStyle } from "./types";
+import type { FaceInfo, FaceStyle, PreviewFont } from "./types";
 
 /**
  * Loads whole families from their font files.
@@ -36,6 +36,34 @@ export class WebFonts {
    */
   has(id: string): boolean {
     return this.memory.families.has(id) || this.cache.has(id);
+  }
+
+  /**
+   * What a list row of a family at hand draws with: the whole family
+   * once it is on the page. Until then the row keeps the preview it
+   * has, if that covers it, so the hand-over shows nothing; without
+   * one it waits for the whole family.
+   *
+   * @param load - Loads the family; called when `fetch` is set.
+   * @param preview - The row's preview, if one covers it already.
+   * @returns `undefined` for a family not at hand: the source draws
+   *   the row its own way.
+   */
+  row(
+    id: string,
+    fetch: boolean,
+    load: () => Promise<unknown>,
+    preview?: PreviewFont,
+  ): PreviewFont | undefined {
+    if (!this.has(id)) return undefined;
+
+    if (fetch) load().catch(() => {});
+
+    if (this.memory.families.has(id)) {
+      return { family: cssFamily(id), state: "ready" };
+    }
+
+    return preview ?? { family: cssFamily(id), state: "loading" };
   }
 
   /**
@@ -138,7 +166,7 @@ export class WebFonts {
       .then(() => this.cache.add(id, url))
       .then((bytes) => this.memory.families.grow(id, bytes.byteLength))
       .catch(() => {
-        // Offline or blocked: the text shows in a fallback font
+        // Offline or blocked: the text says so, see `pageState`
       });
 
     return face;

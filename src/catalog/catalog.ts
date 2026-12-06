@@ -20,6 +20,7 @@ import type {
   Family,
   FontSource,
   LoadedFont,
+  PreviewFont,
   PreviewStyle,
 } from "./types";
 import type { Rating, UserData } from "./userdata";
@@ -274,19 +275,21 @@ export class Catalog {
       : partial;
   }
 
-  /**
-   * CSS `font-family` to draw a list row in; see
-   * {@link FontSource.preview}.
-   */
+  /** The font to draw a list row in; see {@link FontSource.preview}. */
   preview(
     family: Family,
     text?: string,
     fetch?: boolean,
     style?: PreviewStyle,
-  ): string {
+  ): PreviewFont {
     const source = this.source(family.source);
 
-    return source?.preview(family, text, fetch, style) ?? "";
+    return (
+      source?.preview(family, text, fetch, style) ?? {
+        family: "",
+        state: "failed",
+      }
+    );
   }
 
   /** The test of every filter of a query. */
