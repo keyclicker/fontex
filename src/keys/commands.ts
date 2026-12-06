@@ -756,7 +756,7 @@ export const COMMANDS = [
 
   {
     id: "inspect.coverage",
-    title: "Filter the characters: all, in every layer, not in every layer",
+    title: "Filter the characters: all, in every layer, in one alone…",
     keys: ["Shift+G"],
     scope: CHARACTERS,
     enabled: ({ inspect }) => inspect.filtersCharacters,

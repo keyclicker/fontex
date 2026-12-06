@@ -545,7 +545,7 @@ keymap, and `npm test` fails when they are out of step.
 
 | Keys | What |
 | --- | --- |
-| `Shift+G` | Filter the characters: all, in every layer, not in every layer |
+| `Shift+G` | Filter the characters: all, in every layer, in one alone… |
 
 <!-- shortcuts:end -->
 

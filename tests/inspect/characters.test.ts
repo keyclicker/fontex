@@ -187,6 +187,15 @@ describe("keeps", () => {
     expect(keeps("common", 0b111, 3)).toBe(true);
     expect(keeps("gaps", 0b101, 3)).toBe(true);
   });
+
+  it("keeps what one font alone has", () => {
+    expect(keeps({ only: 0 }, 0b001, 3)).toBe(true);
+    expect(keeps({ only: 1 }, 0b010, 3)).toBe(true);
+
+    // Shared with another, or not in it at all
+    expect(keeps({ only: 0 }, 0b011, 3)).toBe(false);
+    expect(keeps({ only: 0 }, 0b100, 3)).toBe(false);
+  });
 });
 
 describe("filterCounts", () => {
@@ -196,7 +205,8 @@ describe("filterCounts", () => {
       coverage([0x42, 0x44]),
     ]);
 
-    expect(counts).toEqual({ all: 5, common: 2, gaps: 3 });
+    // A alone: `A` and the Cyrillic one; B alone: `D`
+    expect(counts).toEqual({ all: 5, common: 2, gaps: 3, only: [2, 1] });
   });
 
   it("sums overlaps across ranges that cut each other", () => {
@@ -227,13 +237,25 @@ describe("filterCounts", () => {
 
       expect(listed, filter).toBe(counts[filter]);
     }
+
+    fonts.forEach((_, only) => {
+      const listed = characterRows(fonts, 32, { only }).reduce(
+        (sum, row) => sum + (row.kind === "block" ? row.listed : 0),
+        0,
+      );
+
+      expect(listed, `only ${only}`).toBe(counts.only[only]);
+    });
   });
 
   it("is all zeros for empty fonts, or none", () => {
     const zeros = { all: 0, common: 0, gaps: 0 };
 
-    expect(filterCounts([coverage(), coverage()])).toEqual(zeros);
-    expect(filterCounts([])).toEqual(zeros);
+    expect(filterCounts([coverage(), coverage()])).toEqual({
+      ...zeros,
+      only: [0, 0],
+    });
+    expect(filterCounts([])).toEqual({ ...zeros, only: [] });
   });
 });
 

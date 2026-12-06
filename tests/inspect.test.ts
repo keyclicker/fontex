@@ -805,7 +805,37 @@ describe("InspectStore characters", () => {
       seen.push(store.state.characters);
     }
 
+    // One face on screen: no layer's own characters to ask for
     expect(seen).toEqual(["all", "common", "gaps", "all"]);
+  });
+
+  it("offers what each layer alone has, by its letter", async () => {
+    const { store, google } = await openStore();
+    google.release();
+
+    await store.pickFont(2, LATO.id);
+    show(store, "characters");
+
+    expect(store.characterFilters).toEqual([
+      "all",
+      "common",
+      "gaps",
+      "only-z",
+      "only-x",
+    ]);
+
+    store.setCharacters("only-x");
+    expect(store.characterFilter).toBe("only-x");
+    expect(store.onlyLayer("only-x")).toBe(2);
+    expect(store.onlyLayer("gaps")).toBeUndefined();
+
+    // The letter is the place: the layer moved to it is the one meant
+    store.move(2, 0);
+    expect(store.onlyLayer("only-x")).toBe(1);
+
+    // A filter of a layer that is gone shows everything
+    store.removeLayer(1);
+    expect(store.characterFilter).toBe("all");
   });
 
   it("starts with the reference sections closed", async () => {
