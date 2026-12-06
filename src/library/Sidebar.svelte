@@ -135,26 +135,33 @@ Each choice counts what it would show, the other filters as they are.
   // Styles
   // -------------------------------------------------------------------
 
-  type Kind = "any" | "variable" | "static";
+  /** A yes-or-no filter as its row offers it: unset, `true`, `false`. */
+  type Need = "any" | "yes" | "no";
 
-  const KINDS: readonly Segment<Kind>[] = [
+  const VARIABLE: readonly Segment<Need>[] = [
     { value: "any", label: "Any" },
     {
-      value: "variable",
-      label: "Variable",
+      value: "yes",
+      label: "Yes",
       hint: "Families with a variation axis",
       keys: shortcut("library.variable"),
     },
-    { value: "static", label: "Static", hint: "Families of fixed styles" },
+    { value: "no", label: "No", hint: "Families of fixed styles" },
   ];
 
-  const kind = $derived<Kind>(
-    filters.variable === undefined
-      ? "any"
-      : filters.variable
-        ? "variable"
-        : "static",
-  );
+  const ITALICS: readonly Segment<Need>[] = [
+    { value: "any", label: "Any" },
+    { value: "yes", label: "Yes", hint: "Families with italics of their own" },
+    { value: "no", label: "No", hint: "Families without italics" },
+  ];
+
+  /** Where a yes-or-no filter stands. */
+  const need = (set: boolean | undefined): Need =>
+    set === undefined ? "any" : set ? "yes" : "no";
+
+  /** What a row's choice sets its filter to. */
+  const needed = (value: Need): boolean | undefined =>
+    value === "any" ? undefined : value === "yes";
 
   const ANY = "any";
 
@@ -443,33 +450,24 @@ Each choice counts what it would show, the other filters as they are.
   summary={sectionSummary("variable", "italic", "weights")}
   {...section("styles")}
 >
-  <Segmented
-    label="Variable or static"
-    segments={KINDS}
-    value={kind}
-    onchange={(value) =>
-      store.setFilter(
-        "variable",
-        value === "any" ? undefined : value === "variable",
-      )}
-  />
+  <!-- One grid: every style filter is a caption and its control -->
+  <div class="needs">
+    <span class="caption">Variable</span>
+    <Segmented
+      label="Variable"
+      segments={VARIABLE}
+      value={need(filters.variable)}
+      onchange={(value) => store.setFilter("variable", needed(value))}
+    />
 
-  <Chips
-    label="Italics"
-    chips={[
-      {
-        value: "italic",
-        label: "Italics",
-        count: count("italic", "italic"),
-        hint: "Families with italics of their own",
-      },
-    ]}
-    value={filters.italic ? ["italic"] : []}
-    onchange={(value) =>
-      store.setFilter("italic", value.length ? true : undefined)}
-  />
+    <span class="caption">Italics</span>
+    <Segmented
+      label="Italics"
+      segments={ITALICS}
+      value={need(filters.italic)}
+      onchange={(value) => store.setFilter("italic", needed(value))}
+    />
 
-  <div class="weights">
     <span class="caption">Lightest</span>
     <Select
       label="Lightest weight, at least as light as"
@@ -566,7 +564,7 @@ Each choice counts what it would show, the other filters as they are.
 
   /* --- Filters ------------------------------------------------------- */
 
-  .weights {
+  .needs {
     display: grid;
     align-items: center;
     gap: var(--space-xs) var(--space-md);

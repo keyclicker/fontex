@@ -84,15 +84,15 @@ under a lane says what the value can't deliver.
 <style>
   .knob {
     display: grid;
-    gap: var(--space-2xs);
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* Sits on its control: the link button rises into the gap above */
   .head {
     display: flex;
-    align-items: center;
+    align-items: end;
     justify-content: space-between;
-    height: var(--control-sm);
+    height: var(--control-title);
   }
 
   .title {

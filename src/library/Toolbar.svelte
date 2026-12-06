@@ -10,8 +10,8 @@ sidebar.
   import Button from "../ui/Button.svelte";
   import { IconSearch } from "../ui/icons";
   import Select, { type Choice } from "../ui/Select.svelte";
+  import Tag from "../ui/Tag.svelte";
   import TextField from "../ui/TextField.svelte";
-  import { tooltip } from "../ui/tooltip.svelte";
   import type { LibraryStore, Sort } from "./library.svelte";
 
   interface Props {
@@ -61,13 +61,22 @@ sidebar.
         {store.everything.total.toLocaleString()} fonts
       </span>
 
-      <!-- One line, cut short: the tooltip and the sidebar say the rest -->
-      {#if store.active}
-        <span class="active" {@attach tooltip(store.active)}>
-          {store.active}
-        </span>
-      {/if}
     </p>
+
+    <!-- One line, cut short: the sidebar says the rest -->
+    <ul class="narrowing" aria-label="What narrows the list">
+      {#each store.narrowing as { id, label } (id)}
+        <li>
+          <Tag
+            tone="accent"
+            removeLabel={`Remove ${label}`}
+            onremove={() => store.dropNarrowing(id)}
+          >
+            {label}
+          </Tag>
+        </li>
+      {/each}
+    </ul>
 
     <Button
       size="sm"
@@ -112,14 +121,22 @@ sidebar.
     min-height: var(--control-sm);
   }
 
-  /* How many are left and why: the room Clear leaves */
   .said {
+    flex: none;
+    margin: 0;
+  }
+
+  /* Why so few are left: the room Clear leaves */
+  .narrowing {
     display: flex;
     flex: 1;
-    align-items: baseline;
-    gap: var(--space-md);
+    gap: var(--space-xs);
     min-width: 0;
     margin: 0;
+    padding: 0;
+    overflow: hidden;
+
+    list-style: none;
   }
 
   .total {
@@ -127,16 +144,5 @@ sidebar.
 
     color: var(--ink-muted);
     font-size: var(--text-sm);
-  }
-
-  .active {
-    min-width: 0;
-    overflow: hidden;
-
-    color: var(--accent);
-    font-size: var(--text-sm);
-    font-weight: var(--weight-medium);
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 </style>

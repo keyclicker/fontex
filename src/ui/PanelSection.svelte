@@ -142,7 +142,7 @@ anchor. One that opens is scrolled into view.
 
   .body {
     display: grid;
-    gap: var(--space-md);
+    gap: var(--space-sm);
     padding: var(--space-2xs) var(--space-lg) var(--space-lg);
 
     /* Let the content shrink with a narrow panel */

@@ -84,14 +84,13 @@ Preview section; the knobs are laid out as Inspect's.
   /* A title over its slider, as an Inspect knob */
   .knob {
     display: grid;
-    gap: var(--space-2xs);
     grid-template-columns: minmax(0, 1fr);
   }
 
   .title {
     display: flex;
-    align-items: center;
-    height: var(--control-sm);
+    align-items: end;
+    height: var(--control-title);
 
     color: var(--ink-muted);
     font-size: var(--text-sm);
