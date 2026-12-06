@@ -37,8 +37,20 @@ export type StageView = "off" | "split" | OverlayStyle;
 /** What the stage shows: the sample text, or every character. */
 export type StageContent = "text" | "characters";
 
-/** Which characters the character view lists while comparing. */
-export type CharacterFilter = "all" | "different";
+/**
+ * Which characters the character view lists while A and B draw with
+ * different fonts: every one, those both fonts have, or those only one
+ * of them has.
+ */
+export type CharacterFilter = "all" | "both" | "only-a" | "only-b";
+
+/** Every {@link CharacterFilter}, in the order a cycle goes through. */
+export const CHARACTER_FILTERS: readonly CharacterFilter[] = [
+  "all",
+  "both",
+  "only-a",
+  "only-b",
+];
 
 /** One side of the comparison. */
 export interface Variant {
@@ -98,7 +110,7 @@ export interface Notice {
   failed: boolean;
 }
 
-const STATE_VERSION = 6;
+const STATE_VERSION = 7;
 const STORAGE_KEY = "fontex:compare";
 
 // Why a saved font isn't in the catalog: in practice, a dropped file
@@ -382,6 +394,19 @@ export class CompareStore {
   }
 
   /**
+   * Whether the character view can filter by coverage: A and B are on
+   * screen, drawing with different faces.
+   */
+  get filtersCharacters(): boolean {
+    return this.faces.length > 1;
+  }
+
+  /** The characters the character view lists: all, unless it filters. */
+  get characterFilter(): CharacterFilter {
+    return this.filtersCharacters ? this.state.characters : "all";
+  }
+
+  /**
    * What the font files of a variant's face say: names, metrics,
    * features, characters. Asking starts the read; the answer shows up
    * here once it is in.
@@ -431,6 +456,13 @@ export class CompareStore {
   setCharacters(filter: CharacterFilter): void {
     this.state.characters = filter;
     this.save();
+  }
+
+  /** Go on to the next character filter, back to `all` after the last. */
+  cycleCharacters(): void {
+    const next = CHARACTER_FILTERS.indexOf(this.state.characters) + 1;
+
+    this.setCharacters(CHARACTER_FILTERS[next % CHARACTER_FILTERS.length]);
   }
 
   setCompare(mode: CompareMode): void {

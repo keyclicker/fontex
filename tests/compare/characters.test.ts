@@ -5,9 +5,11 @@ import {
   characterRows,
   codeOf,
   describeCharacter,
+  filterCounts,
   glyphText,
   type GridRow,
   hexOf,
+  keeps,
 } from "../../src/compare/characters";
 import type { Coverage } from "../../src/core";
 
@@ -22,7 +24,7 @@ function coverage(...ranges: [number, number][]): Coverage {
 function sketch(rows: GridRow[]): string[] {
   return rows.map((row) =>
     row.kind === "block"
-      ? `# ${row.name} ${row.counts.join("/")}`
+      ? `# ${row.name} ${row.listed}`
       : String.fromCodePoint(...row.codePoints),
   );
 }
@@ -71,26 +73,57 @@ describe("characterRows", () => {
       "all",
     );
 
-    expect(sketch(rows)).toEqual(["# Basic Latin 3/3", "ABCD"]);
+    expect(sketch(rows)).toEqual(["# Basic Latin 4", "ABCD"]);
+    expect(rows[0]).toMatchObject({ counts: [3, 3] });
     expect(rows[1]).toMatchObject({ masks: [0b01, 0b11, 0b11, 0b10] });
   });
 
-  it("keeps only the characters one font lacks", () => {
-    const rows = characterRows(
-      [coverage([0x41, 0x43], [0x410, 0x410]), coverage([0x42, 0x44])],
-      8,
-      "different",
-    );
+  describe("by the fonts that have a character", () => {
+    // A: A B C and А; B: B C D
+    const pair = [
+      coverage([0x41, 0x43], [0x410, 0x410]),
+      coverage([0x42, 0x44]),
+    ];
 
-    expect(sketch(rows)).toEqual([
-      "# Basic Latin 1/1",
-      "AD",
-      "# Cyrillic 1/0",
-      "А",
-    ]);
+    it("keeps those both fonts have", () => {
+      expect(sketch(characterRows(pair, 8, "both"))).toEqual([
+        "# Basic Latin 2",
+        "BC",
+      ]);
+    });
 
-    const same = [coverage([0x41, 0x43]), coverage([0x41, 0x43])];
-    expect(characterRows(same, 8, "different")).toEqual([]);
+    it("keeps those only A has, then those only B has", () => {
+      expect(sketch(characterRows(pair, 8, "only-a"))).toEqual([
+        "# Basic Latin 1",
+        "A",
+        "# Cyrillic 1",
+        "А",
+      ]);
+
+      expect(sketch(characterRows(pair, 8, "only-b"))).toEqual([
+        "# Basic Latin 1",
+        "D",
+      ]);
+    });
+
+    it("counts, per font, only the characters a heading lists", () => {
+      const [heading] = characterRows(pair, 8, "only-a");
+
+      expect(heading).toMatchObject({ listed: 1, counts: [1, 0] });
+    });
+
+    it("lists nothing when no character passes", () => {
+      const same = [coverage([0x41, 0x43]), coverage([0x41, 0x43])];
+
+      expect(characterRows(same, 8, "only-a")).toEqual([]);
+      expect(characterRows(same, 8, "only-b")).toEqual([]);
+    });
+
+    it("lets one font through whatever the filter", () => {
+      const rows = characterRows([coverage([0x41, 0x42])], 8, "only-b");
+
+      expect(sketch(rows)).toEqual(["# Basic Latin 2", "AB"]);
+    });
   });
 
   it("gives every row a key of its own", () => {
@@ -128,6 +161,65 @@ describe("characterRows", () => {
 
   it("is empty for a font that covers nothing", () => {
     expect(characterRows([coverage()], 12, "all")).toEqual([]);
+  });
+});
+
+describe("keeps", () => {
+  it("sorts two fonts' characters by who has them", () => {
+    expect(keeps("all", 0b01, 2)).toBe(true);
+    expect(keeps("both", 0b11, 2)).toBe(true);
+    expect(keeps("both", 0b10, 2)).toBe(false);
+    expect(keeps("only-a", 0b01, 2)).toBe(true);
+    expect(keeps("only-a", 0b11, 2)).toBe(false);
+    expect(keeps("only-b", 0b10, 2)).toBe(true);
+    expect(keeps("only-b", 0b01, 2)).toBe(false);
+  });
+});
+
+describe("filterCounts", () => {
+  it("counts what each filter keeps", () => {
+    const counts = filterCounts(
+      coverage([0x41, 0x43], [0x410, 0x410]),
+      coverage([0x42, 0x44]),
+    );
+
+    expect(counts).toEqual({ all: 5, both: 2, "only-a": 2, "only-b": 1 });
+  });
+
+  it("sums overlaps across ranges that cut each other", () => {
+    // A: 0-9, 20-29; B: 5-24, 28-40
+    const counts = filterCounts(
+      coverage([0, 9], [20, 29]),
+      coverage([5, 24], [28, 40]),
+    );
+
+    // Shared: 5-9, 20-24, 28-29
+    expect(counts.both).toBe(12);
+    expect(counts.all).toBe(20 + 33 - 12);
+  });
+
+  it("agrees with the rows on a large pair", () => {
+    const a = coverage([0x20, 0x24f], [0x4e00, 0x9fff]);
+    const b = coverage([0x20, 0x7e], [0x400, 0x4ff], [0x9000, 0xa000]);
+    const counts = filterCounts(a, b);
+
+    for (const filter of ["all", "both", "only-a", "only-b"] as const) {
+      const listed = characterRows([a, b], 32, filter).reduce(
+        (sum, row) => sum + (row.kind === "block" ? row.listed : 0),
+        0,
+      );
+
+      expect(listed, filter).toBe(counts[filter]);
+    }
+  });
+
+  it("is all zeros for two empty fonts", () => {
+    expect(filterCounts(coverage(), coverage())).toEqual({
+      all: 0,
+      both: 0,
+      "only-a": 0,
+      "only-b": 0,
+    });
   });
 });
 

@@ -3,15 +3,17 @@
 The character view of the stage: every character the fonts on screen
 cover, as plain DOM text in the real fonts, grouped by Unicode block.
 
-A cell holds one character, drawn once per variant on screen. They
-sit as the compare mode says: side by side or stacked in a split, on
-top of each other in an overlay. A character one font lacks shows a
-dashed box there, never a fallback glyph.
+A cell of the grid holds one character, drawn once per variant on
+screen, and its code point. The drawings sit as the compare mode says:
+side by side or stacked in a split, A first, on top of each other in an
+overlay. A character one font lacks shows a dashed box there, never a
+fallback glyph.
 
 Only the rows in view are built, so a font of tens of thousands of
 characters scrolls like a small one.
 -->
 <script lang="ts">
+  import { shortcut } from "../keys/commands";
   import Segmented, { type Segment } from "../ui/Segmented.svelte";
   import Select from "../ui/Select.svelte";
   import Spinner from "../ui/Spinner.svelte";
@@ -22,6 +24,7 @@ characters scrolls like a small one.
     characterRows,
     codeOf,
     describeCharacter,
+    filterCounts,
     glyphText,
     type GridRow,
     hexOf,
@@ -68,12 +71,15 @@ characters scrolls like a small one.
   // The smallest box a character is drawn in, in CSS px
   const MIN_BOX = 36;
 
-  // Space between the characters of two cells, and above their codes
-  const CELL_GAP = 8;
+  // Room above the drawings, and beside them at the least
+  const CELL_PADDING = 8;
+
+  // The hairline a cell draws on its right, and B on its left or top
+  const HAIRLINE = 1;
 
   // Height of a cell's code point line, and of a block heading
   const CODE_HEIGHT = 16;
-  const HEADING_HEIGHT = 40;
+  const HEADING_HEIGHT = 48;
 
   // Room the scroller keeps: both stage gutters, and its scrollbar
   const MARGINS = 96;
@@ -90,20 +96,39 @@ characters scrolls like a small one.
   const box = $derived(Math.max(MIN_BOX, Math.round(size * 1.5)));
   const line = $derived(Math.round(size * 1.4));
 
-  const cellWidth = $derived(box * (apart === "columns" ? 2 : 1) + CELL_GAP);
-  const cellHeight = $derived(
-    line * (apart === "rows" ? 2 : 1) + CODE_HEIGHT + CELL_GAP,
+  const drawings = $derived(box * (apart === "columns" ? 2 : 1));
+
+  // As many cells as fit, sharing out the width: gutter to gutter
+  const columns = $derived(
+    Math.max(
+      1,
+      Math.floor((width - MARGINS) / (drawings + CELL_PADDING + HAIRLINE)),
+    ),
   );
 
-  const columns = $derived(
-    Math.max(1, Math.floor((width - MARGINS) / cellWidth)),
+  const cellWidth = $derived.by(() => {
+    const share = Math.floor((width - MARGINS) / columns);
+    const least = drawings + CELL_PADDING + HAIRLINE;
+
+    // Side by side, each half whole pixels wide: A and B then sit at
+    // the same subpixel phase
+    const halves = apart === "columns" && (share - HAIRLINE) % 2 ? 1 : 0;
+
+    return Math.max(least, share - halves);
+  });
+
+  const cellHeight = $derived(
+    CELL_PADDING +
+      (apart === "rows" ? 2 * line + HAIRLINE : line) +
+      CODE_HEIGHT +
+      HAIRLINE,
   );
 
   // -------------------------------------------------------------------
   // Rows
   // -------------------------------------------------------------------
 
-  const filter = $derived(ids.length > 1 ? store.state.characters : "all");
+  const filter = $derived(store.characterFilter);
 
   const rows = $derived(characterRows(coverages, columns, filter));
 
@@ -127,11 +152,11 @@ characters scrolls like a small one.
     return row.kind === "block" ? HEADING_HEIGHT : cellHeight;
   }
 
-  /** `94`, or `A 94, B 256` when the fonts differ in the block. */
-  function tally({ counts }: BlockRow): string {
-    const alike = filter === "all" && new Set(counts).size === 1;
+  /** `94`, or `A 94, B 256` when both are listed and differ. */
+  function tally({ listed, counts }: BlockRow): string {
+    const alike = filter !== "all" || new Set(counts).size === 1;
 
-    if (alike) return count(counts[0]);
+    if (alike) return count(listed);
 
     return counts
       .map((value, i) => `${ids[i].toUpperCase()} ${count(value)}`)
@@ -144,6 +169,57 @@ characters scrolls like a small one.
 
     return ids.find((_, i) => mask === 1 << i);
   }
+
+  // -------------------------------------------------------------------
+  // Filter
+  // -------------------------------------------------------------------
+
+  const counts = $derived(
+    store.filtersCharacters
+      ? filterCounts(coverages[0], coverages[1])
+      : undefined,
+  );
+
+  const filterKeys = shortcut("compare.coverage");
+
+  const filters: readonly Segment<CharacterFilter>[] = $derived([
+    {
+      value: "all",
+      label: "All",
+      hint: "Every character of A or B",
+      count: counts?.all,
+      keys: filterKeys,
+    },
+    {
+      value: "both",
+      label: "Both",
+      hint: "The characters A and B both have",
+      count: counts?.both,
+      keys: filterKeys,
+    },
+    {
+      value: "only-a",
+      label: "Only A",
+      hint: "The characters B lacks",
+      count: counts?.["only-a"],
+      keys: filterKeys,
+    },
+    {
+      value: "only-b",
+      label: "Only B",
+      hint: "The characters A lacks",
+      count: counts?.["only-b"],
+      keys: filterKeys,
+    },
+  ]);
+
+  /** What an empty grid says, by filter. */
+  const NONE: Record<CharacterFilter, string> = {
+    all: "This font maps no characters.",
+    both: "A and B have no character in common.",
+    "only-a": "B has every character A has.",
+    "only-b": "A has every character B has.",
+  };
 
   // -------------------------------------------------------------------
   // Navigation
@@ -171,15 +247,6 @@ characters scrolls like a small one.
 
     if (block) list?.reveal(block.index, "start");
   }
-
-  const FILTERS: readonly Segment<CharacterFilter>[] = [
-    { value: "all", label: "All", hint: "Every character of A or B" },
-    {
-      value: "different",
-      label: "Different",
-      hint: "Only the characters one of the two lacks",
-    },
-  ];
 
   // -------------------------------------------------------------------
   // One character
@@ -258,6 +325,9 @@ characters scrolls like a small one.
       "--line": `${line}px`,
       "--cell-width": `${cellWidth}px`,
       "--cell-height": `${cellHeight}px`,
+      "--cell-padding": `${CELL_PADDING}px`,
+      "--code-height": `${CODE_HEIGHT}px`,
+      "--grid-width": `${cellWidth * columns + HAIRLINE}px`,
     };
 
     for (const id of ids) {
@@ -290,12 +360,12 @@ characters scrolls like a small one.
       </div>
     {/if}
 
-    {#if ids.length > 1}
+    {#if store.filtersCharacters}
       <div class="filter">
         <Segmented
-          label="Characters to show"
-          segments={FILTERS}
-          value={store.state.characters}
+          label="Characters to show, by the fonts that have them"
+          segments={filters}
+          value={filter}
           onchange={(value) => store.setCharacters(value)}
         />
       </div>
@@ -303,7 +373,7 @@ characters scrolls like a small one.
 
     <p class="status" role="status">
       {#if reading || unread}<Spinner />{/if}
-      {status}
+      <span class="said">{status}</span>
     </p>
   </div>
 
@@ -355,11 +425,7 @@ characters scrolls like a small one.
       {/snippet}
     </VirtualList>
   {:else if !reading}
-    <p class="none">
-      {filter === "different"
-        ? "A and B cover the same characters."
-        : "This font maps no characters."}
-    </p>
+    <p class="none">{NONE[filter]}</p>
   {/if}
 </div>
 
@@ -393,15 +459,12 @@ characters scrolls like a small one.
   .jump,
   .filter {
     display: flex;
+    flex: none;
     color: var(--ink);
   }
 
   .jump {
     width: 240px;
-  }
-
-  .filter {
-    width: 168px;
   }
 
   .status {
@@ -412,11 +475,15 @@ characters scrolls like a small one.
     gap: var(--space-sm);
     min-width: 0;
     margin: 0;
-    overflow: hidden;
 
     color: color-mix(in srgb, var(--stage-ink) 65%, transparent);
-    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* Cut at the end when long: the code point comes first */
+  .said {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .none {
@@ -426,39 +493,51 @@ characters scrolls like a small one.
 
   /* --- Rows --------------------------------------------------------- */
 
+  /* A block's name over its grid, the rule as wide as the grid */
   .heading {
     display: flex;
-    align-items: end;
+    align-items: baseline;
+    align-self: end;
     gap: var(--space-md);
-    margin: 0;
-    padding: 0 var(--stage-gutter) var(--space-sm);
+    width: var(--grid-width);
+    margin: 0 var(--stage-gutter);
+    padding-bottom: var(--space-sm);
+    border-bottom: var(--hairline) solid var(--stage-line);
 
     font-size: var(--text-md);
-    font-weight: var(--weight-bold);
+    font-weight: var(--weight-medium);
   }
 
   .tally {
     color: var(--ink-faint);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
     font-weight: var(--weight-regular);
   }
 
   .line {
     display: flex;
-    padding: 0 var(--stage-gutter);
+    margin: 0 var(--stage-gutter);
+    border-left: var(--hairline) solid var(--stage-line);
   }
 
-  /* The glyphs on one baseline, the code point under them */
+  /*
+   * The drawings on one baseline, the code point at the foot. Hairlines
+   * between the cells: right of and below each, and left of a line.
+   */
   .cell {
     display: grid;
     flex: none;
+    grid-template-columns: minmax(0, 1fr);
     align-content: space-between;
     align-items: baseline;
-    justify-content: center;
     justify-items: center;
     width: var(--cell-width);
     height: var(--cell-height);
+    padding-top: var(--cell-padding);
     overflow: clip;
-    border-radius: var(--radius-sm);
+    border-right: var(--hairline) solid var(--stage-line);
+    border-bottom: var(--hairline) solid var(--stage-line);
 
     cursor: copy;
     user-select: none;
@@ -470,12 +549,12 @@ characters scrolls like a small one.
 
   .code {
     grid-column: 1 / -1;
-    height: 16px;
+    height: var(--code-height);
 
     color: var(--ink-faint);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
-    line-height: 16px;
+    line-height: var(--code-height);
   }
 
   /* A character only one font has wears that variant's colour */
@@ -489,9 +568,30 @@ characters scrolls like a small one.
 
   /* --- Glyphs ------------------------------------------------------- */
 
-  /* Apart in a split; else one on top of the other */
+  /*
+   * Apart in a split, a dashed hairline between; else one on top of the
+   * other. Side by side, A has an unseen hairline too, so the two halves
+   * hold their drawings alike.
+   */
   .characters[data-apart="columns"] .cell {
-    grid-template-columns: var(--box) var(--box);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .characters[data-apart="columns"] .glyph {
+    border-left: var(--hairline) dashed transparent;
+  }
+
+  .characters[data-apart="rows"] .glyph[data-variant="b"] {
+    border-top: var(--hairline) dashed var(--stage-line);
+  }
+
+  .characters[data-apart] .glyph {
+    justify-self: stretch;
+    text-align: center;
+  }
+
+  .characters[data-apart="columns"] .glyph[data-variant="b"] {
+    border-left-color: var(--stage-line);
   }
 
   .characters:not([data-apart]) .glyph {
@@ -505,6 +605,9 @@ characters scrolls like a small one.
    */
   .glyph {
     min-width: 0;
+
+    /* One line, even for a character that draws nothing */
+    min-height: var(--line);
 
     font-synthesis: none;
     font-variant: normal;

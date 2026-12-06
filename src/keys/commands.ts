@@ -524,6 +524,15 @@ export const COMMANDS = [
       ),
   },
   {
+    id: "compare.coverage",
+    title: "Filter the characters: all, both, only A, only B",
+    keys: ["Shift+G"],
+    scope: "compare",
+    enabled: ({ compare }) =>
+      compare.state.content === "characters" && compare.filtersCharacters,
+    run: ({ compare }) => compare.cycleCharacters(),
+  },
+  {
     id: "compare.features",
     title: "Find a feature of the font",
     keys: ["Shift+F"],

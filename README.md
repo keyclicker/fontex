@@ -268,11 +268,17 @@ reactive faces.
   moves the axis knobs to it.
 - **Characters**: the stage shows every character the fonts cover in
   place of the text, by Unicode block, in the variants' settings.
-  A cell draws the character once per variant: side by side or
-  stacked in a split, on top of each other in an overlay. A
-  character one font lacks is a dashed box, never a fallback glyph;
-  `Different` keeps only those. The status line names the character
-  under the pointer; a click copies it. Rows are virtualized.
+  Hairlines grid the cells, and each block's name heads its grid.
+  A cell draws the character once per variant above its code point:
+  A then B, side by side or stacked in a split, a dashed line
+  between; on top of each other in an overlay. A character one font
+  lacks is a dashed box, never a fallback glyph, and its code point
+  takes the colour of the font that has it. The status line names
+  the character under the pointer; a click copies it. Rows are
+  virtualized.
+- **Coverage**: with two different fonts on screen, `All`, `Both`,
+  `Only A` and `Only B` pick the characters by who has them, each
+  with its count; `Shift+G` goes to the next. The choice is saved.
 
 ## Keyboard
 
@@ -365,6 +371,7 @@ keymap, and `npm test` fails when they are out of step.
 | `B` | Pick the font of B |
 | `E` | Edit the sample text |
 | `G` | Show the characters, or the text |
+| `Shift+G` | Filter the characters: all, both, only A, only B |
 | `Shift+F` | Find a feature of the font |
 | `I` | About the font, open or closed |
 | `[` | Size down |
