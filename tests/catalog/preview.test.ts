@@ -126,6 +126,38 @@ describe("GoogleSource.preview", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it("fetches a style once, whatever comes between", async () => {
+    const google = source();
+    const lato = family("google", "Lato", { weights: [400, 700, 900] });
+    const style = (weight: number) => ({ weight, italic: false });
+
+    google.preview(lato, "Lato", true, style(700));
+    await settle();
+    google.preview(lato, "Lato", true, style(900));
+    await settle();
+    google.preview(lato, "Lato", true, style(700));
+    google.preview(lato, "Lato", false, style(400));
+    await settle();
+
+    expect(
+      requests.map((url) => url.searchParams.getAll("family")),
+    ).toEqual([["Lato:wght@700"], ["Lato:wght@900"]]);
+  });
+
+  it("asks for two styles of a family in one stylesheet", async () => {
+    const google = source();
+    const lato = family("google", "Lato", { weights: [400], italics: [400] });
+
+    google.preview(lato, "Lato", true, { weight: 400, italic: false });
+    google.preview(lato, "Lato", true, { weight: 400, italic: true });
+    await settle();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0].searchParams.getAll("family")).toEqual([
+      "Lato:ital,wght@0,400;1,400",
+    ]);
+  });
+
   it("fetches the characters a new text adds", async () => {
     const google = source();
     const lato = family("google", "Lato");

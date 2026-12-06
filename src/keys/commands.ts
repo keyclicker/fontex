@@ -160,6 +160,16 @@ const nudgePreview =
   ({ library }) =>
     library.setPreviewSize(library.state.previewSize + step);
 
+// One nudge of the preview weight: the weight scale's hundreds
+const PREVIEW_WEIGHT_STEP = 100;
+
+const nudgePreviewWeight =
+  (steps: number): Run =>
+  ({ library }) =>
+    library.setPreviewWeight(
+      library.state.previewStyle.weight + steps * PREVIEW_WEIGHT_STEP,
+    );
+
 // ---------------------------------------------------------------------
 // The keymap
 // ---------------------------------------------------------------------
@@ -348,12 +358,39 @@ export const COMMANDS = [
     run: inspectAs("b"),
   },
   {
+    id: "library.pin",
+    title: "Pin the font, or unpin it",
+    keys: ["P"],
+    scope: "library",
+    enabled: hasSelection,
+    run: ({ library }) => library.togglePin(library.state.selected),
+  },
+  {
+    id: "library.unpin-all",
+    title: "Unpin every font",
+    keys: ["Shift+P"],
+    scope: "library",
+    enabled: ({ library }) => library.state.pins.length > 0,
+    run: ({ library }) => library.clearPins(),
+  },
+  {
     id: "library.variable",
     title: "Variable fonts only, on or off",
     keys: ["V"],
     scope: "library",
     run: ({ library }) =>
-      library.setVariableOnly(!library.state.variableOnly),
+      library.setFilter(
+        "variable",
+        library.state.filters.variable ? undefined : true,
+      ),
+  },
+  {
+    id: "library.clear-filters",
+    title: "Clear the search and every filter",
+    keys: ["Shift+Backspace"],
+    scope: "library",
+    enabled: ({ library }) => library.filtered,
+    run: ({ library }) => library.clearFilters(),
   },
   {
     id: "library.preview-smaller",
@@ -386,6 +423,30 @@ export const COMMANDS = [
     scope: "library",
     repeat: true,
     run: nudgePreview(BIG),
+  },
+  {
+    id: "library.lighter",
+    title: "Preview lighter",
+    keys: ["-"],
+    scope: "library",
+    repeat: true,
+    run: nudgePreviewWeight(-1),
+  },
+  {
+    id: "library.bolder",
+    title: "Preview bolder",
+    keys: ["="],
+    scope: "library",
+    repeat: true,
+    run: nudgePreviewWeight(1),
+  },
+  {
+    id: "library.italic",
+    title: "Preview in italic, on or off",
+    keys: ["I"],
+    scope: "library",
+    run: ({ library }) =>
+      library.setPreviewItalic(!library.state.previewStyle.italic),
   },
 
   // --- Inspect -------------------------------------------------------

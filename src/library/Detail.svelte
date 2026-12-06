@@ -5,18 +5,23 @@ known about it, the user's rating, note and lists, and the way into
 Inspect.
 -->
 <script lang="ts">
-  import type { Family } from "../catalog";
+  import { drawnStyle, type Family, styleName } from "../catalog";
   import type { Fonts } from "../fonts/fonts.svelte";
   import type { VariantId } from "../inspect/inspect.svelte";
   import { ANCHOR, ratingShortcut, shortcut } from "../keys/commands";
   import Button from "../ui/Button.svelte";
   import FontSample from "../ui/FontSample.svelte";
-  import { IconInspect } from "../ui/icons";
+  import IconButton from "../ui/IconButton.svelte";
+  import { IconInspect, IconPin } from "../ui/icons";
   import PanelSection from "../ui/PanelSection.svelte";
   import Stars from "../ui/Stars.svelte";
   import Tag from "../ui/Tag.svelte";
   import TextArea from "../ui/TextArea.svelte";
-  import { CATEGORY_LABELS, type LibraryStore } from "./library.svelte";
+  import {
+    CATEGORY_LABELS,
+    type LibraryStore,
+    nearestNote,
+  } from "./library.svelte";
   import ListChecks from "./ListChecks.svelte";
 
   interface Props {
@@ -45,6 +50,12 @@ Inspect.
   const PANGRAM =
     "Sphinx of black quartz, judge my vow. " +
     "The five boxing wizards jump quickly; 0123456789.";
+
+  // In the list's preview style; the header says which real one
+  const style = $derived(store.state.previewStyle);
+  const nearest = $derived(nearestNote(family, style));
+
+  const pinned = $derived(store.isPinned(family.id));
 
   // -------------------------------------------------------------------
   // Facts
@@ -95,6 +106,15 @@ Inspect.
       keys={ratingShortcut}
       onchange={(stars) => store.rate(family.id, stars)}
     />
+
+    <IconButton
+      icon={IconPin}
+      label={pinned ? "Unpin" : "Pin"}
+      size="sm"
+      pressed={pinned}
+      keys={shortcut("library.pin")}
+      onclick={() => store.togglePin(family.id)}
+    />
   </div>
 
   <div class="tags">
@@ -123,18 +143,33 @@ Inspect.
   </div>
 </header>
 
-<PanelSection title="Specimen" {...section("specimen")}>
+<PanelSection
+  title="Specimen"
+  summary={nearest?.label ?? styleName(drawnStyle(family, style))}
+  {...section("specimen")}
+>
   <div class="specimen">
     <FontSample
       {fonts}
       {family}
       text={store.state.previewText}
       size={HEADLINE_SIZE}
-      quiet={store.typing}
+      {style}
+      quiet={store.settling}
       wrap
     />
-    <FontSample {fonts} {family} text={PANGRAM} size={TEXT_SIZE} wrap />
+    <FontSample
+      {fonts}
+      {family}
+      text={PANGRAM}
+      size={TEXT_SIZE}
+      {style}
+      quiet={store.settling}
+      wrap
+    />
   </div>
+
+  {#if nearest}<p class="nearest">{nearest.hint}.</p>{/if}
 </PanelSection>
 
 <PanelSection title="About" {...section("about")}>
@@ -213,6 +248,13 @@ Inspect.
     background: var(--stage);
     color: var(--stage-ink);
     line-height: 1.3;
+  }
+
+  .nearest {
+    margin: 0;
+
+    color: var(--ink-faint);
+    font-size: var(--text-sm);
   }
 
   /* --- Facts -------------------------------------------------------- */

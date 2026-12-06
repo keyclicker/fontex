@@ -114,6 +114,15 @@ export interface FaceStyle {
 }
 
 /**
+ * A style to draw a family's text in: a real weight and slant of the
+ * family, from {@link drawnStyle}. Never synthesized.
+ */
+export interface PreviewStyle {
+  weight: number;
+  italic: boolean;
+}
+
+/**
  * A face of a family, described from the files that make it up: one
  * file, or the script subsets a web font is split into.
  *
@@ -190,8 +199,16 @@ export interface FontSource {
    * @param fetch - `false` only names the font: what an earlier call
    *   fetched still shows, nothing new is asked for. For rows that
    *   fly past in a scrolling list.
+   * @param style - A style the family has; see {@link drawnStyle}.
+   *   Its regular by default. A source that fetches per style asks
+   *   for this one; the others have every style at hand.
    */
-  preview(family: Family, text?: string, fetch?: boolean): string;
+  preview(
+    family: Family,
+    text?: string,
+    fetch?: boolean,
+    style?: PreviewStyle,
+  ): string;
 
   /**
    * Describe one face of a family from its font files; see

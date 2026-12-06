@@ -1,21 +1,20 @@
 <!--
 @component
-The Library toolbar: what to find (search, category, variable only,
-order) and how to show it (preview text and size).
+The Library toolbar: how the list draws its fonts. Preview text and
+order on top; size, weight and italic below. What narrows the list is
+in the sidebar.
 -->
 <script lang="ts">
-  import { CATEGORIES } from "../catalog";
-  import { ANCHOR, shortcut } from "../keys/commands";
+  import { shortcut } from "../keys/commands";
   import Button from "../ui/Button.svelte";
-  import { IconPreviewText, IconSearch } from "../ui/icons";
+  import { IconPreviewText } from "../ui/icons";
   import Select, { type Choice } from "../ui/Select.svelte";
   import Slider from "../ui/Slider.svelte";
   import TextField from "../ui/TextField.svelte";
   import {
-    CATEGORY_LABELS,
-    type LibraryState,
     type LibraryStore,
     PREVIEW_SIZE_LIMITS,
+    PREVIEW_WEIGHT_LIMITS,
     type Sort,
   } from "./library.svelte";
 
@@ -25,53 +24,32 @@ order) and how to show it (preview text and size).
 
   let { store }: Props = $props();
 
-  const CATEGORY_CHOICES: readonly Choice<LibraryState["category"]>[] = [
-    { value: "all", label: "All categories" },
-    ...CATEGORIES.map((value) => ({ value, label: CATEGORY_LABELS[value] })),
-  ];
-
   const SORT_CHOICES: readonly Choice<Sort>[] = [
     { value: "name", label: "By name" },
     { value: "popularity", label: "By popularity" },
     { value: "rating", label: "By rating" },
   ];
 
-  const count = $derived(store.results.length);
+  /** Every hundred of the weight scale: where the slider stops. */
+  const WEIGHTS = Array.from(
+    { length: 9 },
+    (_, i) => PREVIEW_WEIGHT_LIMITS.min + i * PREVIEW_WEIGHT_LIMITS.step,
+  );
+
+  const style = $derived(store.state.previewStyle);
 </script>
 
 <header class="toolbar">
-  <div class="group find">
+  <div class="group">
     <TextField
-      label="Search fonts"
-      type="search"
-      icon={IconSearch}
-      placeholder="Search"
-      value={store.text}
-      onchange={(text) => store.setText(text)}
-      oncancel={store.text ? () => store.setText("") : undefined}
-      anchor={ANCHOR.search}
-      keys={shortcut("library.search")}
+      label="Preview text"
+      icon={IconPreviewText}
+      placeholder="Preview text: each font's name when empty"
+      value={store.state.previewText}
+      onchange={(text) => store.setPreviewText(text)}
     />
 
-    <div class="choice">
-      <Select
-        label="Category"
-        choices={CATEGORY_CHOICES}
-        value={store.state.category}
-        onchange={(category) => store.setCategory(category)}
-      />
-    </div>
-
-    <Button
-      pressed={store.state.variableOnly}
-      hint="Only families with a variation axis"
-      keys={shortcut("library.variable")}
-      onclick={() => store.setVariableOnly(!store.state.variableOnly)}
-    >
-      Variable
-    </Button>
-
-    <div class="choice">
+    <div class="order">
       <Select
         label="Order"
         choices={SORT_CHOICES}
@@ -81,16 +59,9 @@ order) and how to show it (preview text and size).
     </div>
   </div>
 
-  <div class="group show">
-    <TextField
-      label="Preview text"
-      icon={IconPreviewText}
-      placeholder="Preview text: each font's name when empty"
-      value={store.state.previewText}
-      onchange={(text) => store.setPreviewText(text)}
-    />
-
-    <div class="size">
+  <div class="group">
+    <span class="label">Size</span>
+    <div class="slider">
       <Slider
         label="Preview size"
         {...PREVIEW_SIZE_LIMITS}
@@ -100,10 +71,25 @@ order) and how to show it (preview text and size).
       />
     </div>
 
-    <span class="count" role="status">
-      {count.toLocaleString()}
-      {count === 1 ? "font" : "fonts"}
-    </span>
+    <span class="label">Weight</span>
+    <div class="slider">
+      <Slider
+        label="Preview weight"
+        {...PREVIEW_WEIGHT_LIMITS}
+        stops={WEIGHTS}
+        value={style.weight}
+        onchange={(weight) => store.setPreviewWeight(weight)}
+      />
+    </div>
+
+    <Button
+      pressed={style.italic}
+      hint="Preview in italic, where a font has one"
+      keys={shortcut("library.italic")}
+      onclick={() => store.setPreviewItalic(!style.italic)}
+    >
+      Italic
+    </Button>
   </div>
 </header>
 
@@ -124,25 +110,25 @@ order) and how to show it (preview text and size).
     min-width: 0;
   }
 
-  /* The text fields get the room the fixed controls leave */
-  .choice {
+  .order {
     display: flex;
     flex: none;
     width: 136px;
   }
 
-  .size {
-    display: flex;
+  .label {
     flex: none;
-    width: 200px;
-  }
-
-  .count {
-    flex: none;
-    min-width: 76px;
 
     color: var(--ink-muted);
     font-size: var(--text-sm);
-    text-align: right;
+  }
+
+  /* The sliders share what the label and the button leave */
+  .slider {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    max-width: 240px;
+    margin-right: var(--space-md);
   }
 </style>

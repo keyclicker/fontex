@@ -4,42 +4,34 @@
  */
 
 import { Emitter } from "./emitter";
+import {
+  type Facets,
+  FILTER_IDS,
+  type FilterId,
+  type Filters,
+  filterTests,
+  type FilterTest,
+} from "./filters";
 import { faceKey } from "./info";
 import { searchKey, sourceOf } from "./names";
 import type {
-  Category,
   FaceInfo,
   FaceStyle,
   Family,
   FontSource,
   LoadedFont,
+  PreviewStyle,
 } from "./types";
-import type { Rating, RatingRange, UserData } from "./userdata";
+import type { Rating, UserData } from "./userdata";
 
 /** What to show. Every field narrows the result; all are optional. */
-export interface Query {
+export interface Query extends Filters {
   /**
    * Words to find in the family name, in any order, ignoring case and
    * diacritics. A name that is the text comes first, then the names
    * that start with it.
    */
   text?: string;
-
-  /** Source ids to keep, e.g. `["google", "system"]`. */
-  sources?: string[];
-  categories?: Category[];
-
-  /**
-   * `true`: families with at least one variation axis. `false`:
-   * static ones. Families whose axes are unknown match neither.
-   */
-  variable?: boolean;
-
-  /** Only fonts the user rated within this range; 0 is unrated. */
-  rating?: RatingRange;
-
-  /** Only fonts on the user list with this id. */
-  list?: string;
 
   /** Also show families another one replaces; hidden by default. */
   includeReplaced?: boolean;
@@ -169,40 +161,17 @@ export class Catalog {
    * millisecond for 2,000 families.
    */
   search(query: Query = {}): Family[] {
-    const text = searchKey(query.text ?? "").trim();
-    const words = text.split(/\s+/).filter(Boolean);
-
-    const sources = query.sources && new Set(query.sources);
-    const categories = query.categories && new Set(query.categories);
-    const listed =
-      query.list === undefined
-        ? undefined
-        : new Set(this.userData?.list(query.list)?.fonts);
+    const words = searchWords(query.text);
+    const tests = this.activeTests(query);
 
     const matches: { family: Family; rank: number }[] = [];
 
     for (const { family, key } of this.entries) {
       if (family.replacedBy && !query.includeReplaced) continue;
-      if (sources && !sources.has(family.source)) continue;
-      if (listed && !listed.has(family.id)) continue;
-
-      if (categories && !(family.category && categories.has(family.category))) {
-        continue;
-      }
-
-      if (query.variable !== undefined) {
-        if (!family.axes || family.axes.length > 0 !== query.variable) continue;
-      }
-
-      if (query.rating) {
-        const rating = this.rating(family);
-
-        if (rating < query.rating.min || rating > query.rating.max) continue;
-      }
-
+      if (!tests.every((test) => test.passes(family))) continue;
       if (!words.every((word) => key.includes(word))) continue;
 
-      matches.push({ family, rank: rank(key, text, words) });
+      matches.push({ family, rank: rank(key, words) });
     }
 
     // Entries are in name order already, and the sort is stable
@@ -211,6 +180,51 @@ export class Catalog {
     return matches
       .sort((a, b) => a.rank - b.rank || order(a.family, b.family))
       .map((match) => match.family);
+  }
+
+  /**
+   * Count, for every value of every filter, the families it would
+   * show with the rest of the query as it is: what a sidebar shows
+   * beside each choice. One pass, as cheap as a {@link search}.
+   *
+   * @example
+   * const { total, counts } = catalog.facets({ sources: ["google"] });
+   * counts.sources.get("system"); // system fonts, were they chosen
+   * counts.scripts.get("cyrillic"); // Google fonts with Cyrillic
+   */
+  facets(query: Query = {}): Facets {
+    const words = searchWords(query.text);
+    const tests = this.tests(query);
+
+    const counts = Object.fromEntries(
+      FILTER_IDS.map((id) => [id, new Map<string, number>()]),
+    ) as Facets["counts"];
+    let total = 0;
+
+    const count = (id: FilterId, family: Family): void => {
+      const values = counts[id];
+
+      for (const value of tests[id].values(family)) {
+        values.set(value, (values.get(value) ?? 0) + 1);
+      }
+    };
+
+    for (const { family, key } of this.entries) {
+      if (family.replacedBy && !query.includeReplaced) continue;
+      if (!words.every((word) => key.includes(word))) continue;
+
+      const failed = FILTER_IDS.filter(
+        (id) => tests[id].active && !tests[id].passes(family),
+      );
+
+      // Failing one filter, a family still counts for that one's values
+      if (failed.length === 0) total++;
+      if (failed.length <= 1) {
+        for (const id of failed.length ? failed : FILTER_IDS) count(id, family);
+      }
+    }
+
+    return { total, counts };
   }
 
   /**
@@ -264,8 +278,37 @@ export class Catalog {
    * CSS `font-family` to draw a list row in; see
    * {@link FontSource.preview}.
    */
-  preview(family: Family, text?: string, fetch?: boolean): string {
-    return this.source(family.source)?.preview(family, text, fetch) ?? "";
+  preview(
+    family: Family,
+    text?: string,
+    fetch?: boolean,
+    style?: PreviewStyle,
+  ): string {
+    const source = this.source(family.source);
+
+    return source?.preview(family, text, fetch, style) ?? "";
+  }
+
+  /** The test of every filter of a query. */
+  private tests(filters: Filters): Record<FilterId, FilterTest> {
+    // Family id → the lists it is on, built once per query
+    const lists = new Map<string, string[]>();
+
+    for (const { id, fonts } of this.userData?.lists() ?? []) {
+      for (const font of fonts) {
+        lists.set(font, [...(lists.get(font) ?? []), id]);
+      }
+    }
+
+    return filterTests(filters, {
+      rating: (family) => this.rating(family),
+      lists: (family) => lists.get(family.id) ?? [],
+    });
+  }
+
+  /** The tests of the filters a query sets. */
+  private activeTests(filters: Filters): FilterTest[] {
+    return Object.values(this.tests(filters)).filter((test) => test.active);
   }
 
   /** The user's rating of a family; 0 without user data. */
@@ -389,8 +432,15 @@ function infoKey(id: string, style: FaceStyle, whole: boolean): string {
   return `${id}|${faceKey(style)}|${whole}`;
 }
 
-/** How well a name matches the text: lower sorts first. */
-function rank(key: string, text: string, words: string[]): number {
+/** The words of a search, folded like the keys they are found in. */
+function searchWords(text = ""): string[] {
+  return searchKey(text).trim().split(/\s+/).filter(Boolean);
+}
+
+/** How well a name matches the words: lower sorts first. */
+function rank(key: string, words: string[]): number {
+  const text = words.join(" ");
+
   if (words.length === 0 || key === text) return 0;
   if (key.startsWith(text)) return 1;
 

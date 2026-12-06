@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   Catalog,
@@ -7,6 +7,7 @@ import {
   FontMemory,
   RATINGS,
   SystemSource,
+  UNKNOWN,
   UserData,
   UserSource,
 } from "../src/catalog";
@@ -17,9 +18,25 @@ import { FakeSource, family } from "./catalog/fixtures";
 const WGHT = { tag: "wght", min: 100, default: 400, max: 900 };
 
 const GOOGLE = [
-  family("google", "Lato", { category: "sans", popularity: 9 }),
-  family("google", "Lora", { category: "serif", axes: [WGHT], popularity: 3 }),
-  family("google", "Roboto Mono", { category: "mono", axes: [WGHT] }),
+  family("google", "Lato", {
+    category: "sans",
+    popularity: 9,
+    weights: [100, 300, 400, 700, 900],
+    italics: [100, 300, 400, 700, 900],
+    subsets: ["latin", "latin-ext"],
+  }),
+  family("google", "Lora", {
+    category: "serif",
+    axes: [WGHT],
+    popularity: 3,
+    italics: [400],
+    subsets: ["cyrillic", "cyrillic-ext", "latin"],
+  }),
+  family("google", "Roboto Mono", {
+    category: "mono",
+    axes: [WGHT],
+    subsets: ["cyrillic", "greek", "latin"],
+  }),
 ];
 
 const SYSTEM = [family("system", "Ubuntu", { axes: [WGHT] })];
@@ -34,17 +51,18 @@ async function openLibrary() {
     userData,
   );
 
+  const memory = new FontMemory();
   const fonts = new Fonts({
     catalog,
     userData,
     system: new SystemSource({ permission: async () => "prompt" }),
     user: new UserSource(),
     cache: new FontCache(),
-    memory: new FontMemory(),
+    memory,
   });
   await catalog.refresh();
 
-  return { store: new LibraryStore(fonts), fonts, userData };
+  return { store: new LibraryStore(fonts), fonts, userData, memory };
 }
 
 const names = (families: Family[]): string[] =>
@@ -100,19 +118,21 @@ describe("LibraryStore", () => {
   it("narrows to a source, a rating or a list", async () => {
     const { store, userData } = await openLibrary();
 
-    store.setScope({ kind: "source", id: "system" });
+    store.setFilter("sources", ["system"]);
     expect(names(store.results)).toEqual(["Ubuntu"]);
+    store.setFilter("sources", undefined);
 
     userData.setRating("google:lora", 4);
-    store.setScope({ kind: "rating", range: { min: 4, max: 5 } });
+    store.setFilter("rating", { min: 4, max: 5 });
     expect(names(store.results)).toEqual(["Lora"]);
 
-    store.setScope({ kind: "rating", range: { min: 0, max: 0 } });
+    store.setFilter("rating", { min: 0, max: 0 });
     expect(names(store.results)).toEqual(["Lato", "Roboto Mono", "Ubuntu"]);
+    store.setFilter("rating", undefined);
 
     const list = userData.createList("Code");
     userData.addToList(list.id, "google:roboto-mono");
-    store.setScope({ kind: "list", id: list.id });
+    store.setFilter("list", list.id);
     expect(names(store.results)).toEqual(["Roboto Mono"]);
   });
 
@@ -123,16 +143,92 @@ describe("LibraryStore", () => {
     expect(names(store.results)).toEqual(["Lora"]);
 
     store.setText("");
-    store.setCategory("mono");
+    store.setFilter("categories", ["mono"]);
     expect(names(store.results)).toEqual(["Roboto Mono"]);
 
-    store.setCategory("all");
-    store.setVariableOnly(true);
+    store.setFilter("categories", []);
+    store.setFilter("variable", true);
     expect(names(store.results)).toEqual(["Lora", "Roboto Mono", "Ubuntu"]);
     expect(store.filtered).toBe(true);
 
     store.clearFilters();
     expect(store.results).toHaveLength(4);
+    expect(store.state.filters).toEqual({});
+  });
+
+  it("combines a source, a rating and every kind of filter", async () => {
+    const { store, userData } = await openLibrary();
+
+    userData.setRating("google:lato", 3);
+    userData.setRating("google:lora", 5);
+    userData.setRating("google:roboto-mono", 4);
+    userData.setRating("system:ubuntu", 5);
+
+    store.setFilter("sources", ["google"]);
+    store.setFilter("rating", { min: 3, max: 5 });
+    expect(names(store.results)).toEqual(["Lato", "Lora", "Roboto Mono"]);
+
+    store.setFilter("scripts", ["cyrillic"]);
+    expect(names(store.results)).toEqual(["Lora", "Roboto Mono"]);
+
+    store.setFilter("italic", true);
+    expect(names(store.results)).toEqual(["Lora"]);
+
+    store.setFilter("categories", ["sans", "mono"]);
+    expect(store.results).toEqual([]);
+
+    store.setFilter("categories", ["sans", "serif"]);
+    expect(names(store.results)).toEqual(["Lora"]);
+  });
+
+  it("asks a static family for real weights, a variable one for range", async () => {
+    const { store } = await openLibrary();
+
+    store.setFilter("sources", ["google"]);
+
+    // A real thin and a real black: Lato's faces, the axes' ranges
+    store.setFilter("weights", { lightest: 100, boldest: 900 });
+    expect(names(store.results)).toEqual(["Lato", "Lora", "Roboto Mono"]);
+
+    store.setFilter("weights", { count: 6 });
+    expect(names(store.results)).toEqual(["Lora", "Roboto Mono"]);
+
+    store.setFilter("weights", {});
+    expect(store.state.filters.weights).toBeUndefined();
+  });
+
+  it("leaves out the families whose source doesn't say", async () => {
+    const { store } = await openLibrary();
+
+    store.setFilter("scripts", ["latin"]);
+    expect(names(store.results)).toEqual(["Lato", "Lora", "Roboto Mono"]);
+
+    // Ubuntu, a system font, lists no scripts: counted apart
+    expect(store.facets.counts.scripts.get(UNKNOWN)).toBe(1);
+  });
+
+  it("counts what each choice would show, the rest as they are", async () => {
+    const { store } = await openLibrary();
+
+    store.setFilter("sources", ["google"]);
+    store.setFilter("scripts", ["cyrillic"]);
+
+    const { total, counts } = store.facets;
+
+    expect(total).toBe(2);
+
+    // Sources ignore the source filter, not the scripts
+    expect(counts.sources.get("google")).toBe(2);
+    expect(counts.sources.get("system")).toBeUndefined();
+
+    // Scripts ignore the script filter, not the source
+    expect(counts.scripts.get("latin")).toBe(3);
+    expect(counts.scripts.get("greek")).toBe(1);
+    expect(counts.scripts.has("cyrillic-ext")).toBe(false);
+
+    // Everything else counts within the result
+    expect(counts.categories.get("serif")).toBe(1);
+    expect(counts.italic.get("italic")).toBe(1);
   });
 
   it("sorts by popularity, unranked families last", async () => {
@@ -187,7 +283,7 @@ describe("LibraryStore", () => {
     const { store } = await openLibrary();
     const selected = (): string | undefined => store.selected?.name;
 
-    store.setScope({ kind: "rating", range: { min: 0, max: 0 } });
+    store.setFilter("rating", { min: 0, max: 0 });
     store.step(1);
     expect(selected()).toBe("Lato");
 
@@ -222,14 +318,15 @@ describe("LibraryStore", () => {
     expect(store.selected?.name).toBe("Lato");
   });
 
-  it("goes back to every font when the open list is deleted", async () => {
+  it("drops the list filter when its list is deleted", async () => {
     const { store, userData } = await openLibrary();
 
     const list = userData.createList("Code");
-    store.setScope({ kind: "list", id: list.id });
+    store.setFilter("sources", ["google"]);
+    store.setFilter("list", list.id);
     store.deleteList(list.id);
 
-    expect(store.state.scope).toEqual({ kind: "all" });
+    expect(store.state.filters).toEqual({ sources: ["google"] });
     expect(userData.lists()).toEqual([]);
   });
 
@@ -279,5 +376,102 @@ describe("LibraryStore", () => {
 
     store.setPreviewSize(40.4);
     expect(store.state.previewSize).toBe(40);
+  });
+
+  it("keeps the preview weight on the hundreds, in range", async () => {
+    const { store } = await openLibrary();
+    const weight = (): number => store.state.previewStyle.weight;
+
+    store.setPreviewWeight(640);
+    expect(weight()).toBe(600);
+
+    store.setPreviewWeight(1200);
+    expect(weight()).toBe(900);
+
+    store.setPreviewWeight(0);
+    expect(weight()).toBe(100);
+  });
+
+  it("holds the rows' fetches while the preview style changes", async () => {
+    vi.useFakeTimers();
+
+    try {
+      const { store } = await openLibrary();
+
+      store.setPreviewItalic(true);
+      store.setPreviewWeight(700);
+      expect(store.settling).toBe(true);
+
+      vi.advanceTimersByTime(1000);
+      expect(store.settling).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("Pins", () => {
+  it("keep their order whatever the search and the filters", async () => {
+    const { store } = await openLibrary();
+
+    store.togglePin("system:ubuntu");
+    store.togglePin("google:lato");
+
+    store.setText("lora");
+    store.setFilter("sources", ["google"]);
+
+    expect(names(store.results)).toEqual(["Lora"]);
+    expect(names(store.pinned)).toEqual(["Ubuntu", "Lato"]);
+    expect(store.isPinned("google:lato")).toBe(true);
+  });
+
+  it("unpin one at a time, or all at once", async () => {
+    const { store } = await openLibrary();
+
+    store.togglePin("google:lato");
+    store.togglePin("google:lora");
+    store.togglePin("google:lato");
+    expect(names(store.pinned)).toEqual(["Lora"]);
+
+    store.togglePin("google:roboto-mono");
+    store.clearPins();
+    expect(store.pinned).toEqual([]);
+  });
+
+  it("hold their fonts in memory, shown or not", async () => {
+    const { store, memory } = await openLibrary();
+
+    store.togglePin("google:lato");
+    expect(memory.holds("google:lato")).toBe(true);
+
+    store.togglePin("google:lato");
+    expect(memory.holds("google:lato")).toBe(false);
+  });
+
+  it("come back after a reload, until cleared", async () => {
+    const saved = new Map<string, string>();
+
+    vi.useFakeTimers();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => saved.get(key) ?? null,
+      setItem: (key: string, value: string) => saved.set(key, value),
+    });
+
+    try {
+      const { fonts, store } = await openLibrary();
+
+      store.togglePin("google:lora");
+      vi.advanceTimersByTime(1000);
+
+      expect(names(new LibraryStore(fonts).pinned)).toEqual(["Lora"]);
+
+      store.clearPins();
+      vi.advanceTimersByTime(1000);
+
+      expect(new LibraryStore(fonts).pinned).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
   });
 });
