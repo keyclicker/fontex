@@ -167,8 +167,9 @@ function defaultState(): CompareState {
     align: "natural",
     match: "off",
 
-    // Start with something to compare: auto against the axis default
-    links: { [axisKey("opsz")]: false },
+    // Start with something to compare: auto against the axis default.
+    // Families are apart from the start: two fonts are the usual case
+    links: { [FONT_KEY]: false, [axisKey("opsz")]: false },
     variants: { a: variant(true), b: variant(false) },
 
     panelWidth: 304,
