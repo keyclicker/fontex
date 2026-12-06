@@ -1,8 +1,8 @@
 <!--
 @component
 Library mode: the sidebar narrows the catalog, the list shows what is
-left in each family's own font, and the detail pane is the inspector
-of the selected family. The list button of a row opens that font's
+left in each family's own font, under the strip of the fonts on the
+layers, and the detail pane is the inspector of the selected family. The list button of a row opens that font's
 lists here.
 -->
 <script lang="ts">
@@ -26,6 +26,7 @@ lists here.
   import SystemAccess from "../ui/SystemAccess.svelte";
   import Detail from "./Detail.svelte";
   import FontList from "./FontList.svelte";
+  import LayerRows from "./LayerRows.svelte";
   import {
     DETAIL_LIMITS,
     type LibraryStore,
@@ -117,6 +118,13 @@ lists here.
   /** The open lists menu: whose it is, and the button it hangs on. */
   let menu: { family: Family; anchor: HTMLElement } | undefined =
     $state.raw();
+
+  // What a row of the strip and a row of the list both tell this view
+  const rows = {
+    onlists: (family: Family, anchor: HTMLElement) =>
+      (menu = { family, anchor }),
+    onopen: (family: Family) => onopen(family.id),
+  };
 </script>
 
 <PanelLayout
@@ -159,13 +167,12 @@ lists here.
     <main class="browser">
       <Toolbar {store} />
 
+      {#if store.onLayers.length > 0}
+        <LayerRows {store} {fonts} {...rows} />
+      {/if}
+
       {#if store.results.length > 0}
-        <FontList
-          {store}
-          {fonts}
-          onlists={(family, anchor) => (menu = { family, anchor })}
-          onopen={(family) => onopen(family.id)}
-        />
+        <FontList {store} {fonts} {...rows} />
       {:else}
         <div class="nothing">
           <Empty icon={nothing.icon} title={nothing.title} text={nothing.text}>

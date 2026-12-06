@@ -1,7 +1,8 @@
 /**
  * Library mode state: how the catalog is narrowed, how its fonts are
  * previewed, and the family under inspection. A family's row puts it
- * on the layers' slots.
+ * on the layers' slots; the families on a layer stay on top of the
+ * list.
  */
 
 import {
@@ -356,6 +357,16 @@ export class LibraryStore {
   /** Whether the search or a filter narrows the list. */
   get filtered(): boolean {
     return !!this.text.trim() || Object.keys(this.state.filters).length > 0;
+  }
+
+  /**
+   * The families on a layer that the catalog has, in layer order: the
+   * rows held on top of the list, whatever it is narrowed to.
+   */
+  get onLayers(): Family[] {
+    const { catalog } = this.fonts;
+
+    return this.layers.families.flatMap((id) => catalog.get(id) ?? []);
   }
 
   /** The words of some filters, joined; none of them set: nothing. */

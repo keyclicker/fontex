@@ -340,6 +340,11 @@ export class InspectStore {
     return this.state.layers.length >= LAYER_LIMIT;
   }
 
+  /** Every family on a layer, once, in list order. */
+  get families(): string[] {
+    return [...new Set(this.state.layers.map((layer) => layer.fontId))];
+  }
+
   /**
    * The slots a family can be put on: every layer, by its letter, then
    * the next free letter while there is room. Two layers give `Z` `X`
@@ -755,6 +760,11 @@ export class InspectStore {
         this.removeLayer(slot.layer);
         break;
     }
+  }
+
+  /** Take every layer away. */
+  clearLayers(): void {
+    for (const { id } of [...this.state.layers]) this.removeLayer(id);
   }
 
   // --- View ----------------------------------------------------------

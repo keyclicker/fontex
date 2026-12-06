@@ -487,6 +487,30 @@ describe("Layer slots", () => {
     expect(onLayers(layers, fonts)).toEqual(["Ubuntu"]);
   });
 
+  it("keep their families on top of the list, once each", async () => {
+    const { store } = await openLibrary();
+    const strip = (): string[] => store.onLayers.map(({ name }) => name);
+
+    expect(strip()).toEqual([]);
+
+    store.layers.pressSlot(0, "google:lora");
+    await settle();
+    store.layers.pressSlot(1, "google:lato");
+    await settle();
+    store.layers.pressSlot(2, "google:lora");
+    await settle();
+
+    // In layer order; a family on two layers has one row
+    expect(strip()).toEqual(["Lora", "Lato"]);
+
+    // Whatever the list is narrowed to
+    store.setText("no such font");
+    expect(strip()).toEqual(["Lora", "Lato"]);
+
+    store.layers.clearLayers();
+    expect(strip()).toEqual([]);
+  });
+
   it("hold their fonts in memory, shown or not", async () => {
     const { store, memory } = await openLibrary();
 
