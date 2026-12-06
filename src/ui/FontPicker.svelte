@@ -130,11 +130,8 @@ search field; Escape closes.
     const { userData } = fonts;
     const searching = !!text.trim();
 
-    // Typed text wants the likeliest match first; browsing wants A to Z
-    const found = fonts.search({
-      text,
-      sort: searching ? "popularity" : "name",
-    });
+    // The likeliest first, typed text or none: the most used
+    const found = fonts.search({ text, sort: "popularity" });
 
     const rating = (font: Family) => userData.rating(font.id);
 
@@ -146,7 +143,7 @@ search field; Escape closes.
       return [...group("found", rest), ...group("low", low, "Low rated")];
     }
 
-    // The sort is stable: A to Z among equals
+    // The sort is stable: the most used first among equals
     const high = rest
       .filter((font) => isHighRating(rating(font)))
       .sort((a, b) => rating(b) - rating(a));
