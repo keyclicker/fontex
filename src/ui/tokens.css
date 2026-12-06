@@ -49,6 +49,7 @@
 
   --control-sm: 22px;
   --control-md: 26px;
+  --control-title: 18px; /* the title over a control */
 
   --icon-sm: 14px;
   --icon-md: 16px;
