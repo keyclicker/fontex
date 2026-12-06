@@ -60,7 +60,7 @@ interface Entry {
  * A family that names others in `replaces` supersedes them: they get
  * `replacedBy` and drop out of search results, though they stay
  * loadable by id. That is how the registry's Inter wins over
- * Google's.
+ * Google's; it takes Google's rank too, having none of its own.
  *
  * @example
  * const catalog = new Catalog([new GoogleSource()], userData);
@@ -419,7 +419,12 @@ export class Catalog {
     for (const family of families) {
       for (const id of family.replaces ?? []) {
         const replaced = this.byId.get(id);
-        if (replaced) replaced.replacedBy = family.id;
+        if (!replaced) continue;
+
+        replaced.replacedBy = family.id;
+
+        // Unranked by its own source, it stands where that one stood
+        family.popularity ??= replaced.popularity;
       }
     }
 
