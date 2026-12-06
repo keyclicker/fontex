@@ -4,9 +4,10 @@ The Library detail pane: one family up close. A specimen, what is
 known about it, the user's note and lists, and the way into Compare.
 -->
 <script lang="ts">
-  import type { Family, Verdict } from "../catalog";
+  import type { Family } from "../catalog";
   import type { VariantId } from "../compare/compare.svelte";
   import type { Fonts } from "../fonts/fonts.svelte";
+  import { ANCHOR, shortcut } from "../keys/commands";
   import Button from "../ui/Button.svelte";
   import FontSample from "../ui/FontSample.svelte";
   import IconButton from "../ui/IconButton.svelte";
@@ -88,14 +89,6 @@ known about it, the user's note and lists, and the way into Compare.
   // -------------------------------------------------------------------
 
   const verdict = $derived(fonts.userData.verdict(family.id));
-
-  /** Pressing the verdict a font already has takes it back. */
-  function judge(pressed: Verdict): void {
-    fonts.userData.setVerdict(
-      family.id,
-      verdict === pressed ? undefined : pressed,
-    );
-  }
 </script>
 
 <header class="head">
@@ -106,13 +99,15 @@ known about it, the user's note and lists, and the way into Compare.
       icon={IconLike}
       label="Like"
       pressed={verdict === "liked"}
-      onclick={() => judge("liked")}
+      keys={shortcut("library.like")}
+      onclick={() => fonts.judge(family.id, "liked")}
     />
     <IconButton
       icon={IconDislike}
       label="Dislike"
       pressed={verdict === "disliked"}
-      onclick={() => judge("disliked")}
+      keys={shortcut("library.dislike")}
+      onclick={() => fonts.judge(family.id, "disliked")}
     />
   </div>
 
@@ -123,10 +118,20 @@ known about it, the user's note and lists, and the way into Compare.
   </div>
 
   <div class="compare">
-    <Button icon={IconCompare} onclick={() => oncompare("a")}>
+    <Button
+      icon={IconCompare}
+      hint="Open in Compare as A"
+      keys={shortcut("library.compare-a")}
+      onclick={() => oncompare("a")}
+    >
       Compare as A
     </Button>
-    <Button icon={IconCompare} onclick={() => oncompare("b")}>
+    <Button
+      icon={IconCompare}
+      hint="Open in Compare as B, beside A"
+      keys={shortcut("library.compare-b")}
+      onclick={() => oncompare("b")}
+    >
       Compare as B
     </Button>
   </div>
@@ -161,11 +166,12 @@ known about it, the user's note and lists, and the way into Compare.
     placeholder="What you think of it, where it would fit…"
     value={fonts.userData.note(family.id)}
     onchange={(note) => fonts.userData.setNote(family.id, note)}
+    anchor={ANCHOR.note}
   />
 </PanelSection>
 
 <PanelSection title="Lists" {...section("font-lists")}>
-  <ListChecks {fonts} {family} />
+  <ListChecks {fonts} {family} anchor={ANCHOR.lists} />
 </PanelSection>
 
 <style>

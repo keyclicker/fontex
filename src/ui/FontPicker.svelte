@@ -31,6 +31,7 @@ Escape closes.
   import Spinner from "./Spinner.svelte";
   import SystemAccess from "./SystemAccess.svelte";
   import TextField from "./TextField.svelte";
+  import { tooltip } from "./tooltip.svelte";
   import VirtualList from "./VirtualList.svelte";
 
   interface Props {
@@ -44,9 +45,14 @@ Escape closes.
     /** Name of a family being loaded; the button shows it, busy. */
     loading?: string;
     onpick: (family: Family) => void;
+    /** The button's name for `pressAnchor`. */
+    anchor?: string;
+    /** Keyboard shortcut; gives the button a tooltip to show it in. */
+    keys?: string;
   }
 
-  let { fonts, label, value, name, loading, onpick }: Props = $props();
+  let { fonts, label, value, name, loading, onpick, anchor, keys }: Props =
+    $props();
 
   const WIDTH = 340;
   const HEIGHT = 440;
@@ -168,7 +174,7 @@ Escape closes.
     if (options[active] !== index) active = options.indexOf(index);
   }
 
-  function keys(event: KeyboardEvent): void {
+  function navigate(event: KeyboardEvent): void {
     const { key } = event;
 
     if (key === "Enter") {
@@ -203,9 +209,11 @@ Escape closes.
   aria-haspopup="listbox"
   aria-expanded={open}
   aria-busy={!!loading}
+  data-anchor={anchor}
   bind:this={trigger}
   onclick={() => (open ? close() : show())}
   onkeydown={triggerKeys}
+  {@attach keys ? tooltip(label, keys) : undefined}
 >
   {#if loading}<Spinner />{/if}
   <span class="name" class:busy={!!loading}>{loading ?? name}</span>
@@ -228,7 +236,7 @@ Escape closes.
       placeholder="Search {total.toLocaleString()} fonts"
       value={text}
       onchange={search}
-      onkey={keys}
+      onkey={navigate}
       autofocus
       attributes={{
         role: "combobox",

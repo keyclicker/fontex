@@ -5,8 +5,9 @@ line, the preview text in its own font below. The verdict and list
 buttons show while the row has attention, or once they are set.
 -->
 <script lang="ts">
-  import type { Family, Verdict } from "../catalog";
+  import type { Family } from "../catalog";
   import type { Fonts } from "../fonts/fonts.svelte";
+  import { shortcut } from "../keys/commands";
   import FontSample from "../ui/FontSample.svelte";
   import Icon from "../ui/Icon.svelte";
   import IconButton from "../ui/IconButton.svelte";
@@ -38,13 +39,13 @@ buttons show while the row has attention, or once they are set.
   const note = $derived(fonts.userData.note(family.id));
   const listed = $derived(fonts.userData.listsOf(family.id).length > 0);
 
-  /** Pressing the verdict a font already has takes it back. */
-  function judge(pressed: Verdict): void {
-    fonts.userData.setVerdict(
-      family.id,
-      verdict === pressed ? undefined : pressed,
-    );
-  }
+  const selected = $derived(store.state.selected === family.id);
+
+  // The keys act on the selected font: only its row shows them
+  const likeKeys = $derived(selected ? shortcut("library.like") : undefined);
+  const dislikeKeys = $derived(
+    selected ? shortcut("library.dislike") : undefined,
+  );
 </script>
 
 <!-- The list holds the focus and the keys -->
@@ -55,7 +56,7 @@ buttons show while the row has attention, or once they are set.
   role="option"
   tabindex="-1"
   {id}
-  aria-selected={store.state.selected === family.id}
+  aria-selected={selected}
   onclick={() => store.select(family)}
 >
   <div class="caption">
@@ -76,7 +77,8 @@ buttons show while the row has attention, or once they are set.
           label="Like"
           size="sm"
           pressed={verdict === "liked"}
-          onclick={() => judge("liked")}
+          keys={likeKeys}
+          onclick={() => fonts.judge(family.id, "liked")}
         />
       </span>
       <span class:set={verdict === "disliked"}>
@@ -85,7 +87,8 @@ buttons show while the row has attention, or once they are set.
           label="Dislike"
           size="sm"
           pressed={verdict === "disliked"}
-          onclick={() => judge("disliked")}
+          keys={dislikeKeys}
+          onclick={() => fonts.judge(family.id, "disliked")}
         />
       </span>
       <span class:set={listed}>

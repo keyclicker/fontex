@@ -65,6 +65,19 @@ describe("Fonts", () => {
     expect(names(fonts.recent)).toEqual(["Lato", "Ubuntu"]);
   });
 
+  it("takes a verdict back when it is given twice", async () => {
+    const { fonts, userData } = await openLibrary();
+
+    fonts.judge("google:lato", "liked");
+    expect(userData.verdict("google:lato")).toBe("liked");
+
+    fonts.judge("google:lato", "disliked");
+    expect(userData.verdict("google:lato")).toBe("disliked");
+
+    fonts.judge("google:lato", "disliked");
+    expect(userData.verdict("google:lato")).toBeUndefined();
+  });
+
   it("hands out lists as copies that show a change", async () => {
     const { fonts, userData } = await openLibrary();
 
@@ -149,6 +162,44 @@ describe("LibraryStore", () => {
 
     expect(store.state.scope).toEqual({ kind: "all" });
     expect(userData.lists()).toEqual([]);
+  });
+
+  it("steps the selection through the list, stopping at its ends", async () => {
+    const { store } = await openLibrary();
+    const selected = (): string | undefined => store.selected?.name;
+
+    // Nothing selected: either direction lands on the first row
+    store.step(-1);
+    expect(selected()).toBe("Lato");
+
+    store.step(1);
+    expect(selected()).toBe("Lora");
+
+    store.step(Infinity);
+    expect(selected()).toBe("Ubuntu");
+
+    store.step(1);
+    expect(selected()).toBe("Ubuntu");
+
+    store.step(-2);
+    expect(selected()).toBe("Lora");
+
+    store.step(-Infinity);
+    expect(selected()).toBe("Lato");
+  });
+
+  it("steps from the top when the selection is filtered out", async () => {
+    const { store } = await openLibrary();
+
+    store.step(Infinity);
+    store.setText("lo");
+
+    store.step(1);
+    expect(store.selected?.name).toBe("Lora");
+
+    store.setText("no such font");
+    store.step(1);
+    expect(store.selected?.name).toBe("Lora");
   });
 
   it("keeps the preview size inside its limits", async () => {

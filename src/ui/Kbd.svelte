@@ -16,12 +16,14 @@ A keyboard key, as shortcut hints show it.
 <style>
   .kbd {
     flex: none;
+    min-width: var(--icon-md);
     padding: 0 var(--space-xs);
     border: var(--hairline) solid currentcolor;
     border-radius: var(--radius-sm);
 
     font: inherit;
     font-size: var(--text-xs);
-    opacity: 0.6;
+    opacity: 0.7;
+    text-align: center;
   }
 </style>

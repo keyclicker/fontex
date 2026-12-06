@@ -11,6 +11,7 @@
     "build": "npm run check && vite build",
     "test": "vitest run",
     "sync:google": "node scripts/sync-google.mjs",
+    "sync:keys": "FONTEX_SYNC=1 vitest run tests/keys.test.ts",
     "check:registry": "FONTEX_LIVE=1 vitest run tests/catalog/registry.test.ts"
   },
   "devDependencies": {

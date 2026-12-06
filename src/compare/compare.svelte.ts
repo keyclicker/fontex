@@ -233,6 +233,14 @@ export class CompareStore {
     return this.state.links[key] ?? true;
   }
 
+  /**
+   * Whether A and B can trade places: both are on screen, and no font
+   * is still on its way to one of them.
+   */
+  get swappable(): boolean {
+    return this.comparing && VARIANT_IDS.every((id) => !this.loading[id]);
+  }
+
   /** Name of the family on its way to a variant, if one is. */
   loadingName(id: VariantId): string | undefined {
     const fontId = this.loading[id];
@@ -287,6 +295,11 @@ export class CompareStore {
   show(id: VariantId): void {
     this.state.shown = id;
     this.save();
+  }
+
+  /** Show the other variant in the Flip overlay. */
+  flip(): void {
+    this.show(this.state.shown === "a" ? "b" : "a");
   }
 
   setPanelWidth(width: number): void {
@@ -351,6 +364,49 @@ export class CompareStore {
     this.save();
   }
 
+  /**
+   * Move the size by `step` px. A linked knob keeps one value, as
+   * when it is dragged; unlinked, each variant on screen moves from
+   * where it is, which keeps their difference.
+   */
+  nudgeSize(step: number): void {
+    for (const id of this.nudged(SIZE_KEY, this.visible)) {
+      this.setSize(id, this.state.variants[id].size + step);
+    }
+  }
+
+  /**
+   * Move an axis by `step`, on the variants `nudgeSize` would move.
+   * A static family goes to its next stop in that direction instead.
+   */
+  nudgeAxis(tag: string, step: number): void {
+    const able = this.visible.filter((id) => this.axis(id, tag));
+
+    for (const id of this.nudged(axisKey(tag), able)) {
+      const { stops } = this.axis(id, tag)!;
+      const value = this.state.variants[id].axes[tag];
+
+      this.setAxis(
+        id,
+        tag,
+        stops ? neighbour(stops, value, step) : value + step,
+      );
+    }
+  }
+
+  /**
+   * Trade A's and B's settings. The links stay: a linked knob holds
+   * the same value on both sides anyway.
+   */
+  swap(): void {
+    if (!this.swappable) return;
+
+    const { variants } = this.state;
+
+    [variants.a, variants.b] = [variants.b, variants.a];
+    this.save();
+  }
+
   setAutoOpsz(id: VariantId, auto: boolean): void {
     for (const target of this.targets(axisKey("opsz"), id)) {
       this.state.variants[target].autoOpsz = auto;
@@ -377,13 +433,20 @@ export class CompareStore {
    * A shares it with B while the font knob is linked.
    */
   openFont(id: VariantId, familyId: string): Promise<void> {
-    if (id === "b") {
-      if (!this.comparing) this.state.compare = "split";
-
-      this.state.links[FONT_KEY] = false;
-    }
+    if (id === "b") this.separateFont();
 
     return this.pickFont(id, familyId);
+  }
+
+  /**
+   * Give B a font knob of its own: the comparison on, the family
+   * unlinked.
+   */
+  separateFont(): void {
+    if (!this.comparing) this.state.compare = "split";
+
+    this.state.links[FONT_KEY] = false;
+    this.save();
   }
 
   async addFontFile(file: File): Promise<void> {
@@ -524,6 +587,18 @@ export class CompareStore {
   }
 
   /**
+   * The variants a nudge of `key` starts from: the first of `able`
+   * for both while the knob is linked, as its shared lane does, else
+   * each of them.
+   */
+  private nudged(
+    key: string,
+    able: readonly VariantId[],
+  ): readonly VariantId[] {
+    return this.isLinked(key) ? able.slice(0, 1) : able;
+  }
+
+  /**
    * Pull every variant back inside what its font allows. For changes
    * of font or links only: a knob drag fits its own value.
    */
@@ -547,6 +622,20 @@ export class CompareStore {
       variant.size = clamp(variant.size, SIZE_LIMITS.min, SIZE_LIMITS.max);
     }
   }
+}
+
+/** The stop next to `value` in the direction of `step`, if any. */
+function neighbour(
+  stops: readonly number[],
+  value: number,
+  step: number,
+): number {
+  const next =
+    step > 0
+      ? stops.find((stop) => stop > value)
+      : stops.findLast((stop) => stop < value);
+
+  return next ?? value;
 }
 
 /** Why a load failed, in words a person can act on. */

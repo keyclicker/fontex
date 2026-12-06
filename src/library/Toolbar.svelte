@@ -5,6 +5,7 @@ order) and how to show it (preview text and size).
 -->
 <script lang="ts">
   import { CATEGORIES } from "../catalog";
+  import { ANCHOR, shortcut } from "../keys/commands";
   import Button from "../ui/Button.svelte";
   import { IconPreviewText, IconSearch } from "../ui/icons";
   import Select, { type Choice } from "../ui/Select.svelte";
@@ -46,7 +47,9 @@ order) and how to show it (preview text and size).
       placeholder="Search"
       value={store.text}
       onchange={(text) => store.setText(text)}
-      oncancel={() => store.setText("")}
+      oncancel={store.text ? () => store.setText("") : undefined}
+      anchor={ANCHOR.search}
+      keys={shortcut("library.search")}
     />
 
     <div class="choice">
@@ -61,6 +64,7 @@ order) and how to show it (preview text and size).
     <Button
       pressed={store.state.variableOnly}
       hint="Only families with a variation axis"
+      keys={shortcut("library.variable")}
       onclick={() => store.setVariableOnly(!store.state.variableOnly)}
     >
       Variable

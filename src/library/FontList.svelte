@@ -1,15 +1,14 @@
 <!--
 @component
 The Library list: every family of the current scope, one row each,
-drawn in its own font. Arrow keys move the selection; the list button
-of a row opens that font's lists.
+drawn in its own font. The selected row is kept in view, whatever
+selects it; the list button of a row opens that font's lists.
 -->
 <script lang="ts">
   import { untrack } from "svelte";
 
   import type { Family } from "../catalog";
   import type { Fonts } from "../fonts/fonts.svelte";
-  import { keyTarget } from "../ui/list-keys";
   import Popover from "../ui/Popover.svelte";
   import VirtualList from "../ui/VirtualList.svelte";
   import FontRow from "./FontRow.svelte";
@@ -60,18 +59,18 @@ of a row opens that font's lists.
     );
   }
 
-  function keys(event: KeyboardEvent): void {
-    const families = store.results;
-    const index = selectedIndex();
+  // Scroll to a row that got selected: by a key, most of the time
+  $effect(() => {
+    void store.state.selected;
 
-    const page = list?.pageSize() ?? 1;
-    const target = keyTarget(event.key, index, families.length, page);
-    if (target === undefined) return;
+    const index = untrack(selectedIndex);
+    if (index >= 0) list?.reveal(index);
+  });
 
-    event.preventDefault();
-    store.select(families[target]);
-    list?.reveal(target);
-  }
+  // The store pages by as many rows as the list shows
+  $effect(() => {
+    if (list) store.page = list.pageSize();
+  });
 
   // -------------------------------------------------------------------
   // Lists menu
@@ -92,7 +91,6 @@ of a row opens that font's lists.
     role: "listbox",
     tabindex: 0,
     "aria-activedescendant": store.selected && rowId(store.selected),
-    onkeydown: keys,
   }}
 >
   {#snippet row(family, _index, moving)}

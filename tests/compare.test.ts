@@ -232,6 +232,141 @@ describe("CompareStore", () => {
   });
 });
 
+describe("CompareStore from the keyboard", () => {
+  it("nudges a linked knob on both variants", async () => {
+    const store = await freshStore();
+
+    store.nudgeSize(2);
+    store.nudgeAxis("wght", 10);
+
+    for (const variant of Object.values(store.state.variants)) {
+      expect(variant.size).toBe(30);
+      expect(variant.axes.wght).toBe(410);
+    }
+  });
+
+  it("keeps a linked knob on one value across two ranges", async () => {
+    const store = await freshStore();
+
+    // Literata's weight starts at 200, Inter's at 100
+    store.setCompare("split");
+    store.setLinked(FONT_KEY, false);
+    await store.pickFont("b", LITERATA.id);
+
+    store.nudgeAxis("wght", -1000);
+    expect(store.state.variants.a.axes.wght).toBe(100);
+    expect(store.state.variants.b.axes.wght).toBe(200);
+
+    store.nudgeAxis("wght", 150);
+    expect(store.state.variants.a.axes.wght).toBe(250);
+    expect(store.state.variants.b.axes.wght).toBe(250);
+  });
+
+  it("nudges each variant on screen, keeping their difference", async () => {
+    const store = await freshStore();
+
+    store.setCompare("split");
+    store.setLinked(SIZE_KEY, false);
+    store.setSize("b", 40);
+
+    store.nudgeSize(-10);
+
+    expect(store.state.variants.a.size).toBe(18);
+    expect(store.state.variants.b.size).toBe(30);
+  });
+
+  it("leaves a hidden B alone once its knob is unlinked", async () => {
+    const store = await freshStore();
+
+    store.setLinked(WGHT, false);
+    store.nudgeAxis("wght", 100);
+
+    expect(store.state.variants.a.axes.wght).toBe(500);
+    expect(store.state.variants.b.axes.wght).toBe(400);
+  });
+
+  it("stops a nudge at the end of the range", async () => {
+    const store = await freshStore();
+
+    store.nudgeSize(-1000);
+    expect(store.state.variants.a.size).toBe(SIZE_LIMITS.min);
+
+    store.nudgeAxis("wght", 1000);
+    expect(store.state.variants.a.axes.wght).toBe(900);
+  });
+
+  it("nudges a static family to its next weight", async () => {
+    const store = await freshStore();
+    await store.pickFont("a", LATO.id);
+
+    store.nudgeAxis("wght", 10);
+    expect(store.state.variants.a.axes.wght).toBe(700);
+
+    store.nudgeAxis("wght", 10);
+    expect(store.state.variants.a.axes.wght).toBe(700);
+
+    store.nudgeAxis("wght", -100);
+    expect(store.state.variants.a.axes.wght).toBe(400);
+  });
+
+  it("flips the variant the Flip overlay shows", async () => {
+    const store = await freshStore();
+
+    store.flip();
+    expect(store.state.shown).toBe("b");
+
+    store.flip();
+    expect(store.state.shown).toBe("a");
+  });
+
+  it("swaps everything A and B are set to", async () => {
+    const store = await freshStore();
+
+    store.setCompare("split");
+    store.setLinked(FONT_KEY, false);
+    store.setLinked(SIZE_KEY, false);
+
+    await store.pickFont("b", LATO.id);
+    store.setSize("b", 40);
+
+    const { a, b } = JSON.parse(JSON.stringify(store.state.variants));
+    store.swap();
+
+    expect(store.state.variants).toEqual({ a: b, b: a });
+    expect(store.font("a").id).toBe(LATO.id);
+  });
+
+  it("doesn't swap with B off screen or a font on its way", async () => {
+    const { store, google } = await openStore();
+
+    expect(store.swappable).toBe(false);
+
+    store.setCompare("split");
+    expect(store.swappable).toBe(true);
+
+    store.setLinked(FONT_KEY, false);
+    const picking = store.pickFont("b", LATO.id);
+    expect(store.swappable).toBe(false);
+
+    store.swap();
+    expect(store.state.variants.b.fontId).toBe(DEFAULT_FONT_ID);
+
+    google.release();
+    await picking;
+
+    expect(store.swappable).toBe(true);
+  });
+
+  it("gives B a font knob of its own", async () => {
+    const store = await freshStore();
+
+    store.separateFont();
+
+    expect(store.state.compare).toBe("split");
+    expect(store.isLinked(FONT_KEY)).toBe(false);
+  });
+});
+
 describe("CompareStore with a static family", () => {
   it("gives it a weight knob that snaps and an italic switch", async () => {
     const store = await freshStore();

@@ -1,0 +1,483 @@
+/**
+ * The app's keymap: every command, defined once. The dispatcher, the
+ * cheat sheet, the command palette, the tooltips and the README table
+ * all read this list.
+ *
+ * Bindings name physical keys; see `binding.ts`. Left alone on
+ * purpose: the combos a browser keeps to itself, such as `Mod+1..9`,
+ * `Mod+W`, `Mod+T`, `Mod+N`, `Mod+L` and `Mod+R`. A test holds that
+ * line.
+ */
+
+import { tick } from "svelte";
+
+import type { Verdict } from "../catalog";
+import type {
+  CompareMode,
+  OverlayStyle,
+  SplitDirection,
+  VariantId,
+} from "../compare/compare.svelte";
+import { type App, openInCompare } from "../shell/app";
+import { focusAnchor, pressAnchor } from "../ui/anchors";
+import { type Command, Keymap } from "./keymap";
+
+// ---------------------------------------------------------------------
+// Anchors
+// ---------------------------------------------------------------------
+
+/** The controls commands reach for; each carries its name here. */
+export const ANCHOR = {
+  sampleText: "compare.text",
+  fontPicker: { a: "compare.font.a", b: "compare.font.b" },
+  search: "library.search",
+  note: "library.note",
+  lists: "library.lists",
+} as const;
+
+// ---------------------------------------------------------------------
+// What commands do
+// ---------------------------------------------------------------------
+
+type Run = (app: App) => void | Promise<void>;
+type Check = (app: App) => boolean;
+
+// A big nudge is this many small ones
+const BIG = 10;
+
+// One nudge of the weight axis
+const WEIGHT_STEP = 10;
+
+/** Switch a compare mode on, or off when it is on already. */
+const toggleCompare =
+  (mode: CompareMode): Run =>
+  ({ compare }) =>
+    compare.setCompare(compare.state.compare === mode ? "off" : mode);
+
+const split =
+  (direction: SplitDirection): Run =>
+  ({ compare }) => {
+    compare.setSplit(direction);
+    compare.setCompare("split");
+  };
+
+const overlay =
+  (style: OverlayStyle): Run =>
+  ({ compare }) => {
+    compare.setOverlay(style);
+    compare.setCompare("overlay");
+  };
+
+/** Open a variant's font picker. B gets a font knob of its own first. */
+const pickFont =
+  (id: VariantId): Run =>
+  async ({ compare }) => {
+    if (id === "b") {
+      compare.separateFont();
+      await tick();
+    }
+
+    await pressAnchor(ANCHOR.fontPicker[id]);
+  };
+
+const nudgeSize =
+  (step: number): Run =>
+  ({ compare }) =>
+    compare.nudgeSize(step);
+
+const nudgeWeight =
+  (steps: number): Run =>
+  ({ compare }) =>
+    compare.nudgeAxis("wght", steps * WEIGHT_STEP);
+
+const hasWeight: Check = ({ compare }) => compare.axisTags.includes("wght");
+
+/** Move the Library selection; a page is as many rows as show. */
+const select =
+  (rows: (page: number) => number): Run =>
+  ({ library }) =>
+    library.step(rows(library.page));
+
+const hasSelection: Check = ({ library }) => !!library.selected;
+
+const judge =
+  (verdict: Verdict): Run =>
+  ({ fonts, library }) =>
+    fonts.judge(library.state.selected, verdict);
+
+const compareAs =
+  (variant: VariantId): Run =>
+  (app) =>
+    openInCompare(app, app.library.state.selected, variant);
+
+const nudgePreview =
+  (step: number): Run =>
+  ({ library }) =>
+    library.setPreviewSize(library.state.previewSize + step);
+
+// ---------------------------------------------------------------------
+// The keymap
+// ---------------------------------------------------------------------
+
+export const COMMANDS = [
+  // --- Everywhere ----------------------------------------------------
+
+  {
+    id: "app.library",
+    title: "Open Library",
+    keys: ["1"],
+    scope: "app",
+    run: ({ shell }) => shell.setMode("library"),
+  },
+  {
+    id: "app.compare",
+    title: "Open Compare",
+    keys: ["2"],
+    scope: "app",
+    run: ({ shell }) => shell.setMode("compare"),
+  },
+  {
+    id: "app.theme",
+    title: "Switch between the light and dark theme",
+    keys: ["Shift+T"],
+    scope: "app",
+    run: ({ shell }) => shell.toggleTheme(),
+  },
+  {
+    id: "app.palette",
+    title: "Find a command",
+    keys: ["Mod+K"],
+    scope: "app",
+    inDialogs: true,
+    run: ({ shell }) => shell.toggleDialog("palette"),
+  },
+  {
+    id: "app.shortcuts",
+    title: "Show the keyboard shortcuts",
+    keys: ["Shift+/"],
+    scope: "app",
+    inDialogs: true,
+    run: ({ shell }) => shell.toggleDialog("shortcuts"),
+  },
+
+  // --- Library -------------------------------------------------------
+
+  {
+    id: "library.search",
+    title: "Search the fonts",
+    keys: ["/", "Mod+F"],
+    scope: "library",
+    run: () => void focusAnchor(ANCHOR.search),
+  },
+  {
+    id: "library.next",
+    title: "Select the next font",
+    keys: ["ArrowDown"],
+    scope: "library",
+    repeat: true,
+    run: select(() => 1),
+  },
+  {
+    id: "library.previous",
+    title: "Select the previous font",
+    keys: ["ArrowUp"],
+    scope: "library",
+    repeat: true,
+    run: select(() => -1),
+  },
+  {
+    id: "library.page-down",
+    title: "Select a screen further down",
+    keys: ["PageDown"],
+    scope: "library",
+    repeat: true,
+    run: select((page) => page),
+  },
+  {
+    id: "library.page-up",
+    title: "Select a screen further up",
+    keys: ["PageUp"],
+    scope: "library",
+    repeat: true,
+    run: select((page) => -page),
+  },
+  {
+    id: "library.first",
+    title: "Select the first font",
+    keys: ["Home"],
+    scope: "library",
+    run: select(() => -Infinity),
+  },
+  {
+    id: "library.last",
+    title: "Select the last font",
+    keys: ["End"],
+    scope: "library",
+    run: select(() => Infinity),
+  },
+  {
+    id: "library.like",
+    title: "Like the font",
+    keys: ["L"],
+    scope: "library",
+    enabled: hasSelection,
+    run: judge("liked"),
+  },
+  {
+    id: "library.dislike",
+    title: "Dislike the font",
+    keys: ["D"],
+    scope: "library",
+    enabled: hasSelection,
+    run: judge("disliked"),
+  },
+  {
+    id: "library.note",
+    title: "Edit the note",
+    keys: ["N"],
+    scope: "library",
+    enabled: hasSelection,
+    run: () => void focusAnchor(ANCHOR.note),
+  },
+  {
+    id: "library.lists",
+    title: "Add the font to a list",
+    keys: ["Shift+L"],
+    scope: "library",
+    enabled: hasSelection,
+    run: () => void focusAnchor(ANCHOR.lists),
+  },
+  {
+    id: "library.compare-a",
+    title: "Compare the font as A",
+    keys: ["A"],
+    scope: "library",
+    enabled: hasSelection,
+    run: compareAs("a"),
+  },
+  {
+    id: "library.compare-b",
+    title: "Compare the font as B",
+    keys: ["B"],
+    scope: "library",
+    enabled: hasSelection,
+    run: compareAs("b"),
+  },
+  {
+    id: "library.variable",
+    title: "Variable fonts only, on or off",
+    keys: ["V"],
+    scope: "library",
+    run: ({ library }) =>
+      library.setVariableOnly(!library.state.variableOnly),
+  },
+  {
+    id: "library.preview-smaller",
+    title: "Preview smaller",
+    keys: ["["],
+    scope: "library",
+    repeat: true,
+    run: nudgePreview(-1),
+  },
+  {
+    id: "library.preview-larger",
+    title: "Preview larger",
+    keys: ["]"],
+    scope: "library",
+    repeat: true,
+    run: nudgePreview(1),
+  },
+  {
+    id: "library.preview-smaller-big",
+    title: `Preview smaller by ${BIG}`,
+    keys: ["Shift+["],
+    scope: "library",
+    repeat: true,
+    run: nudgePreview(-BIG),
+  },
+  {
+    id: "library.preview-larger-big",
+    title: `Preview larger by ${BIG}`,
+    keys: ["Shift+]"],
+    scope: "library",
+    repeat: true,
+    run: nudgePreview(BIG),
+  },
+
+  // --- Compare -------------------------------------------------------
+
+  {
+    id: "compare.split",
+    title: "Split view, on or off",
+    keys: ["S"],
+    scope: "compare",
+    run: toggleCompare("split"),
+  },
+  {
+    id: "compare.columns",
+    title: "Split into columns",
+    keys: ["C"],
+    scope: "compare",
+    run: split("columns"),
+  },
+  {
+    id: "compare.rows",
+    title: "Split into rows",
+    keys: ["R"],
+    scope: "compare",
+    run: split("rows"),
+  },
+  {
+    id: "compare.overlay",
+    title: "Overlay, on or off",
+    keys: ["O"],
+    scope: "compare",
+    run: toggleCompare("overlay"),
+  },
+  {
+    id: "compare.tint",
+    title: "Overlay as tint",
+    keys: ["T"],
+    scope: "compare",
+    run: overlay("tint"),
+  },
+  {
+    id: "compare.difference",
+    title: "Overlay as difference",
+    keys: ["D"],
+    scope: "compare",
+    run: overlay("difference"),
+  },
+  {
+    id: "compare.flip-overlay",
+    title: "Overlay as flip",
+    keys: ["F"],
+    scope: "compare",
+    run: overlay("flip"),
+  },
+  {
+    id: "compare.flip",
+    title: "Flip between A and B",
+    keys: ["X"],
+    scope: "compare",
+    enabled: ({ compare }) => compare.view === "flip",
+    run: ({ compare }) => compare.flip(),
+  },
+  {
+    id: "compare.swap",
+    title: "Swap A and B",
+    keys: ["Shift+X"],
+    scope: "compare",
+    enabled: ({ compare }) => compare.swappable,
+    run: ({ compare }) => compare.swap(),
+  },
+  {
+    id: "compare.font-a",
+    title: "Pick the font of A",
+    keys: ["A"],
+    scope: "compare",
+    run: pickFont("a"),
+  },
+  {
+    id: "compare.font-b",
+    title: "Pick the font of B",
+    keys: ["B"],
+    scope: "compare",
+    run: pickFont("b"),
+  },
+  {
+    id: "compare.text",
+    title: "Edit the sample text",
+    keys: ["E"],
+    scope: "compare",
+    run: () => void focusAnchor(ANCHOR.sampleText),
+  },
+  {
+    id: "compare.smaller",
+    title: "Size down",
+    keys: ["["],
+    scope: "compare",
+    repeat: true,
+    run: nudgeSize(-1),
+  },
+  {
+    id: "compare.larger",
+    title: "Size up",
+    keys: ["]"],
+    scope: "compare",
+    repeat: true,
+    run: nudgeSize(1),
+  },
+  {
+    id: "compare.smaller-big",
+    title: `Size down by ${BIG}`,
+    keys: ["Shift+["],
+    scope: "compare",
+    repeat: true,
+    run: nudgeSize(-BIG),
+  },
+  {
+    id: "compare.larger-big",
+    title: `Size up by ${BIG}`,
+    keys: ["Shift+]"],
+    scope: "compare",
+    repeat: true,
+    run: nudgeSize(BIG),
+  },
+  {
+    id: "compare.lighter",
+    title: "Weight down",
+    keys: ["-"],
+    scope: "compare",
+    repeat: true,
+    enabled: hasWeight,
+    run: nudgeWeight(-1),
+  },
+  {
+    id: "compare.bolder",
+    title: "Weight up",
+    keys: ["="],
+    scope: "compare",
+    repeat: true,
+    enabled: hasWeight,
+    run: nudgeWeight(1),
+  },
+  {
+    id: "compare.lighter-big",
+    title: `Weight down by ${BIG * WEIGHT_STEP}`,
+    keys: ["Shift+-"],
+    scope: "compare",
+    repeat: true,
+    enabled: hasWeight,
+    run: nudgeWeight(-BIG),
+  },
+  {
+    id: "compare.bolder-big",
+    title: `Weight up by ${BIG * WEIGHT_STEP}`,
+    keys: ["Shift+="],
+    scope: "compare",
+    repeat: true,
+    enabled: hasWeight,
+    run: nudgeWeight(BIG),
+  },
+  {
+    id: "compare.dock",
+    title: "Dock the panel on the other side",
+    keys: ["Shift+P"],
+    scope: "compare",
+    run: ({ shell }) => shell.flipPanelSide(),
+  },
+] as const satisfies readonly Command<App>[];
+
+/** The id of a command of the app. */
+export type CommandId = (typeof COMMANDS)[number]["id"];
+
+export const KEYMAP = new Keymap<App, CommandId>(COMMANDS);
+
+/**
+ * A command's shortcut, spelled for this platform, to show beside the
+ * control that does the same: `X`, or `⌘K` on macOS.
+ */
+export function shortcut(id: CommandId): string | undefined {
+  return KEYMAP.label(id);
+}
