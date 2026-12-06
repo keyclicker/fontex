@@ -112,6 +112,10 @@ remove. The field at the end makes a new list with the font on it.
 
   .new {
     display: flex;
+  }
+
+  /* Set apart from the lists above it, when there are any */
+  .check + .new {
     margin-top: var(--space-xs);
   }
 </style>
