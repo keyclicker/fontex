@@ -1,10 +1,11 @@
 <!--
 @component
 What the font cache holds, and the two ways to empty it: the fonts
-nobody keeps, or everything. Likes, notes and lists stay either way.
+nobody keeps, or everything. Ratings, notes and lists stay either
+way.
 -->
 <script lang="ts">
-  import type { CacheTally } from "../catalog";
+  import { type CacheTally, HIGH_RATING } from "../catalog";
   import type { Fonts } from "../fonts/fonts.svelte";
   import Button from "../ui/Button.svelte";
 
@@ -46,16 +47,16 @@ nobody keeps, or everything. Likes, notes and lists stay either way.
 </dl>
 
 <p class="policy">
-  Fonts you open are stored, and load without the network. Liked and
-  listed ones are kept. Others go past {formatSize(usage.budget)}, the
-  longest unused first.
+  Fonts you open are stored, and load without the network. Those with
+  {HIGH_RATING} stars or more, or on a list, are kept. Others go past
+  {formatSize(usage.budget)}, the longest unused first.
 </p>
 
 <div class="actions">
   <Button
     size="sm"
     disabled={usage.rest.families === 0}
-    hint="Remove the stored fonts you neither like nor list"
+    hint="Remove the stored fonts that aren't kept"
     onclick={() => void fonts.clearCache()}
   >
     Clear other
@@ -63,7 +64,7 @@ nobody keeps, or everything. Likes, notes and lists stay either way.
   <Button
     size="sm"
     hint={"Remove every stored font, and reread the system fonts. " +
-      "Likes, notes and lists stay"}
+      "Ratings, notes and lists stay"}
     onclick={() => void fonts.clearCache(true)}
   >
     Clear all

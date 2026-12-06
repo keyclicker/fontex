@@ -160,15 +160,15 @@ describe("FontCache", () => {
   it("keeps the families the user holds on to, outside the budget", async () => {
     const { cache, load } = await openCache({
       budget: 15 * KB,
-      kept: new Set(["google:liked", "google:listed"]),
+      kept: new Set(["google:rated", "google:listed"]),
     });
 
-    await load("google:liked");
+    await load("google:rated");
     await load("google:listed");
     await load("google:a");
     await load("google:b");
 
-    expect(cache.has("google:liked")).toBe(true);
+    expect(cache.has("google:rated")).toBe(true);
     expect(cache.has("google:listed")).toBe(true);
     expect(cache.has("google:a")).toBe(false);
     expect(cache.has("google:b")).toBe(true);
@@ -220,18 +220,18 @@ describe("FontCache", () => {
 
   it("clears the evictable families, or everything", async () => {
     const { cache, storage, load } = await openCache({
-      kept: new Set(["google:liked"]),
+      kept: new Set(["google:rated"]),
     });
 
-    await load("google:liked");
+    await load("google:rated");
     await load("google:a");
     await load("google:b");
 
     await cache.clear();
 
-    expect(cache.has("google:liked")).toBe(true);
+    expect(cache.has("google:rated")).toBe(true);
     expect(cache.usage().rest).toEqual({ families: 0, bytes: 0 });
-    expect([...storage.families.keys()]).toEqual(["google:liked"]);
+    expect([...storage.families.keys()]).toEqual(["google:rated"]);
 
     await cache.clear(true);
 

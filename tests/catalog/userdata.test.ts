@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { type DocumentStorage, UserData } from "../../src/catalog";
+import {
+  type DocumentStorage,
+  isHighRating,
+  isLowRating,
+  RATINGS,
+  UserData,
+} from "../../src/catalog";
 
 /** In-memory storage that remembers what was written. */
 class FakeStorage implements DocumentStorage {
@@ -22,38 +28,38 @@ describe("UserData", () => {
   it("starts empty", async () => {
     const userData = await UserData.open(new FakeStorage());
 
-    expect(userData.verdict("google:inter")).toBeUndefined();
+    expect(userData.rating("google:inter")).toBe(0);
     expect(userData.note("google:inter")).toBe("");
     expect(userData.lists()).toEqual([]);
   });
 
-  it("keeps verdicts and notes across sessions", async () => {
+  it("keeps ratings and notes across sessions", async () => {
     const storage = new FakeStorage();
     const first = await UserData.open(storage);
 
-    first.setVerdict("google:inter", "liked");
-    first.setVerdict("google:lato", "disliked");
+    first.setRating("google:inter", 5);
+    first.setRating("google:lato", 1);
     first.setNote("google:inter", "Too neutral for headlines?");
     await first.saved();
 
     const second = await UserData.open(storage);
 
-    expect(second.verdict("google:inter")).toBe("liked");
-    expect(second.verdict("google:lato")).toBe("disliked");
+    expect(second.rating("google:inter")).toBe(5);
+    expect(second.rating("google:lato")).toBe(1);
     expect(second.note("google:inter")).toBe("Too neutral for headlines?");
   });
 
-  it("clears a verdict and a note", async () => {
+  it("clears a rating and a note", async () => {
     const storage = new FakeStorage();
     const userData = await UserData.open(storage);
 
-    userData.setVerdict("google:inter", "liked");
+    userData.setRating("google:inter", 4);
     userData.setNote("google:inter", "Nice");
-    userData.setVerdict("google:inter", undefined);
+    userData.setRating("google:inter", 0);
     userData.setNote("google:inter", "");
     await userData.saved();
 
-    expect(userData.verdict("google:inter")).toBeUndefined();
+    expect(userData.rating("google:inter")).toBe(0);
     expect(JSON.parse(storage.document ?? "").fonts).toEqual({});
   });
 
@@ -89,24 +95,40 @@ describe("UserData", () => {
     ]);
   });
 
-  it("holds on to liked and listed fonts, nothing else", async () => {
+  it("holds on to fonts with three stars or more, or listed", async () => {
     const userData = await UserData.open(new FakeStorage());
     const body = userData.createList("Body text");
 
-    userData.setVerdict("google:inter", "liked");
-    userData.setVerdict("google:lato", "disliked");
+    userData.setRating("google:inter", 5);
+    userData.setRating("google:bitter", 3);
+    userData.setRating("google:lato", 2);
+    userData.setRating("google:oswald", 1);
     userData.setNote("google:abel", "Maybe");
     userData.addToList(body.id, "google:lora");
 
     expect([...userData.kept()].sort()).toEqual([
+      "google:bitter",
       "google:inter",
       "google:lora",
     ]);
 
-    userData.setVerdict("google:inter", undefined);
+    // A listed font is kept whatever its rating
+    userData.setRating("google:lora", 1);
+    expect(userData.kept().has("google:lora")).toBe(true);
+
+    userData.setRating("google:inter", 0);
+    userData.setRating("google:bitter", 2);
     userData.deleteList(body.id);
 
     expect(userData.kept().size).toBe(0);
+  });
+
+  it("tells high ratings from low ones, leaving unrated out of both", () => {
+    const high = ([0, ...RATINGS] as const).filter(isHighRating);
+    const low = ([0, ...RATINGS] as const).filter(isLowRating);
+
+    expect(high).toEqual([3, 4, 5]);
+    expect(low).toEqual([1, 2]);
   });
 
   it("ignores writes to a list that doesn't exist", async () => {
@@ -126,7 +148,7 @@ describe("UserData", () => {
     let heard = 0;
     const unsubscribe = userData.subscribe(() => heard++);
 
-    userData.setVerdict("google:inter", "liked");
+    userData.setRating("google:inter", 4);
     userData.setNote("google:inter", "Nice");
     userData.createList("Body text");
     await userData.saved();
@@ -135,7 +157,7 @@ describe("UserData", () => {
     expect(storage.writes).toBe(1);
 
     unsubscribe();
-    userData.setVerdict("google:lato", "liked");
+    userData.setRating("google:lato", 4);
     await userData.saved();
 
     expect(heard).toBe(3);
@@ -146,12 +168,12 @@ describe("UserData", () => {
     const storage = new FakeStorage();
     const userData = await UserData.open(storage);
 
-    userData.setVerdict("google:inter", "liked");
+    userData.setRating("google:inter", 4);
     await userData.saved();
 
     expect(JSON.parse(storage.document ?? "")).toEqual({
-      version: 1,
-      fonts: { "google:inter": { verdict: "liked" } },
+      version: 2,
+      fonts: { "google:inter": { rating: 4 } },
       lists: [],
     });
   });
@@ -160,21 +182,23 @@ describe("UserData", () => {
     ["broken JSON", "{not json"],
     ["a non-object", "42"],
     ["null", "null"],
-    ["wrong field types", '{"version":1,"fonts":[],"lists":{}}'],
+    ["wrong field types", '{"version":2,"fonts":[],"lists":{}}'],
   ])("starts empty from %s", async (_what, document) => {
     const userData = await UserData.open(new FakeStorage(document));
 
     expect(userData.lists()).toEqual([]);
-    expect(userData.verdict("google:inter")).toBeUndefined();
+    expect(userData.rating("google:inter")).toBe(0);
   });
 
   it("salvages the well-formed parts of a damaged document", async () => {
     const document = JSON.stringify({
-      version: 1,
+      version: 2,
       fonts: {
-        "google:inter": { verdict: "liked", note: 7 },
-        "google:lato": { verdict: "adored", note: "Warm" },
-        "google:abel": "liked",
+        "google:inter": { rating: 4, note: 7 },
+        "google:lato": { rating: 6, note: "Warm" },
+        "google:lora": { rating: "5" },
+        "google:bitter": { rating: 2.5 },
+        "google:abel": 4,
       },
       lists: [
         { id: "a", name: "Body", fonts: ["google:inter", 3, "google:inter"] },
@@ -187,10 +211,13 @@ describe("UserData", () => {
 
     const userData = await UserData.open(new FakeStorage(document));
 
-    expect(userData.verdict("google:inter")).toBe("liked");
+    expect(userData.rating("google:inter")).toBe(4);
     expect(userData.note("google:inter")).toBe("");
-    expect(userData.verdict("google:lato")).toBeUndefined();
+    expect(userData.rating("google:lato")).toBe(0);
     expect(userData.note("google:lato")).toBe("Warm");
+    expect(userData.rating("google:lora")).toBe(0);
+    expect(userData.rating("google:bitter")).toBe(0);
+    expect(userData.rating("google:abel")).toBe(0);
     expect(userData.lists()).toEqual([
       { id: "a", name: "Body", fonts: ["google:inter"] },
       { id: "c", name: "No fonts field", fonts: [] },
@@ -207,9 +234,101 @@ describe("UserData", () => {
       },
     });
 
-    userData.setVerdict("google:inter", "liked");
+    userData.setRating("google:inter", 4);
     await userData.saved();
 
-    expect(userData.verdict("google:inter")).toBe("liked");
+    expect(userData.rating("google:inter")).toBe(4);
+  });
+});
+
+// A document of version 1 held a verdict where the rating is now
+describe("UserData, from a version 1 document", () => {
+  const lists = [
+    { id: "a", name: "Body text", fonts: ["google:lato", "google:lora"] },
+    { id: "b", name: "Empty", fonts: [] },
+  ];
+
+  const stored = JSON.stringify({
+    version: 1,
+    fonts: {
+      "google:inter": { verdict: "liked", note: "Too neutral?" },
+      "google:lato": { verdict: "disliked" },
+      "google:abel": { note: "Maybe for captions" },
+      "google:lora": { verdict: "adored" },
+      "google:bitter": { verdict: "toString", rating: 5 },
+    },
+    lists,
+  });
+
+  it("turns liked into four stars and disliked into one", async () => {
+    const userData = await UserData.open(new FakeStorage(stored));
+
+    expect(userData.rating("google:inter")).toBe(4);
+    expect(userData.rating("google:lato")).toBe(1);
+  });
+
+  it("gives no rating for anything else", async () => {
+    const userData = await UserData.open(new FakeStorage(stored));
+
+    expect(userData.rating("google:abel")).toBe(0);
+    expect(userData.rating("google:lora")).toBe(0);
+    expect(userData.rating("google:bitter")).toBe(0);
+  });
+
+  it("leaves notes and lists as they were", async () => {
+    const userData = await UserData.open(new FakeStorage(stored));
+
+    expect(userData.note("google:inter")).toBe("Too neutral?");
+    expect(userData.note("google:abel")).toBe("Maybe for captions");
+    expect(userData.note("google:lato")).toBe("");
+    expect(userData.lists()).toEqual(lists);
+  });
+
+  it("rewrites the document in today's shape, once", async () => {
+    const storage = new FakeStorage(stored);
+
+    const first = await UserData.open(storage);
+    await first.saved();
+
+    expect(storage.writes).toBe(1);
+    expect(JSON.parse(storage.document ?? "")).toEqual({
+      version: 2,
+      fonts: {
+        "google:inter": { rating: 4, note: "Too neutral?" },
+        "google:lato": { rating: 1 },
+        "google:abel": { note: "Maybe for captions" },
+      },
+      lists,
+    });
+
+    // Nothing to do the second time
+    const second = await UserData.open(storage);
+    await second.saved();
+
+    expect(storage.writes).toBe(1);
+    expect(second.rating("google:inter")).toBe(4);
+  });
+
+  it("tells nobody: a migration is no change", async () => {
+    const storage = new FakeStorage(stored);
+    let heard = 0;
+
+    const userData = await UserData.open(storage);
+    userData.subscribe(() => heard++);
+    await userData.saved();
+
+    expect(heard).toBe(0);
+  });
+
+  it("keeps the ratings when the rewrite fails", async () => {
+    const userData = await UserData.open({
+      read: async () => stored,
+      write: async () => {
+        throw new Error("full");
+      },
+    });
+    await userData.saved();
+
+    expect(userData.rating("google:inter")).toBe(4);
   });
 });

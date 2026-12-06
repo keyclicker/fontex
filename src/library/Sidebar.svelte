@@ -1,12 +1,11 @@
 <!--
 @component
 The Library sidebar: where the list's fonts come from. Sources with
-their state on top, then the user's own groupings: liked, disliked
-and named lists, which can be made, renamed and deleted here. Last,
-what the font cache holds.
+their state on top, then the user's own groupings: by rating, and
+named lists, which can be made, renamed and deleted here. Last, what
+the font cache holds.
 -->
 <script lang="ts">
-  import type { Verdict } from "../catalog";
   import type { Fonts, SourceState } from "../fonts/fonts.svelte";
   import Button from "../ui/Button.svelte";
   import Icon from "../ui/Icon.svelte";
@@ -18,14 +17,14 @@ what the font cache holds.
     type IconComponent,
     IconCurated,
     IconDelete,
-    IconDislike,
     IconGoogle,
-    IconLike,
     IconList,
     IconLocked,
     IconRename,
+    IconStar,
     IconSystem,
     IconUnavailable,
+    IconUnrated,
     IconUserFonts,
   } from "../ui/icons";
   import NavItem from "../ui/NavItem.svelte";
@@ -33,7 +32,7 @@ what the font cache holds.
   import Spinner from "../ui/Spinner.svelte";
   import TextField from "../ui/TextField.svelte";
   import { tooltip } from "../ui/tooltip.svelte";
-  import type { LibraryStore } from "./library.svelte";
+  import { type LibraryStore, RATING_SCOPES } from "./library.svelte";
   import Storage from "./Storage.svelte";
 
   interface Props {
@@ -71,19 +70,6 @@ what the font cache holds.
     denied: { icon: IconUnavailable, hint: "Blocked in the browser" },
     unavailable: { icon: IconUnavailable, hint: "Not in this browser" },
   };
-
-  // -------------------------------------------------------------------
-  // Verdicts
-  // -------------------------------------------------------------------
-
-  const VERDICTS: readonly {
-    verdict: Verdict;
-    label: string;
-    icon: IconComponent;
-  }[] = [
-    { verdict: "liked", label: "Liked", icon: IconLike },
-    { verdict: "disliked", label: "Disliked", icon: IconDislike },
-  ];
 
   // -------------------------------------------------------------------
   // Lists
@@ -168,6 +154,22 @@ what the font cache holds.
   </div>
 </PanelSection>
 
+<PanelSection title="Rating" {...section("rating")}>
+  <div class="nav">
+    {#each RATING_SCOPES as { label, range } (label)}
+      {@const scope = { kind: "rating", range } as const}
+
+      <NavItem
+        icon={range.max ? IconStar : IconUnrated}
+        {label}
+        count={fonts.search({ rating: range }).length}
+        current={store.inScope(scope)}
+        onclick={() => store.setScope(scope)}
+      />
+    {/each}
+  </div>
+</PanelSection>
+
 <PanelSection title="Lists" {...section("lists")}>
   {#snippet actions()}
     <IconButton
@@ -179,18 +181,6 @@ what the font cache holds.
   {/snippet}
 
   <div class="nav">
-    {#each VERDICTS as { verdict, label, icon } (verdict)}
-      {@const scope = { kind: "verdict", verdict } as const}
-
-      <NavItem
-        {icon}
-        {label}
-        count={fonts.search({ verdict }).length}
-        current={store.inScope(scope)}
-        onclick={() => store.setScope(scope)}
-      />
-    {/each}
-
     {#each fonts.lists as list (list.id)}
       {@const scope = { kind: "list", id: list.id } as const}
 

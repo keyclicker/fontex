@@ -20,7 +20,6 @@ import {
   type Query,
   type SourceStatus,
   type UserData,
-  type Verdict,
 } from "../catalog";
 import { createSaver, loadSaved } from "../persist";
 
@@ -81,10 +80,10 @@ export const SYSTEM_STATUS_TEXT: Record<SourceStatus, string> = {
  * @example
  * const fonts = await Fonts.open();
  *
- * // In a component: reruns when fonts or verdicts change
- * const liked = $derived(fonts.search({ verdict: "liked" }));
+ * // In a component: reruns when fonts or ratings change
+ * const best = $derived(fonts.search({ rating: { min: 5, max: 5 } }));
  *
- * fonts.userData.setVerdict(family.id, "liked");
+ * fonts.userData.setRating(family.id, 5);
  */
 export class Fonts {
   private readonly saved: FontsState = $state(
@@ -170,7 +169,7 @@ export class Fonts {
     return this.opened.userData;
   }
 
-  /** {@link Catalog.search}, rerun on verdict and list changes too. */
+  /** {@link Catalog.search}, rerun on rating and list changes too. */
   search(query: Query = {}): Family[] {
     this.watchUserData();
 
@@ -219,8 +218,8 @@ export class Fonts {
   }
 
   /**
-   * What the font cache holds; see {@link FontCache.usage}. A like or
-   * a list moves a family between its two tallies.
+   * What the font cache holds; see {@link FontCache.usage}. A rating
+   * or a list moves a family between its two tallies.
    */
   get cacheUsage(): CacheUsage {
     this.watchCache();
@@ -260,19 +259,6 @@ export class Fonts {
     this.save();
   }
 
-  /**
-   * Give a family a verdict. Giving the one it already has takes it
-   * back.
-   */
-  judge(id: string, verdict: Verdict): void {
-    const { userData } = this.opened;
-
-    userData.setVerdict(
-      id,
-      userData.verdict(id) === verdict ? undefined : verdict,
-    );
-  }
-
   /** See {@link UserSource.addFile}. */
   addFile(file: File): Promise<Family> {
     return this.opened.user.addFile(file);
@@ -292,7 +278,7 @@ export class Fonts {
 
   /**
    * Drop stored font files, and release every font nothing shows.
-   * Likes, notes and lists are never touched.
+   * Ratings, notes and lists are never touched.
    *
    * @param all - Also the files of kept families, and what is
    *   remembered about the system fonts. Otherwise only the rest.

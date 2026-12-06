@@ -4,12 +4,12 @@ Picks one font family out of the whole catalog. A button shows the
 current one; it opens a searchable list where every family is drawn
 in its own font.
 
-Recently used and liked families come first, disliked ones last. Type
-to search; arrows, Page Up/Down and Enter work from the search field;
-Escape closes.
+Recently used and high-rated families come first, low-rated ones
+last. Type to search; arrows, Page Up/Down and Enter work from the
+search field; Escape closes.
 -->
 <script lang="ts" module>
-  import type { Family } from "../catalog";
+  import { type Family, isHighRating, isLowRating } from "../catalog";
 
   /**
    * One row of the list: a family, or the heading of a group. `key`
@@ -17,18 +17,19 @@ Escape closes.
    */
   type Item =
     | { key: string; heading: string }
-    | { key: string; family: Family; disliked: boolean };
+    | { key: string; family: Family; low: boolean };
 </script>
 
 <script lang="ts">
   import type { Fonts } from "../fonts/fonts.svelte";
   import FontSample from "./FontSample.svelte";
   import Icon from "./Icon.svelte";
-  import { IconCheck, IconLike, IconSearch, IconSelect } from "./icons";
+  import { IconCheck, IconSearch, IconSelect } from "./icons";
   import Kbd from "./Kbd.svelte";
   import { keyTarget } from "./list-keys";
   import Popover from "./Popover.svelte";
   import Spinner from "./Spinner.svelte";
+  import Stars from "./Stars.svelte";
   import SystemAccess from "./SystemAccess.svelte";
   import TextField from "./TextField.svelte";
   import { tooltip } from "./tooltip.svelte";
@@ -78,11 +79,11 @@ Escape closes.
   function group(id: string, families: Family[], heading?: string): Item[] {
     if (families.length === 0) return [];
 
-    const disliked = id === "disliked";
+    const low = id === "low";
     const rows = families.map((family) => ({
       key: `${id}:${family.id}`,
       family,
-      disliked,
+      low,
     }));
 
     return heading ? [{ key: id, heading }, ...rows] : rows;
@@ -101,26 +102,26 @@ Escape closes.
       sort: searching ? "popularity" : "name",
     });
 
-    const verdict = (font: Family) => userData.verdict(font.id);
+    const rating = (font: Family) => userData.rating(font.id);
 
-    const kept = found.filter((font) => verdict(font) !== "disliked");
-    const disliked = found.filter((font) => verdict(font) === "disliked");
+    const rest = found.filter((font) => !isLowRating(rating(font)));
+    const low = found.filter((font) => isLowRating(rating(font)));
 
     // A search is one ranked list; browsing gets the shortcuts on top
     if (searching) {
-      return [
-        ...group("found", kept),
-        ...group("disliked", disliked, "Disliked"),
-      ];
+      return [...group("found", rest), ...group("low", low, "Low rated")];
     }
 
-    const liked = kept.filter((font) => verdict(font) === "liked");
+    // The sort is stable: A to Z among equals
+    const high = rest
+      .filter((font) => isHighRating(rating(font)))
+      .sort((a, b) => rating(b) - rating(a));
 
     return [
       ...group("recent", fonts.recent, "Recent"),
-      ...group("liked", liked, "Liked"),
-      ...group("all", kept, "All fonts"),
-      ...group("disliked", disliked, "Disliked"),
+      ...group("high", high, "Top rated"),
+      ...group("all", rest, "All fonts"),
+      ...group("low", low, "Low rated"),
     ];
   });
 
@@ -268,7 +269,7 @@ Escape closes.
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <div
             class="option"
-            class:disliked={item.disliked}
+            class:low={item.low}
             role="option"
             tabindex="-1"
             id="{uid}-{item.key}"
@@ -282,9 +283,7 @@ Escape closes.
 
             <FontSample {fonts} family={item.family} size={15} quiet={moving} />
 
-            {#if fonts.userData.verdict(item.family.id) === "liked"}
-              <span class="liked"><Icon icon={IconLike} size="sm" /></span>
-            {/if}
+            <Stars value={fonts.userData.rating(item.family.id)} />
 
             <span class="source">{fonts.sourceLabel(item.family)}</span>
           </div>
@@ -382,7 +381,7 @@ Escape closes.
     background: var(--accent-wash);
   }
 
-  .option.disliked {
+  .option.low {
     color: var(--ink-faint);
   }
 
@@ -392,11 +391,6 @@ Escape closes.
     width: var(--icon-sm);
 
     color: var(--accent);
-  }
-
-  .liked {
-    display: grid;
-    color: var(--ink-faint);
   }
 
   .source {

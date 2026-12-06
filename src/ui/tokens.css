@@ -102,6 +102,7 @@
   --accent-wash: rgb(98 70 234 / 14%);
 
   --danger: #c4321c;
+  --star: #b87400;
 
   --tip: #2a2a2d;
   --on-tip: #f4f4f5;
@@ -149,6 +150,7 @@
   --accent-wash: rgb(154 134 255 / 20%);
 
   --danger: #ff7a61;
+  --star: #f0b83c;
 
   --tip: #e9e9ec;
   --on-tip: #18181a;

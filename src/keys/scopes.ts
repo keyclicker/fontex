@@ -9,11 +9,8 @@ export interface ScopeGroup {
   title: string;
 }
 
-/** Every scope that has a view, in reading order: the app, then modes. */
+/** Every scope, in reading order: the app, then the modes. */
 export const SCOPE_GROUPS: readonly ScopeGroup[] = [
   { scope: "app", title: "Everywhere" },
-  ...MODES.filter((mode) => mode.ready).map(({ id, label }) => ({
-    scope: id,
-    title: label,
-  })),
+  ...MODES.map(({ id, label }) => ({ scope: id, title: label })),
 ];

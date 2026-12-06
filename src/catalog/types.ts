@@ -19,7 +19,7 @@ export const CATEGORIES: readonly Category[] = [
 /** One font family in the library, whatever its origin. */
 export interface Family {
   /**
-   * `<source>:<slug>`. Stable across sessions: likes, notes and list
+   * `<source>:<slug>`. Stable across sessions: ratings, notes and list
    * membership hang off it.
    */
   id: string;

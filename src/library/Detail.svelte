@@ -1,18 +1,19 @@
 <!--
 @component
 The Library detail pane: one family up close. A specimen, what is
-known about it, the user's note and lists, and the way into Compare.
+known about it, the user's rating, note and lists, and the way into
+Compare.
 -->
 <script lang="ts">
   import type { Family } from "../catalog";
   import type { VariantId } from "../compare/compare.svelte";
   import type { Fonts } from "../fonts/fonts.svelte";
-  import { ANCHOR, shortcut } from "../keys/commands";
+  import { ANCHOR, ratingShortcut, shortcut } from "../keys/commands";
   import Button from "../ui/Button.svelte";
   import FontSample from "../ui/FontSample.svelte";
-  import IconButton from "../ui/IconButton.svelte";
-  import { IconCompare, IconDislike, IconLike } from "../ui/icons";
+  import { IconCompare } from "../ui/icons";
   import PanelSection from "../ui/PanelSection.svelte";
+  import Stars from "../ui/Stars.svelte";
   import Tag from "../ui/Tag.svelte";
   import TextArea from "../ui/TextArea.svelte";
   import { CATEGORY_LABELS, type LibraryStore } from "./library.svelte";
@@ -83,31 +84,16 @@ known about it, the user's note and lists, and the way into Compare.
 
     return rows;
   });
-
-  // -------------------------------------------------------------------
-  // Verdict
-  // -------------------------------------------------------------------
-
-  const verdict = $derived(fonts.userData.verdict(family.id));
 </script>
 
 <header class="head">
   <div class="title">
     <h2 class="name">{family.name}</h2>
 
-    <IconButton
-      icon={IconLike}
-      label="Like"
-      pressed={verdict === "liked"}
-      keys={shortcut("library.like")}
-      onclick={() => fonts.judge(family.id, "liked")}
-    />
-    <IconButton
-      icon={IconDislike}
-      label="Dislike"
-      pressed={verdict === "disliked"}
-      keys={shortcut("library.dislike")}
-      onclick={() => fonts.judge(family.id, "disliked")}
+    <Stars
+      value={fonts.userData.rating(family.id)}
+      keys={ratingShortcut}
+      onchange={(stars) => store.rate(family.id, stars)}
     />
   </div>
 
@@ -186,7 +172,7 @@ known about it, the user's note and lists, and the way into Compare.
   .title {
     display: flex;
     align-items: center;
-    gap: var(--space-2xs);
+    gap: var(--space-md);
   }
 
   .name {

@@ -1,12 +1,11 @@
 # Fontex
 
-Variable font explorer. Three modes, switched from the top bar:
+Variable font explorer. Two modes, switched from the top bar:
 
-- **Library**: the font catalog. Browse, like, list and annotate
+- **Library**: the font catalog. Browse, rate, list and annotate
   2,000+ families, each drawn in its own font.
 - **Compare**: text, weight, size and optical size knobs, with A/B
   compare split or overlaid.
-- **Glyphs**: glyph outlines. Not built yet.
 
 ```sh
 npm install
@@ -52,8 +51,10 @@ UI reaches a font.
 - **Previews**: a list row asks for a subset holding only the
   characters it shows, batched per stylesheet. A row that scrolls
   past asks for nothing.
-- **User data**: a verdict (liked, disliked), a note and named lists
-  per family, in `localStorage`.
+- **User data**: a rating of one to five stars, a note and named
+  lists per family, in `localStorage`. The document is versioned, and
+  one from an older version is migrated when it is opened, not
+  dropped.
 
 ## Caching
 
@@ -71,12 +72,13 @@ they share in `eviction.ts`.
   A and B in Compare, every row and the detail pane in the Library.
   Past the bound the rest goes, least recently used first, a moment
   after the font that tipped it came in.
-- **Stored**: a family opened in Compare, liked, or put on a list.
-  The Latin files come with it; a file for another script is added
-  once a sample needs it. A row scrolled past stores nothing.
-- **Kept**: liked and listed families are never evicted and don't
-  count toward the 100 MB. The others go beyond it, least recently
-  used first; the fonts on A and B stay.
+- **Stored**: a family opened in Compare, given three stars or more,
+  or put on a list. The Latin files come with it; a file for another
+  script is added once a sample needs it. A row scrolled past stores
+  nothing.
+- **Kept**: families with three stars or more, or on a list, are
+  never evicted and don't count toward the 100 MB. The others go
+  beyond it, least recently used first; the fonts on A and B stay.
 - **Offline**: a stored family loads from the cache alone, no request
   made. Library rows of stored families draw with those files.
 - **System fonts**: what reading a family's files taught is
@@ -86,23 +88,30 @@ they share in `eviction.ts`.
   names.
 - **Storage**, at the foot of the Library sidebar, shows what is
   stored and clears it: `Clear other` drops what isn't kept,
-  `Clear all` the kept files and the system listing too. Likes, notes
-  and lists stay either way.
+  `Clear all` the kept files and the system listing too. Ratings,
+  notes and lists stay either way.
 - **Behind interfaces**: `FontCacheStorage` and `DocumentStorage`, so
   the desktop app can keep both on disk. No service worker: the app
   runs from one file.
 
 ## Library
 
-- **Sidebar**: sources with their state, then `Liked`, `Disliked` and
-  named lists. Lists are made, renamed and deleted there. `Storage`
-  is last.
-- **Toolbar**: search, category, variable only, order; preview text
-  and size. An empty preview text shows each family's name.
-- **List**: virtualized. The selected row is kept in view. A row's
-  buttons like, dislike or list the family; a note shows as an icon.
-- **Detail pane**: specimen, facts, the note, list membership, and
-  `Compare as A` / `Compare as B`. B turns the comparison on.
+- **Sidebar**: sources with their state, then `Rating` (`5 stars`,
+  `4 and up`, `3 and up`, `2 and down`, `Unrated`) and named lists.
+  Lists are made, renamed and deleted there. `Storage` is last.
+- **Toolbar**: search, category, variable only, order (name,
+  popularity, rating); preview text and size. An empty preview text
+  shows each family's name.
+- **List**: virtualized. The selected row is kept in view. A row
+  shows its stars and a list button; a note shows as an icon.
+- **Rating**: click a star to give that many, click the last lit one
+  to take the rating back; `1` to `5` and `0` do the same for the
+  selected family. One or two stars dim the row. When a rating takes
+  the selected family out of the list, as in `Unrated`, the selection
+  moves to the row that took its place.
+- **Detail pane**: the rating, specimen, facts, the note, list
+  membership, and `Compare as A` / `Compare as B`. B turns the
+  comparison on. It is the Library's inspector; see [Shell](#shell).
 
 ## Compare
 
@@ -114,8 +123,9 @@ they share in `eviction.ts`.
 - **A/B**: each knob holds a value per variant. The link button on a
   knob shares one value; unlinked, the knob splits into two lanes.
 - **Font picker**: type to search the whole catalog; arrows, Enter
-  and Escape work. Recent and liked families come first, disliked
-  last. The font loads, then lands on A, B or both, as the knob is
+  and Escape work. Recent families come first, then those with three
+  stars or more, best first; one- and two-star families come last.
+  The font loads, then lands on A, B or both, as the knob is
   linked. A and B come back after a reload.
 - **Static families**: the weight knob snaps to the weights the
   family has, italic is a switch. Nothing is synthesized; a missing
@@ -128,8 +138,9 @@ they share in `eviction.ts`.
   `X` flips.
 - **Own fonts**: load a file (button or drop) or a URL. Axes come
   from the font's `fvar` table, so every axis gets a knob.
-- **Panel**: drag the line beside it to resize (arrow keys work too);
-  the button in the top bar docks it left or right. Sections collapse.
+- **Panel**: on the right, Compare's inspector; see [Shell](#shell).
+  Drag the line beside it to resize (arrow keys work too). Sections
+  collapse.
 
 ## Keyboard
 
@@ -166,8 +177,9 @@ keymap, and `npm test` fails when they are out of step.
 
 | Keys | What |
 | --- | --- |
-| `1` | Open Library |
-| `2` | Open Compare |
+| `Shift+L` | Open Library |
+| `Shift+C` | Open Compare |
+| `Shift+I` | Show or hide the inspector |
 | `Shift+T` | Switch between the light and dark theme |
 | `Ctrl+K` | Find a command |
 | `?` | Show the keyboard shortcuts |
@@ -183,10 +195,14 @@ keymap, and `npm test` fails when they are out of step.
 | `PgUp` | Select a screen further up |
 | `Home` | Select the first font |
 | `End` | Select the last font |
-| `L` | Like the font |
-| `D` | Dislike the font |
+| `1` | Give the font 1 star |
+| `2` | Give the font 2 stars |
+| `3` | Give the font 3 stars |
+| `4` | Give the font 4 stars |
+| `5` | Give the font 5 stars |
+| `0` | Clear the font's rating |
 | `N` | Edit the note |
-| `Shift+L` | Add the font to a list |
+| `L` | Add the font to a list |
 | `A` | Compare the font as A |
 | `B` | Compare the font as B |
 | `V` | Variable fonts only, on or off |
@@ -219,17 +235,22 @@ keymap, and `npm test` fails when they are out of step.
 | `=` | Weight up |
 | `Shift+-` | Weight down by 100 |
 | `Shift+=` | Weight up by 100 |
-| `Shift+P` | Dock the panel on the other side |
 
 <!-- shortcuts:end -->
 
 ## Shell
 
 - The mode is the route, `#/library` or `#/compare`, and comes back
-  after a reload. So do the theme and the panel side.
+  after a reload. So do the theme and whether the inspector shows.
+- **Inspector**: the pane on the right of a mode, holding the
+  settings of what it has open: the knob panel in Compare, the detail
+  pane in the Library. One button in the top bar and one key,
+  `Shift+I`, hide and show it in every mode; hidden, its room goes to
+  the content. A command that needs a control inside it shows it.
 - Made for a desktop window, 800px wide or more.
-- Saved state is versioned per store (`src/persist.ts`). A shape
+- Saved view state is versioned per store (`src/persist.ts`). A shape
   change bumps the version; the old state is dropped, not migrated.
+  User data is the exception: see [Fonts](#fonts).
 
 ## Known gaps
 
@@ -265,6 +286,7 @@ mode.
 | `VirtualList`, `list-keys.ts`      | Long lists; their arrow keys      |
 | `Popover`, `tooltip`, `Tooltip`    | Floating boxes and hints          |
 | `PanelLayout`, `PanelSection`      | Resizable side panel, its blocks  |
+| `Stars`                            | A rating: shown, and set          |
 | `Dialog`                           | A modal box over the app          |
 | `anchors.ts`                       | Reach a control by name           |
 | `Empty`, `Progress`, `Tag`, `Kbd`  | Empty states, progress, labels    |

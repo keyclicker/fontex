@@ -33,6 +33,7 @@ order) and how to show it (preview text and size).
   const SORT_CHOICES: readonly Choice<Sort>[] = [
     { value: "name", label: "By name" },
     { value: "popularity", label: "By popularity" },
+    { value: "rating", label: "By rating" },
   ];
 
   const count = $derived(store.results.length);

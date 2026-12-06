@@ -5,12 +5,13 @@ import {
   type Family,
   FontCache,
   FontMemory,
+  RATINGS,
   SystemSource,
   UserData,
   UserSource,
 } from "../src/catalog";
 import { Fonts } from "../src/fonts/fonts.svelte";
-import { LibraryStore } from "../src/library/library.svelte";
+import { LibraryStore, RATING_SCOPES } from "../src/library/library.svelte";
 import { FakeSource, family } from "./catalog/fixtures";
 
 const WGHT = { tag: "wght", min: 100, default: 400, max: 900 };
@@ -69,19 +70,6 @@ describe("Fonts", () => {
     expect(names(fonts.recent)).toEqual(["Lato", "Ubuntu"]);
   });
 
-  it("takes a verdict back when it is given twice", async () => {
-    const { fonts, userData } = await openLibrary();
-
-    fonts.judge("google:lato", "liked");
-    expect(userData.verdict("google:lato")).toBe("liked");
-
-    fonts.judge("google:lato", "disliked");
-    expect(userData.verdict("google:lato")).toBe("disliked");
-
-    fonts.judge("google:lato", "disliked");
-    expect(userData.verdict("google:lato")).toBeUndefined();
-  });
-
   it("hands out lists as copies that show a change", async () => {
     const { fonts, userData } = await openLibrary();
 
@@ -109,15 +97,18 @@ describe("LibraryStore", () => {
     expect(store.filtered).toBe(false);
   });
 
-  it("narrows to a source, a verdict or a list", async () => {
+  it("narrows to a source, a rating or a list", async () => {
     const { store, userData } = await openLibrary();
 
     store.setScope({ kind: "source", id: "system" });
     expect(names(store.results)).toEqual(["Ubuntu"]);
 
-    userData.setVerdict("google:lora", "liked");
-    store.setScope({ kind: "verdict", verdict: "liked" });
+    userData.setRating("google:lora", 4);
+    store.setScope({ kind: "rating", range: { min: 4, max: 5 } });
     expect(names(store.results)).toEqual(["Lora"]);
+
+    store.setScope({ kind: "rating", range: { min: 0, max: 0 } });
+    expect(names(store.results)).toEqual(["Lato", "Roboto Mono", "Ubuntu"]);
 
     const list = userData.createList("Code");
     userData.addToList(list.id, "google:roboto-mono");
@@ -155,6 +146,80 @@ describe("LibraryStore", () => {
       "Roboto Mono",
       "Ubuntu",
     ]);
+  });
+
+  it("sorts by rating, most stars first", async () => {
+    const { store, userData } = await openLibrary();
+
+    userData.setRating("system:ubuntu", 5);
+    userData.setRating("google:lora", 2);
+    store.setSort("rating");
+
+    expect(names(store.results)).toEqual([
+      "Ubuntu",
+      "Lora",
+      "Lato",
+      "Roboto Mono",
+    ]);
+  });
+
+  it("offers rating scopes that leave no rating out", () => {
+    for (const rating of [0, ...RATINGS]) {
+      const scopes = RATING_SCOPES.filter(
+        ({ range }) => rating >= range.min && rating <= range.max,
+      );
+
+      expect(scopes.length, `${rating} stars`).toBeGreaterThan(0);
+    }
+  });
+
+  it("rates a family, and clears the rating with 0", async () => {
+    const { store, userData } = await openLibrary();
+
+    store.rate("google:lato", 3);
+    expect(userData.rating("google:lato")).toBe(3);
+
+    store.rate("google:lato", 0);
+    expect(userData.rating("google:lato")).toBe(0);
+  });
+
+  it("selects the next row when a rating takes its row away", async () => {
+    const { store } = await openLibrary();
+    const selected = (): string | undefined => store.selected?.name;
+
+    store.setScope({ kind: "rating", range: { min: 0, max: 0 } });
+    store.step(1);
+    expect(selected()).toBe("Lato");
+
+    // Rated, Lato leaves the unrated fonts: Lora took its row
+    store.rate("google:lato", 4);
+    expect(selected()).toBe("Lora");
+
+    store.step(Infinity);
+    store.rate("system:ubuntu", 1);
+    expect(selected()).toBe("Roboto Mono");
+
+    store.rate("google:lora", 5);
+    expect(selected()).toBe("Roboto Mono");
+
+    // The last one out leaves the selection where it was
+    store.rate("google:roboto-mono", 2);
+    expect(store.results).toEqual([]);
+    expect(selected()).toBe("Roboto Mono");
+  });
+
+  it("keeps the selection on a rated family that stays", async () => {
+    const { store } = await openLibrary();
+
+    store.step(1);
+    store.rate("google:lato", 5);
+    expect(store.selected?.name).toBe("Lato");
+
+    // Sorted by rating it moves, and the selection goes with it
+    store.setSort("rating");
+    store.rate("google:lato", 0);
+    store.rate("google:lora", 3);
+    expect(store.selected?.name).toBe("Lato");
   });
 
   it("goes back to every font when the open list is deleted", async () => {

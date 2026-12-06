@@ -1,5 +1,5 @@
 /**
- * User data: what the user thinks of each font. A verdict, a note,
+ * User data: what the user thinks of each font. A rating, a note,
  * and named lists, all keyed by family id.
  *
  * Storage sits behind {@link DocumentStorage}: `localStorage` in the
@@ -9,8 +9,33 @@
 import { Emitter } from "./emitter";
 import type { DocumentStorage } from "./storage";
 
-/** The user's call on a font; no verdict means undecided. */
-export type Verdict = "liked" | "disliked";
+/** The stars a font has, one to five; 0 while it isn't rated. */
+export type Rating = 0 | 1 | 2 | 3 | 4 | 5;
+
+/** Every rating a font can be given, lowest first. */
+export const RATINGS = [1, 2, 3, 4, 5] as const satisfies readonly Rating[];
+
+/**
+ * The stars from which the user holds on to a font: see
+ * {@link isHighRating} and {@link isLowRating}.
+ */
+export const HIGH_RATING: Rating = 3;
+
+/** Whether a rating says the font is one to come back to. */
+export function isHighRating(rating: Rating): boolean {
+  return rating >= HIGH_RATING;
+}
+
+/** Whether a rating says the font is out of the running. */
+export function isLowRating(rating: Rating): boolean {
+  return rating > 0 && rating < HIGH_RATING;
+}
+
+/** The ratings a query lets through, both ends included. */
+export interface RatingRange {
+  min: Rating;
+  max: Rating;
+}
 
 /** A named collection of fonts, e.g. "Body text candidates". */
 export interface FontList {
@@ -28,17 +53,22 @@ export interface FontList {
  */
 interface UserDataDocument {
   version: typeof DOCUMENT_VERSION;
-  fonts: Record<string, { verdict?: Verdict; note?: string }>;
+  fonts: Record<string, { rating?: Rating; note?: string }>;
   lists: FontList[];
 }
 
-const DOCUMENT_VERSION = 1;
+const DOCUMENT_VERSION = 2;
+
+// The version that held a verdict in place of the rating, and what
+// each verdict became
+const VERDICT_VERSION = 1;
+const VERDICT_RATINGS: Record<string, Rating> = { liked: 4, disliked: 1 };
 
 /** Where the browser keeps the user data. */
 export const USER_DATA_KEY = "fontex:userdata";
 
 /**
- * The user's verdicts, notes and lists.
+ * The user's ratings, notes and lists.
  *
  * Reads are synchronous, from memory. Every change notifies
  * subscribers at once and is saved in the background.
@@ -47,11 +77,11 @@ export const USER_DATA_KEY = "fontex:userdata";
  * const userData = await UserData.open(
  *   new LocalDocumentStorage(USER_DATA_KEY),
  * );
- * userData.setVerdict("google:inter", "liked");
+ * userData.setRating("google:inter", 4);
  * userData.addToList(userData.createList("Body text").id, "google:inter");
  */
 export class UserData {
-  private readonly verdicts = new Map<string, Verdict>();
+  private readonly ratings = new Map<string, Rating>();
   private readonly notes = new Map<string, string>();
   private readonly fontLists: FontList[] = [];
 
@@ -64,12 +94,19 @@ export class UserData {
   /**
    * Read the stored document. Never fails: a missing, unreadable or
    * damaged document yields what could be salvaged, down to nothing.
+   * One from an older version is rewritten in today's shape.
    */
   static async open(storage: DocumentStorage): Promise<UserData> {
     const userData = new UserData(storage);
 
     try {
-      userData.adopt(JSON.parse((await storage.read()) ?? "null"));
+      const document: unknown = JSON.parse((await storage.read()) ?? "null");
+
+      if (isRecord(document)) {
+        userData.adopt(document);
+
+        if (isOlder(document.version)) userData.save();
+      }
     } catch {
       // Unreadable or not JSON: start empty
     }
@@ -87,16 +124,16 @@ export class UserData {
     return this.saving;
   }
 
-  // --- Verdicts and notes --------------------------------------------
+  // --- Ratings and notes ---------------------------------------------
 
-  verdict(fontId: string): Verdict | undefined {
-    return this.verdicts.get(fontId);
+  rating(fontId: string): Rating {
+    return this.ratings.get(fontId) ?? 0;
   }
 
-  /** Set the verdict; `undefined` goes back to undecided. */
-  setVerdict(fontId: string, verdict: Verdict | undefined): void {
-    if (verdict) this.verdicts.set(fontId, verdict);
-    else this.verdicts.delete(fontId);
+  /** Set the rating; 0 clears it. */
+  setRating(fontId: string, rating: Rating): void {
+    if (rating) this.ratings.set(fontId, rating);
+    else this.ratings.delete(fontId);
 
     this.changed();
   }
@@ -154,7 +191,7 @@ export class UserData {
     this.changed();
   }
 
-  /** Delete a list; its fonts keep their verdicts and notes. */
+  /** Delete a list; its fonts keep their ratings and notes. */
   deleteList(listId: string): void {
     const index = this.fontLists.findIndex((list) => list.id === listId);
     if (index < 0) return;
@@ -183,14 +220,14 @@ export class UserData {
   // --- Kept fonts ----------------------------------------------------
 
   /**
-   * Ids of the fonts the user holds on to: the liked ones, and those
-   * on a list. The font cache never evicts them.
+   * Ids of the fonts the user holds on to: those with a high rating,
+   * and those on a list. The font cache never evicts them.
    */
   kept(): Set<string> {
     const kept = new Set(this.fontLists.flatMap((list) => list.fonts));
 
-    for (const [fontId, verdict] of this.verdicts) {
-      if (verdict === "liked") kept.add(fontId);
+    for (const [fontId, rating] of this.ratings) {
+      if (isHighRating(rating)) kept.add(fontId);
     }
 
     return kept;
@@ -199,18 +236,18 @@ export class UserData {
   // --- Internals -----------------------------------------------------
 
   /** Take whatever is well-formed out of a parsed document. */
-  private adopt(document: unknown): void {
-    if (!isRecord(document)) return;
+  private adopt(document: Record<string, unknown>): void {
+    const readRating =
+      document.version === VERDICT_VERSION ? ratingOfVerdict : ratingOf;
 
     if (isRecord(document.fonts)) {
       for (const [fontId, entry] of Object.entries(document.fonts)) {
         if (!isRecord(entry)) continue;
 
-        const { verdict, note } = entry;
+        const rating = readRating(entry);
+        const { note } = entry;
 
-        if (verdict === "liked" || verdict === "disliked") {
-          this.verdicts.set(fontId, verdict);
-        }
+        if (rating) this.ratings.set(fontId, rating);
         if (typeof note === "string" && note) this.notes.set(fontId, note);
       }
     }
@@ -237,7 +274,7 @@ export class UserData {
   private serialize(): string {
     const fonts: UserDataDocument["fonts"] = {};
 
-    for (const [fontId, verdict] of this.verdicts) fonts[fontId] = { verdict };
+    for (const [fontId, rating] of this.ratings) fonts[fontId] = { rating };
     for (const [fontId, note] of this.notes) {
       fonts[fontId] = { ...fonts[fontId], note };
     }
@@ -251,10 +288,14 @@ export class UserData {
     return JSON.stringify(document);
   }
 
-  /** Notify, and queue one save for all changes of this tick. */
+  /** Notify, and save. */
   private changed(): void {
     this.changes.emit();
+    this.save();
+  }
 
+  /** Queue one save for all changes of this tick. */
+  private save(): void {
     if (this.dirty) return;
     this.dirty = true;
 
@@ -272,6 +313,25 @@ export class UserData {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Whether a document's version is one from before today's shape. */
+function isOlder(version: unknown): boolean {
+  return typeof version === "number" && version < DOCUMENT_VERSION;
+}
+
+/** The rating a stored font entry holds; 0 when it has none. */
+function ratingOf(entry: Record<string, unknown>): Rating {
+  return RATINGS.find((rating) => rating === entry.rating) ?? 0;
+}
+
+/** The rating an entry gets for the verdict it held; 0 without one. */
+function ratingOfVerdict(entry: Record<string, unknown>): Rating {
+  const { verdict } = entry;
+
+  return typeof verdict === "string" && Object.hasOwn(VERDICT_RATINGS, verdict)
+    ? VERDICT_RATINGS[verdict]
+    : 0;
 }
 
 /** Short random id; `crypto.randomUUID` needs a secure context. */
