@@ -1,6 +1,8 @@
 <!--
 @component
-Inspect mode: the stage, and the panel of knobs as its inspector.
+Specimen, Versus and Glyphs: the stage, and the panel of the open mode
+as its inspector. One view for the three, so a switch between them
+keeps every element.
 -->
 <script lang="ts">
   import type { Fonts } from "../fonts/fonts.svelte";

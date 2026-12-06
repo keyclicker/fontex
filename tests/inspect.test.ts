@@ -15,6 +15,7 @@ import {
   axisKey,
   DEFAULT_FONT_ID,
   FONT_KEY,
+  type InspectMode,
   type InspectState,
   InspectStore,
   PANEL_LIMITS,
@@ -52,6 +53,14 @@ const LATO = family("google", "Lato", {
 
 const BROKEN = family("google", "Broken");
 
+/** The mode on screen of each store, as the shell holds it in the app. */
+const screens = new WeakMap<InspectStore, { mode: InspectMode | null }>();
+
+/** Show a store in a mode, or in none for `null`. */
+function show(store: InspectStore, mode: InspectMode | null): void {
+  screens.get(store)!.mode = mode;
+}
+
 /** A source whose loads wait until the test lets them through. */
 class GatedSource extends FakeSource {
   private open = (): void => {};
@@ -72,8 +81,9 @@ class GatedSource extends FakeSource {
 const noStorage = { read: async () => null, write: async () => {} };
 
 /**
- * A store over the fixture families, with `saved` as its past. The
- * default font is in once it returns; Google's wait for `release()`.
+ * A store over the fixture families, with `saved` as its past, shown
+ * in Specimen. The default font is in once it returns; Google's wait
+ * for `release()`.
  */
 async function openStore(
   saved: InspectState | null = null,
@@ -92,7 +102,9 @@ async function openStore(
     memory,
   });
 
-  const store = new InspectStore(fonts, saved);
+  const screen = { mode: "specimen" as InspectMode | null };
+  const store = new InspectStore(fonts, saved, () => screen.mode);
+  screens.set(store, screen);
   await settle();
 
   return { store, google, registry, memory };
@@ -243,11 +255,12 @@ describe("InspectStore", () => {
     expect(store.visible).toEqual(["a"]);
     expect(store.axisTags).toEqual(["opsz", "wght"]);
 
+    show(store, "versus");
     store.setCompare("overlay");
     store.setOverlay("difference");
 
     expect(store.visible).toEqual(["a", "b"]);
-    expect(store.view).toBe("difference");
+    expect(store.layout).toBe("difference");
   });
 
   it("rounds and clamps the panel width", async () => {
@@ -258,6 +271,62 @@ describe("InspectStore", () => {
 
     store.setPanelWidth(10_000);
     expect(store.state.panelWidth).toBe(PANEL_LIMITS.max);
+  });
+});
+
+describe("InspectStore in each mode", () => {
+  it("shows one variant in Specimen, A first", async () => {
+    const store = await freshStore();
+
+    expect(store.mode).toBe("specimen");
+    expect(store.comparing).toBe(false);
+    expect(store.layout).toBe("single");
+    expect(store.alone).toBe("a");
+
+    store.setSpecimen("b");
+    expect(store.visible).toEqual(["b"]);
+    expect(store.alone).toBe("b");
+  });
+
+  it("shows A and B in Versus and in Glyphs, split first", async () => {
+    const store = await freshStore();
+
+    for (const mode of ["versus", "glyphs"] as const) {
+      show(store, mode);
+
+      expect(store.comparing).toBe(true);
+      expect(store.visible).toEqual(["a", "b"]);
+      expect(store.layout).toBe("split");
+    }
+  });
+
+  it("keeps what is selected through a change of mode", async () => {
+    const store = await freshStore();
+
+    store.setLinked(FONT_KEY, false);
+    await store.pickFont("b", LITERATA.id);
+    store.setSize("a", 40);
+    store.setText("Hamburgefonstiv");
+
+    const before = JSON.stringify(store.state);
+
+    for (const mode of ["versus", "glyphs", "specimen"] as const) {
+      show(store, mode);
+
+      expect(JSON.stringify(store.state)).toBe(before);
+      expect(store.font("b")?.id).toBe(LITERATA.id);
+    }
+  });
+
+  it("shows nothing while another mode is on screen", async () => {
+    const store = await freshStore();
+    show(store, null);
+
+    expect(store.visible).toEqual([]);
+    expect(store.axisTags).toEqual([]);
+
+    // A and B stay claimed: they come back as they were
+    expect(store.font("a")?.id).toBe(DEFAULT_FONT_ID);
   });
 });
 
@@ -278,7 +347,7 @@ describe("InspectStore from the keyboard", () => {
     const store = await freshStore();
 
     // Literata's weight starts at 200, Inter's at 100
-    store.setCompare("split");
+    show(store, "versus");
     store.setLinked(FONT_KEY, false);
     await store.pickFont("b", LITERATA.id);
 
@@ -294,7 +363,7 @@ describe("InspectStore from the keyboard", () => {
   it("nudges each variant on screen, keeping their difference", async () => {
     const store = await freshStore();
 
-    store.setCompare("split");
+    show(store, "versus");
     store.setLinked(SIZE_KEY, false);
     store.setSize("b", 40);
 
@@ -341,41 +410,52 @@ describe("InspectStore from the keyboard", () => {
   it("shows one variant alone over an overlay, then the overlay", async () => {
     const store = await freshStore();
 
+    show(store, "glyphs");
     store.setCompare("overlay");
     store.setOverlay("difference");
 
     store.toggleSolo("a");
-    expect(store.view).toBe("solo");
-    expect(store.solo).toBe("a");
+    expect(store.layout).toBe("solo");
+    expect(store.alone).toBe("a");
 
     store.toggleSolo("b");
-    expect(store.solo).toBe("b");
+    expect(store.alone).toBe("b");
 
     store.toggleSolo("b");
-    expect(store.view).toBe("difference");
+    expect(store.layout).toBe("difference");
   });
 
   it("shows nobody alone outside an overlay, or once it changes", async () => {
     const store = await freshStore();
 
-    store.setCompare("split");
+    show(store, "versus");
     store.toggleSolo("a");
-    expect(store.view).toBe("split");
+    expect(store.layout).toBe("split");
 
     store.setCompare("overlay");
     store.toggleSolo("b");
     store.setOverlay("tint");
-    expect(store.view).toBe("tint");
+    expect(store.layout).toBe("tint");
 
     store.toggleSolo("b");
-    store.setCompare("off");
+    store.setCompare("split");
     expect(store.solo).toBeNull();
+
+    // Specimen shows its own variant, an overlay's solo aside
+    store.setCompare("overlay");
+    store.toggleSolo("b");
+    show(store, "specimen");
+    store.toggleSolo("a");
+
+    expect(store.layout).toBe("single");
+    expect(store.alone).toBe("a");
+    expect(store.solo).toBe("b");
   });
 
   it("swaps everything A and B are set to", async () => {
     const store = await freshStore();
 
-    store.setCompare("split");
+    show(store, "versus");
     store.setLinked(FONT_KEY, false);
     store.setLinked(SIZE_KEY, false);
 
@@ -394,7 +474,7 @@ describe("InspectStore from the keyboard", () => {
 
     expect(store.swappable).toBe(false);
 
-    store.setCompare("split");
+    show(store, "versus");
     expect(store.swappable).toBe(true);
 
     store.setLinked(FONT_KEY, false);
@@ -413,9 +493,9 @@ describe("InspectStore from the keyboard", () => {
   it("gives B a font knob of its own", async () => {
     const store = await freshStore();
 
+    store.setLinked(FONT_KEY, true);
     store.separateFont();
 
-    expect(store.state.compare).toBe("split");
     expect(store.isLinked(FONT_KEY)).toBe(false);
   });
 });
@@ -558,12 +638,13 @@ describe("InspectStore loading fonts", () => {
     expect(memory.holds(BROKEN.id)).toBe(false);
   });
 
-  it("opens a font as B with the comparison on", async () => {
+  it("opens a font as B alone, the font knob linked or not", async () => {
     const store = await freshStore();
 
+    store.setLinked(FONT_KEY, true);
     await store.openFont("b", LATO.id);
 
-    expect(store.comparing).toBe(true);
+    expect(store.isLinked(FONT_KEY)).toBe(false);
     expect(store.state.variants.a.fontId).toBe(DEFAULT_FONT_ID);
     expect(store.state.variants.b.fontId).toBe(LATO.id);
   });
@@ -720,7 +801,7 @@ describe("InspectStore features", () => {
 
   it("keeps the choices through a change of font, a swap and a reload", async () => {
     const saved = await savedAfter(async (store) => {
-      store.setCompare("split");
+      show(store, "versus");
       store.setLinked(FONT_KEY, false);
       store.setFeature("a", "onum", true);
 
@@ -769,19 +850,11 @@ describe("InspectStore instances", () => {
   });
 });
 
-describe("InspectStore content", () => {
-  it("shows the text until asked for the characters, and remembers", async () => {
-    const saved = await savedAfter((store) => {
-      expect(store.state.content).toBe("text");
+describe("InspectStore characters", () => {
+  it("remembers the character filter", async () => {
+    const saved = await savedAfter((store) => store.setCharacters("only-b"));
 
-      store.setContent("characters");
-      store.setCharacters("only-b");
-    });
-
-    expect(saved).toMatchObject({
-      content: "characters",
-      characters: "only-b",
-    });
+    expect(saved.characters).toBe("only-b");
   });
 
   it("filters the characters only while A and B differ", async () => {
@@ -792,8 +865,8 @@ describe("InspectStore content", () => {
     expect(store.filtersCharacters).toBe(false);
     expect(store.characterFilter).toBe("all");
 
-    // Split on one font: still one face
-    store.setCompare("split");
+    // A and B on one font: still one face
+    show(store, "glyphs");
     expect(store.characterFilter).toBe("all");
 
     store.setLinked(FONT_KEY, false);
@@ -801,7 +874,7 @@ describe("InspectStore content", () => {
     expect(store.filtersCharacters).toBe(true);
     expect(store.characterFilter).toBe("both");
 
-    store.setCompare("off");
+    show(store, "specimen");
     expect(store.characterFilter).toBe("all");
   });
 
@@ -845,6 +918,7 @@ describe("InspectStore alignment and size matching", () => {
       fontInfo({ metrics: { ...metrics, xHeight: 500, capHeight: 700 } }),
     );
 
+    show(store, "versus");
     await store.openFont("b", LITERATA.id);
 
     store.info("a");
@@ -861,14 +935,18 @@ describe("InspectStore alignment and size matching", () => {
     expect(store.state.match).toBe("off");
   });
 
-  it("aligns only while A and B both show", async () => {
+  it("aligns only the text of Versus", async () => {
     const store = await freshStore();
     store.setAlign("words");
 
     expect(store.alignment).toBe("natural");
 
+    show(store, "versus");
     store.setCompare("overlay");
     expect(store.alignment).toBe("words");
+
+    show(store, "glyphs");
+    expect(store.alignment).toBe("natural");
   });
 
   it("sets B at the size where the chosen height equals A's", async () => {
@@ -889,14 +967,18 @@ describe("InspectStore alignment and size matching", () => {
   it("matches nothing while B is off the stage", async () => {
     const store = await comparing();
     store.setMatch("x-height");
-    store.setCompare("off");
+    show(store, "specimen");
 
     expect(store.size("b")).toBe(28);
+
+    // Glyphs sets the characters at the matched size too
+    show(store, "glyphs");
+    expect(store.size("b")).not.toBe(28);
   });
 
   it("keeps the sizes set when a font states no such height", async () => {
     const store = await freshStore();
-    store.setCompare("split");
+    show(store, "versus");
     store.setMatch("x-height");
 
     store.info("a");
@@ -1063,7 +1145,7 @@ describe("InspectStore font information", () => {
 
     expect(store.faces).toEqual(["a"]);
 
-    store.setCompare("split");
+    show(store, "versus");
     expect(store.faces).toEqual(["a"]);
 
     // Another weight of a variable font is the same face

@@ -15,7 +15,7 @@ import { InspectStore, loadInspectState } from "./inspect/inspect.svelte";
 import { LibraryStore } from "./library/library.svelte";
 import { Shell } from "./shell/shell.svelte";
 
-// How long the first paint waits for the fonts saved in Inspect. A
+// How long the first paint waits for the saved fonts A and B. A
 // web font is back well within it; system fonts take longer to list
 // and then swap in under the loading mark.
 const RESTORE_GRACE_MS = 600;
@@ -25,7 +25,11 @@ async function main(): Promise<void> {
   const shell = new Shell();
 
   const fonts = await Fonts.open();
-  const inspect = new InspectStore(fonts, loadInspectState());
+  const inspect = new InspectStore(
+    fonts,
+    loadInspectState(),
+    () => shell.inspectMode,
+  );
   const library = new LibraryStore(fonts);
 
   const grace = new Promise((done) => setTimeout(done, RESTORE_GRACE_MS));

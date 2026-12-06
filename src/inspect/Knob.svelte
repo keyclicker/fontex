@@ -1,8 +1,9 @@
 <!--
 @component
 One knob row: a title, a link toggle while comparing, and a lane per
-variant, or a single shared lane while the knob is linked. A `note`
-under a lane says what the value can't deliver.
+variant, or a single shared lane while the knob is linked. Specimen
+has one lane, for its variant. A `note` under a lane says what the
+value can't deliver.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
@@ -38,8 +39,9 @@ under a lane says what the value can't deliver.
   const linked = $derived(store.isLinked(key));
   const split = $derived(store.comparing && !linked);
 
-  // A shared lane edits through A; the store mirrors it onto B
-  const lanes = $derived(split ? VARIANT_IDS : VARIANT_IDS.slice(0, 1));
+  // A shared lane edits through the first variant on screen; the store
+  // mirrors it onto the other
+  const lanes = $derived(split ? VARIANT_IDS : store.visible.slice(0, 1));
 </script>
 
 <div class="knob">
@@ -58,27 +60,29 @@ under a lane says what the value can't deliver.
     {/if}
   </div>
 
-  {#each lanes as id (id)}
-    <div class="lane" data-variant={split ? id : undefined}>
-      {#if store.comparing}
-        <VariantBadge variant={split ? id : "ab"} />
-      {/if}
+  <div class="lanes">
+    {#each lanes as id (id)}
+      <div class="lane" data-variant={split ? id : undefined}>
+        {#if store.comparing}
+          <VariantBadge variant={split ? id : "ab"} />
+        {/if}
 
-      {@render lane(id, split ? `${title}, ${id.toUpperCase()}` : title)}
-    </div>
+        {@render lane(id, split ? `${title}, ${id.toUpperCase()}` : title)}
+      </div>
 
-    <!-- A shared lane speaks for every variant on screen -->
-    {#each split ? [id] : store.visible as noted (noted)}
-      {@const text = note?.(noted)}
+      <!-- A shared lane speaks for every variant on screen -->
+      {#each split ? [id] : store.visible as noted (noted)}
+        {@const text = note?.(noted)}
 
-      {#if text}
-        <p class="note">
-          {#if store.comparing && !split}{noted.toUpperCase()}:{/if}
-          {text}
-        </p>
-      {/if}
+        {#if text}
+          <p class="note">
+            {#if store.comparing && !split}{noted.toUpperCase()}:{/if}
+            {text}
+          </p>
+        {/if}
+      {/each}
     {/each}
-  {/each}
+  </div>
 </div>
 
 <style>
@@ -101,6 +105,13 @@ under a lane says what the value can't deliver.
     color: var(--ink-muted);
     font-size: var(--text-sm);
     font-weight: var(--weight-medium);
+  }
+
+  /* Spaced as every other stack of controls in the panel */
+  .lanes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--stack-gap);
   }
 
   .lane {

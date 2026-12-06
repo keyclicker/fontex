@@ -41,11 +41,13 @@ row opens that font's lists here.
     shell: Shell;
     store: LibraryStore;
     fonts: Fonts;
-    /** Show a family in Inspect, as variant A or B. */
-    oninspect: (familyId: string, variant: VariantId) => void;
+    /** Show a family on its own, in Specimen. */
+    onopen: (familyId: string) => void;
+    /** Hold a family against the other variant, in Versus. */
+    oncompare: (familyId: string, variant: VariantId) => void;
   }
 
-  let { shell, store, fonts, oninspect }: Props = $props();
+  let { shell, store, fonts, onopen, oncompare }: Props = $props();
 
   const SYSTEM = "system";
   const USER = "user";
@@ -71,7 +73,7 @@ row opens that font's lists here.
         title: "No fonts of your own yet",
         text:
           "Drop a font file on the window, or load a file or a URL in " +
-          "Inspect. Files last for the session; URLs come back.",
+          "Specimen. Files last for the session; URLs come back.",
       };
     }
 
@@ -123,7 +125,7 @@ row opens that font's lists here.
   const rows = {
     onlists: (family: Family, anchor: HTMLElement) =>
       (menu = { family, anchor }),
-    onopen: (family: Family) => oninspect(family.id, "a"),
+    onopen: (family: Family) => onopen(family.id),
   };
 </script>
 
@@ -153,7 +155,7 @@ row opens that font's lists here.
           {store}
           {fonts}
           family={store.selected}
-          oninspect={(variant) => oninspect(store.selected!.id, variant)}
+          oncompare={(variant) => oncompare(store.selected!.id, variant)}
         />
       {:else}
         <Empty

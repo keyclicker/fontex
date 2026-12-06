@@ -2,7 +2,7 @@
 @component
 The Library detail pane: one family up close. A specimen, what is
 known about it, the user's rating, note and lists, and the way into
-Inspect.
+Versus.
 -->
 <script lang="ts">
   import { drawnStyle, type Family, styleName } from "../catalog";
@@ -12,7 +12,7 @@ Inspect.
   import Button from "../ui/Button.svelte";
   import FontSample from "../ui/FontSample.svelte";
   import IconButton from "../ui/IconButton.svelte";
-  import { IconInspect, IconPin } from "../ui/icons";
+  import { IconPin, IconVersus } from "../ui/icons";
   import PanelSection from "../ui/PanelSection.svelte";
   import Stars from "../ui/Stars.svelte";
   import Tag from "../ui/Tag.svelte";
@@ -28,11 +28,11 @@ Inspect.
     store: LibraryStore;
     fonts: Fonts;
     family: Family;
-    /** Show the family in Inspect, as variant A or B. */
-    oninspect: (variant: VariantId) => void;
+    /** Hold the family against the other variant, in Versus. */
+    oncompare: (variant: VariantId) => void;
   }
 
-  let { store, fonts, family, oninspect }: Props = $props();
+  let { store, fonts, family, oncompare }: Props = $props();
 
   /** Open state and toggle of the section saved under `id`. */
   const section = (id: string) => ({
@@ -123,22 +123,22 @@ Inspect.
     {#if family.axes?.length}<Tag tone="accent">Variable</Tag>{/if}
   </div>
 
-  <div class="inspect">
+  <div class="compare">
     <Button
-      icon={IconInspect}
-      hint="Open in Inspect as A"
-      keys={shortcut("library.inspect-a")}
-      onclick={() => oninspect("a")}
+      icon={IconVersus}
+      hint="Open in Versus as A"
+      keys={shortcut("library.versus-a")}
+      onclick={() => oncompare("a")}
     >
-      Inspect as A
+      Compare as A
     </Button>
     <Button
-      icon={IconInspect}
-      hint="Open in Inspect as B, beside A"
-      keys={shortcut("library.inspect-b")}
-      onclick={() => oninspect("b")}
+      icon={IconVersus}
+      hint="Open in Versus as B"
+      keys={shortcut("library.versus-b")}
+      onclick={() => oncompare("b")}
     >
-      Inspect as B
+      Compare as B
     </Button>
   </div>
 </header>
@@ -225,13 +225,13 @@ Inspect.
   }
 
   .tags,
-  .inspect {
+  .compare {
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-sm);
   }
 
-  .inspect {
+  .compare {
     margin-top: var(--space-xs);
   }
 

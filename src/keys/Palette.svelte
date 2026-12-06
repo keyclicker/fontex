@@ -16,7 +16,7 @@ right now is listed dimmed.
   import { type CommandId, KEYMAP, shortcut } from "./commands";
   import { fuzzyScore } from "./fuzzy";
   import type { Identified } from "./keymap";
-  import { SCOPE_GROUPS } from "./scopes";
+  import { groupOf } from "./scopes";
 
   interface Props {
     app: App;
@@ -51,8 +51,7 @@ right now is listed dimmed.
     ),
   );
 
-  const scopeTitle = (entry: Entry): string | undefined =>
-    SCOPE_GROUPS.find(({ scope }) => scope === entry.scope)?.title;
+  const scopeTitle = (entry: Entry): string => groupOf(entry.scope).title;
 
   const runnable = (entry: Entry): boolean => entry.enabled?.(app) ?? true;
 

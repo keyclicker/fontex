@@ -1,13 +1,20 @@
 # Fontex
 
-Variable font explorer. Two modes, switched from the top bar:
+Variable font explorer. Four modes, switched from the top bar:
 
 - **Library**: the font catalog. Browse, rate, list and annotate
   2,000+ families, each drawn in its own font.
-- **Inspect**: one font up close. Text, weight, size and optical size
-  knobs, OpenType features to switch, the font's names and metrics,
-  and every character it covers. A second font, B, compares with A
-  split or overlaid.
+- **Specimen**: one font up close. Text, weight, size and optical
+  size knobs, OpenType features to switch, the font's names and
+  metrics.
+- **Versus**: font A against font B in running text, split or
+  overlaid, aligned and matched in size.
+- **Glyphs**: every character A and B cover, side by side or
+  overlaid, filtered by who has them.
+
+Specimen, Versus and Glyphs are three views of one state: the same
+fonts A and B, axis values, features, sample text and size. A switch
+between them changes the view, never what is selected.
 
 ```sh
 npm install
@@ -78,7 +85,7 @@ UI reaches a font.
 
 Text set in a family's font is drawn in that font or not at all: no
 system or default font stands in, for the text or for a character.
-Rows, pins, the specimen, the font picker and Inspect share one
+Rows, pins, the specimen, the font picker and the stage share one
 mechanism, in `src/catalog/marks.ts`.
 
 - **Marks**: every font stack ends in a mark font instead of the
@@ -113,11 +120,11 @@ they share in `eviction.ts`.
 | System fonts | `localStorage`            | One record per family       |
 
 - **In use is never released.** A view claims the families it shows:
-  A and B in Inspect, every row and the detail pane in the Library.
+  A and B in every mode, every row and the detail pane in the Library.
   Pinned families are claimed while pinned, in either mode.
   Past the bound the rest goes, least recently used first, a moment
   after the font that tipped it came in.
-- **Stored**: a family opened in Inspect, given three stars or more,
+- **Stored**: a family put on A or B, given three stars or more,
   or put on a list. The Latin files come with it; a file for another
   script is added once a sample needs it. A row scrolled past stores
   nothing.
@@ -258,7 +265,8 @@ selected font.
   once it holds still for a moment, each fetches its new style.
 - **List**: virtualized. The selected row is kept in view. A row
   shows its stars, a list and a pin button; a note shows as an icon.
-  A double click opens the family as variant A, like `A`.
+  A double click or `Enter` opens the family as variant A, in
+  Specimen.
 - **Pinned**: `P` or the pin button puts a family in a strip above
   the list; its row stays where it was, marked. The strip ignores the
   search and the filters, draws like the rows, and scrolls past 40%
@@ -271,10 +279,24 @@ selected font.
   the selected family out of the list, as in `Unrated`, the selection
   moves to the row that took its place.
 - **Detail pane**: the rating, pin, specimen, facts, the note, list
-  membership, and `Inspect as A` / `Inspect as B`. B turns the
-  comparison on. It is the Library's inspector; see [Shell](#shell).
+  membership, and `Compare as A` / `Compare as B`, like `A` and `B`:
+  the family goes onto that side, in Versus. It is the Library's
+  inspector; see [Shell](#shell).
 
-## Inspect
+## Specimen, Versus and Glyphs
+
+One store, `InspectStore` in `src/inspect/`, holds A and B; the mode
+on screen says what its getters show. The three modes share one view,
+so a switch keeps every element: no font loads again, nothing
+flashes.
+
+- **Specimen** shows one variant, A unless `X` (or a click on B's
+  label above the text) picks B; `Z` goes back. Its panel: `Font`,
+  `Sample`, `Style`, `Features` and `About`, for that variant alone.
+- **Versus** shows A and B: `Font`, `Compare`, `Align`, `Sample`,
+  `Style`, a `Features` section each, `About`.
+- **Glyphs** shows their characters: `Font`, `Compare`, `Align` (size
+  matching only), `Style`, a `Features` section each.
 
 - **Rendering**: the sample is plain DOM text in the real font. No
   canvas, transforms or forced smoothing, and none of the UI's own
@@ -284,13 +306,15 @@ selected font.
   text is written in that frame too.
 - **A/B**: each knob holds a value per variant. The link button on a
   knob shares one value; unlinked, the knob splits into two lanes.
+  Specimen shows its variant's lane alone, without the button; a
+  linked value still holds for both.
 - **Font picker**: type to search the whole catalog; arrows, Enter
   and Escape work. Recent families come first, then those with three
   stars or more, best first; one- and two-star families come last.
   The font loads, then lands on A, B or both, as the knob is
   linked. A and B come back after a reload; one whose family can't
   be had goes to the default.
-- **Default**: a fresh Inspect shows the curated Inter. The first
+- **Default**: a fresh start shows the curated Inter. The first
   time it comes over the network, then from the font cache.
 - **No font yet**: a variant's text is drawn in its own font or not
   at all; see [Real fonts only](#real-fonts-only). A family on its
@@ -299,17 +323,19 @@ selected font.
 - **Static families**: the weight knob snaps to the weights the
   family has, italic is a switch. Nothing is synthesized; a missing
   style is named under the knob.
-- **Split**: `Columns` puts A left of B, `Rows` puts A above B. A
-  stage under 720px wide shows rows either way. Column A is a whole
-  number of pixels wide, so both sides rasterize alike.
+- **Split**: `Columns` puts A left of B, `Rows` puts A above B; `C`
+  flips between them. A stage under 720px wide shows rows either
+  way. Column A is a whole number of pixels wide, so both sides
+  rasterize alike.
 - **Overlay**: `Tint` and `Difference` blend the two layers, which may
   cost subpixel antialiasing.
-- **Alone**: in either overlay, `Z` shows A alone and `X` B alone,
-  untouched: native text, no blending. The key of the one showing
-  brings the overlay back; so do the A and B labels above the text.
-  Side by side in a split there is nothing to flip in place, so the
-  keys do nothing there. For a quick look: it isn't saved.
-- **Align**: while A and B both show, their text can be laid out
+- **Alone**: in either overlay of Versus or Glyphs, `Z` shows A alone
+  and `X` B alone, untouched: native text, no blending. The key of the
+  one showing brings the overlay back; so do the A and B labels above
+  the text. Side by side in a split there is nothing to flip in place,
+  so the keys do nothing there. For a quick look, like Specimen's
+  variant: neither is saved.
+- **Align**: in Versus, the text of A and B can be laid out
   together. `Lines`: a line holds the same words in both, each font
   spacing them its own way. `Words`: a word starts at the same place
   in both. `Letters`: a character sits in the same slot in both,
@@ -335,10 +361,8 @@ selected font.
 - **Panel**: on the right, the mode's inspector; see [Shell](#shell).
   Drag the line beside it to resize (arrow keys work too). Sections
   collapse; `Features` and `About` start collapsed, with a summary in
-  the header. A control never changes what is above it: `Align`
-  comes after `Sample` and shows while A and B both do; with the
-  characters on stage its alignment stays in place, faded, and says
-  why, while size matching still works.
+  the header. `Font` leads in every mode. A control never changes
+  what is above it.
 - **Features**: the font's OpenType features, grouped: ligatures,
   figures, case, stylistic sets, character variants, alternates,
   other. A switch shows whether a feature is applied; it takes the
@@ -353,7 +377,7 @@ selected font.
   and `win`, heights, widths, classes, counts and axes, in font
   units. Two different fonts stand side by side. A named instance
   moves the axis knobs to it.
-- **Characters**: the stage shows every character the fonts cover in
+- **Characters**: Glyphs shows every character the fonts cover in
   place of the text, by Unicode block, in the variants' settings.
   Hairlines grid the cells, and each block's name heads its grid.
   A cell draws the character once per variant above its code point:
@@ -403,7 +427,9 @@ keymap, and `npm test` fails when they are out of step.
 | Keys | What |
 | --- | --- |
 | `Q` | Open Library |
-| `W` | Open Inspect |
+| `W` | Open Specimen |
+| `E` | Open Versus |
+| `R` | Open Glyphs |
 | `Shift+I` | Show or hide the inspector |
 | `Shift+T` | Switch between the light and dark theme |
 | `Ctrl+K` | Find a command |
@@ -428,8 +454,9 @@ keymap, and `npm test` fails when they are out of step.
 | `0` | Clear the font's rating |
 | `N` | Edit the note |
 | `L` | Add the font to a list |
-| `A` | Inspect the font as A |
-| `B` | Inspect the font as B |
+| `Enter` | Open the font in Specimen |
+| `A` | Compare the font as A, in Versus |
+| `B` | Compare the font as B, in Versus |
 | `P` | Pin the font, or unpin it |
 | `Shift+P` | Unpin every font |
 | `V` | Variable fonts only, on or off |
@@ -442,31 +469,13 @@ keymap, and `npm test` fails when they are out of step.
 | `=` | Preview bolder |
 | `I` | Preview in italic, on or off |
 
-**Inspect**
+**Specimen, Versus and Glyphs**
 
 | Keys | What |
 | --- | --- |
-| `S` | Split view, on or off |
-| `C` | Split into columns |
-| `R` | Split into rows |
-| `O` | Overlay, on or off |
-| `T` | Overlay as tint |
-| `D` | Overlay as difference |
-| `Z` | A alone, or the overlay again |
-| `X` | B alone, or the overlay again |
-| `Shift+X` | Swap A and B |
-| `1` | Align naturally, each on its own |
-| `2` | Align by lines |
-| `3` | Align by words |
-| `4` | Align by letters |
-| `M` | Match B's size to A: off, x-height, cap height |
 | `A` | Pick the font of A |
 | `B` | Pick the font of B |
-| `E` | Edit the sample text |
-| `G` | Show the characters, or the text |
-| `Shift+G` | Filter the characters: all, both, only A, only B |
-| `Shift+F` | Find a feature of A's font |
-| `I` | About the font, open or closed |
+| `Shift+F` | Find a feature |
 | `[` | Size down |
 | `]` | Size up |
 | `Shift+[` | Size down by 10 |
@@ -476,18 +485,62 @@ keymap, and `npm test` fails when they are out of step.
 | `Shift+-` | Weight down by 100 |
 | `Shift+=` | Weight up by 100 |
 
+**Specimen**
+
+| Keys | What |
+| --- | --- |
+| `Z` | Show A |
+| `X` | Show B |
+
+**Specimen and Versus**
+
+| Keys | What |
+| --- | --- |
+| `Shift+E` | Edit the sample text |
+| `I` | About the font, open or closed |
+
+**Versus and Glyphs**
+
+| Keys | What |
+| --- | --- |
+| `S` | Split A and B |
+| `C` | Split into columns or rows |
+| `O` | Overlay A and B |
+| `T` | Overlay as tint |
+| `D` | Overlay as difference |
+| `Z` | A alone, or the overlay again |
+| `X` | B alone, or the overlay again |
+| `Shift+X` | Swap A and B |
+| `M` | Match B's size to A: off, x-height, cap height |
+
+**Versus**
+
+| Keys | What |
+| --- | --- |
+| `1` | Align naturally, each on its own |
+| `2` | Align by lines |
+| `3` | Align by words |
+| `4` | Align by letters |
+
+**Glyphs**
+
+| Keys | What |
+| --- | --- |
+| `Shift+G` | Filter the characters: all, both, only A, only B |
+
 <!-- shortcuts:end -->
 
 ## Shell
 
-- The mode is the route, `#/library` or `#/inspect`, and comes back
-  after a reload. So do the theme and whether the inspector shows. An
-  unknown route, such as an old `#/compare`, opens the last mode.
+- The mode is the route, `#/library`, `#/specimen`, `#/versus` or
+  `#/glyphs`, and comes back after a reload. So do the theme and
+  whether the inspector shows. An unknown route, such as an old
+  `#/inspect`, opens the last mode.
 - **Inspector**: the pane on the right of a mode, holding the
-  settings of what it has open: the knob panel in Inspect, the detail
-  pane in the Library. One button in the top bar and one key,
-  `Shift+I`, hide and show it in every mode; hidden, its room goes to
-  the content. A command that needs a control inside it shows it.
+  settings of what it has open: the panel of A and B in Specimen,
+  Versus and Glyphs, the detail pane in the Library. One button in
+  the top bar and one key, `Shift+I`, hide and show it in every mode;
+  hidden, its room goes to the content. A command that needs a control inside it shows it.
 - Made for a desktop window, 800px wide or more.
 - Saved view state is versioned per store (`src/persist.ts`). A shape
   change bumps the version; the old state is dropped, not migrated.
@@ -515,7 +568,7 @@ keymap, and `npm test` fails when they are out of step.
 - **After a clear**, a family that was on screen stays loaded, and is
   stored again only when it next loads from the network. Kept
   families download again when they are opened, not by themselves.
-- **A first run offline** has nothing to show in Inspect: the
+- **A first run offline** has nothing to show on A and B: the
   default font isn't stored yet. A system font, a file or a reload
   once the network is back gets past it.
 - **The browser owns the disk**: under storage pressure it may drop
@@ -567,7 +620,8 @@ HarfBuzz, kerning included, from a pinned Jost and writes the path to
 | `core/`            | Font core: the Rust crate and its tests   |
 | `src/core/`        | Font core: `readFont` and its types       |
 | `src/library/`     | Library mode: store, sidebar, list, pane  |
-| `src/inspect/`     | Inspect mode: store, panel, knobs, stage, |
+| `src/inspect/`     | Specimen, Versus, Glyphs: the A/B store,  |
+|                    | panel, knobs, stage, character grid,      |
 |                    | alignment (`align.ts`, `fit.ts`)          |
 | `src/persist.ts`   | Versioned state in `localStorage`         |
 | `scripts/`         | Snapshot writers, wordmark, font core     |

@@ -11,7 +11,7 @@
  * const { family: css, state } = catalog.preview(family);
  * row.style.fontFamily = fontStack(css, state);
  *
- * // The Inspect stage
+ * // The stage of Specimen, Versus and Glyphs
  * const font = await catalog.load(family.id);
  * restyle(layer, fontCss(font, { wght: 500, opsz: 20 }));
  *

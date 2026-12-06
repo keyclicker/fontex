@@ -1,13 +1,14 @@
 <!--
 @component
-The stage: sample text as plain DOM text in the real font, one layer
-per variant. No canvas, transforms or forced smoothing, so glyphs
-rasterize exactly as they would on any page.
+The stage of Specimen, Versus and Glyphs: sample text as plain DOM
+text in the real font, one layer per variant. No canvas, transforms or
+forced smoothing, so glyphs rasterize exactly as they would on any
+page. Specimen shows one layer, Versus both.
 
-While A and B both show, the text can be aligned: cut into units that
-`Fit` keeps on shared lines and in shared slots; see `align.ts`.
+In Versus the text can be aligned: cut into units that `Fit` keeps on
+shared lines and in shared slots; see `align.ts`.
 
-In place of the text it can show every character the fonts cover; see
+Glyphs shows every character the fonts cover in place of the text; see
 `Characters`. Text is drawn in its variant's font or not at all: a
 font on its way holds the text's place with a quiet band, a character
 the font lacks shows as missing. With no font to show, the stage says
@@ -39,8 +40,9 @@ why.
   let { store }: Props = $props();
 
   const text = $derived(store.state.text);
-  // A label shows its variant alone in any overlay
-  const overlaid = $derived(store.state.compare === "overlay");
+
+  // A label shows its variant alone: in any overlay, and in Specimen
+  const flips = $derived(store.overlaid || store.mode === "specimen");
 
   // Each character once: what the fonts are asked for
   const chars = $derived([...new Set(text)].join(""));
@@ -162,11 +164,27 @@ why.
     b: shortcut("inspect.solo-b"),
   };
 
+  const SHOW_KEYS = {
+    a: shortcut("inspect.show-a"),
+    b: shortcut("inspect.show-b"),
+  };
+
+  /** The keys of a label: those that do what a click on it does. */
+  const flipKeys = $derived(store.comparing ? SOLO_KEYS : SHOW_KEYS);
+
   /** What a click on a variant's label does now. */
-  function soloHint(id: VariantId): string {
+  function flipHint(id: VariantId): string {
+    if (!store.comparing) return `Show ${id.toUpperCase()}`;
+
     return store.solo === id
       ? "Back to the overlay"
       : `${id.toUpperCase()} alone, as it renders`;
+  }
+
+  /** Show a variant by itself, or the overlay again. */
+  function flip(id: VariantId): void {
+    if (store.comparing) store.toggleSolo(id);
+    else store.setSpecimen(id);
   }
 
   // -------------------------------------------------------------------
@@ -182,7 +200,7 @@ why.
 
   $effect(() => {
     // What else moves a width: how the layers lie
-    void [store.view, store.state.split];
+    void [store.layout, store.state.split];
 
     const fonts = { a: fontStyle("a"), b: fontStyle("b") };
 
@@ -192,10 +210,10 @@ why.
 
 <main
   class="stage"
-  data-content={store.state.content}
-  data-view={store.view}
+  data-mode={store.mode}
+  data-layout={store.layout}
   data-split={store.state.split}
-  data-solo={store.solo}
+  data-alone={store.alone}
 >
   <header class="legend">
     {#each VARIANT_IDS as id (id)}
@@ -203,10 +221,10 @@ why.
         type="button"
         class="chip"
         data-variant={id}
-        disabled={!overlaid}
-        aria-pressed={overlaid && store.solo === id}
-        onclick={() => store.toggleSolo(id)}
-        {@attach overlaid ? tooltip(soloHint(id), SOLO_KEYS[id]) : undefined}
+        disabled={!flips}
+        aria-pressed={flips && store.alone === id}
+        onclick={() => flip(id)}
+        {@attach flips ? tooltip(flipHint(id), flipKeys[id]) : undefined}
       >
         <VariantBadge variant={id} />
 
@@ -218,22 +236,25 @@ why.
       </button>
     {/each}
 
-    {#if overlaid && SOLO_KEYS.a && SOLO_KEYS.b}
-      <span class="solo-keys" {@attach tooltip("A alone, B alone")}>
-        <Kbd key={SOLO_KEYS.a} />
-        <Kbd key={SOLO_KEYS.b} />
+    {#if flips && flipKeys.a && flipKeys.b}
+      <span
+        class="flip-keys"
+        {@attach tooltip(store.comparing ? "A alone, B alone" : "Show A, B")}
+      >
+        <Kbd key={flipKeys.a} />
+        <Kbd key={flipKeys.b} />
       </span>
     {/if}
   </header>
 
   <!--
-    Hidden, not removed, while the characters show: the layers are the
-    same elements when the text comes back. Svelte trims the white space
+    Hidden, not removed, in Glyphs: the layers are the same elements
+    when the text comes back. Svelte trims the white space
     around the blocks inside one; any left would show up in the sample.
   -->
   <div
     class="sheet"
-    hidden={store.state.content !== "text" || blank}
+    hidden={store.mode === "glyphs" || blank}
     {@attach fit.attach}
   >
     {#each VARIANT_IDS as id (id)}
@@ -300,7 +321,7 @@ why.
     <div class="status">
       <Empty icon={IconUnavailable} title="No font to show" text={failure} />
     </div>
-  {:else if store.state.content === "characters"}
+  {:else if store.mode === "glyphs"}
     <Characters {store} fontStyle={glyphStyle} />
   {/if}
 </main>
@@ -361,7 +382,7 @@ why.
     white-space: nowrap;
   }
 
-  .solo-keys {
+  .flip-keys {
     display: flex;
     gap: var(--space-xs);
     margin-left: auto;
@@ -527,35 +548,36 @@ why.
 
   /* --- Characters: the grid scrolls, the stage stands still ---------- */
 
-  .stage[data-content="characters"] {
+  .stage[data-mode="glyphs"] {
     overflow: hidden;
   }
 
-  /* --- Off ---------------------------------------------------------- */
+  /* --- Single: Specimen's variant, the other out of the layout ------ */
 
-  .stage[data-view="off"] :is(.layer, .chip)[data-variant="b"] {
+  .stage[data-layout="single"][data-alone="a"] .layer[data-variant="b"],
+  .stage[data-layout="single"][data-alone="b"] .layer[data-variant="a"] {
     display: none;
   }
 
   /* --- Split: rows -------------------------------------------------- */
 
-  .stage[data-view="split"] .sheet {
+  .stage[data-layout="split"] .sheet {
     align-content: stretch;
   }
 
-  .stage[data-view="split"] .layer {
+  .stage[data-layout="split"] .layer {
     grid-area: auto;
     padding-bottom: var(--space-3xl);
   }
 
-  .stage[data-view="split"] .layer[data-variant="b"] {
+  .stage[data-layout="split"] .layer[data-variant="b"] {
     border-top: var(--hairline) solid var(--stage-line);
   }
 
   /* --- Split: columns, in a stage wide enough for two --------------- */
 
   @container (width > 720px) {
-    .stage[data-content="text"][data-view="split"][data-split="columns"]
+    .stage[data-mode="versus"][data-layout="split"][data-split="columns"]
       :is(.legend, .sheet) {
       display: grid;
       padding: 0;
@@ -564,16 +586,17 @@ why.
       grid-template-columns: round(down, 50%, 1px) 1fr;
     }
 
-    .stage[data-content="text"][data-view="split"][data-split="columns"]
+    .stage[data-mode="versus"][data-layout="split"][data-split="columns"]
       .layer {
       padding-bottom: 96px;
     }
 
-    .stage[data-content="text"][data-view="split"][data-split="columns"] .chip {
+    .stage[data-mode="versus"][data-layout="split"][data-split="columns"]
+      .chip {
       padding-inline: var(--stage-gutter);
     }
 
-    .stage[data-content="text"][data-view="split"][data-split="columns"]
+    .stage[data-mode="versus"][data-layout="split"][data-split="columns"]
       :is(.layer, .chip)[data-variant="b"] {
       border-top: 0;
       border-left: var(--hairline) solid var(--stage-line);
@@ -582,35 +605,37 @@ why.
 
   /* --- Overlay: tint ------------------------------------------------ */
 
-  .stage[data-view="tint"] .layer[data-variant="a"] {
+  .stage[data-layout="tint"] .layer[data-variant="a"] {
     color: var(--variant-a);
   }
 
-  .stage[data-view="tint"] .layer[data-variant="b"] {
+  .stage[data-layout="tint"] .layer[data-variant="b"] {
     color: var(--variant-b);
     mix-blend-mode: var(--tint-blend);
   }
 
   /* --- Overlay: difference ------------------------------------------ */
 
-  .stage[data-view="difference"] {
+  .stage[data-layout="difference"] {
     --stage: var(--difference-stage);
     --stage-ink: var(--difference-ink);
     --stage-line: var(--difference-line);
   }
 
-  .stage[data-view="difference"] .layer[data-variant="b"] {
+  .stage[data-layout="difference"] .layer[data-variant="b"] {
     mix-blend-mode: difference;
   }
 
   /* --- One alone, in the overlay's place: native, no blending ------ */
 
-  .stage[data-view="solo"][data-solo="a"] .layer[data-variant="b"],
-  .stage[data-view="solo"][data-solo="b"] .layer[data-variant="a"] {
+  .stage[data-layout="solo"][data-alone="a"] .layer[data-variant="b"],
+  .stage[data-layout="solo"][data-alone="b"] .layer[data-variant="a"] {
     visibility: hidden;
   }
 
-  .stage[data-view="solo"] .chip[aria-pressed="false"] {
+  /* The label of the variant not shown, there to bring it */
+  .stage:is([data-layout="solo"], [data-layout="single"])
+    .chip[aria-pressed="false"] {
     opacity: 0.45;
   }
 </style>
