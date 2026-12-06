@@ -97,6 +97,14 @@ async function openLibrary() {
 const names = (families: Family[]): string[] =>
   families.map((found) => found.name);
 
+/** A Library listed A to Z: a test that isn't about the order. */
+async function openByName() {
+  const library = await openLibrary();
+  library.store.setSort("name");
+
+  return library;
+}
+
 describe("Fonts", () => {
   it("counts what each source lists", async () => {
     const { fonts } = await openLibrary();
@@ -132,12 +140,13 @@ describe("Fonts", () => {
 });
 
 describe("LibraryStore", () => {
-  it("starts on every font, by name", async () => {
+  it("starts on every font, the most used first, unranked last", async () => {
     const { store } = await openLibrary();
 
+    expect(store.state.sort).toBe("popularity");
     expect(names(store.results)).toEqual([
-      "Lato",
       "Lora",
+      "Lato",
       "Roboto Mono",
       "Ubuntu",
     ]);
@@ -186,7 +195,7 @@ describe("LibraryStore", () => {
   });
 
   it("combines a source, a rating and every kind of filter", async () => {
-    const { store, userData } = await openLibrary();
+    const { store, userData } = await openByName();
 
     userData.setRating("google:lato", 3);
     userData.setRating("google:lora", 5);
@@ -211,7 +220,7 @@ describe("LibraryStore", () => {
   });
 
   it("asks a static family for real weights, a variable one for range", async () => {
-    const { store } = await openLibrary();
+    const { store } = await openByName();
 
     store.setFilter("sources", ["google"]);
 
@@ -227,7 +236,7 @@ describe("LibraryStore", () => {
   });
 
   it("leaves out the families whose source doesn't say", async () => {
-    const { store } = await openLibrary();
+    const { store } = await openByName();
 
     store.setFilter("scripts", ["latin"]);
     expect(names(store.results)).toEqual(["Lato", "Lora", "Roboto Mono"]);
@@ -260,14 +269,14 @@ describe("LibraryStore", () => {
     expect(counts.italic.get("italic")).toBe(1);
   });
 
-  it("sorts by popularity, unranked families last", async () => {
+  it("sorts by name", async () => {
     const { store } = await openLibrary();
 
-    store.setSort("popularity");
+    store.setSort("name");
 
     expect(names(store.results)).toEqual([
-      "Lora",
       "Lato",
+      "Lora",
       "Roboto Mono",
       "Ubuntu",
     ]);
@@ -334,7 +343,7 @@ describe("LibraryStore", () => {
   });
 
   it("selects the next row when a rating takes its row away", async () => {
-    const { store } = await openLibrary();
+    const { store } = await openByName();
     const selected = (): string | undefined => store.selected?.name;
 
     store.setFilter("rating", { min: 0, max: 0 });
@@ -359,7 +368,7 @@ describe("LibraryStore", () => {
   });
 
   it("keeps the selection on a rated family that stays", async () => {
-    const { store } = await openLibrary();
+    const { store } = await openByName();
 
     store.step(1);
     store.rate("google:lato", 5);
@@ -385,7 +394,7 @@ describe("LibraryStore", () => {
   });
 
   it("steps the selection through the list, stopping at its ends", async () => {
-    const { store } = await openLibrary();
+    const { store } = await openByName();
     const selected = (): string | undefined => store.selected?.name;
 
     // Nothing selected: either direction lands on the first row

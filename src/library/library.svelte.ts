@@ -212,7 +212,7 @@ export interface LibraryState {
   collapsed: Record<string, boolean>;
 }
 
-const STATE_VERSION = 4;
+const STATE_VERSION = 5;
 const STORAGE_KEY = "fontex:library";
 
 export const PREVIEW_SIZE_LIMITS = { min: 12, max: 96 } as const;
@@ -267,7 +267,7 @@ function defaultState(): LibraryState {
   return {
     version: STATE_VERSION,
     filters: {},
-    sort: "name",
+    sort: "popularity",
     previewText: "",
     previewSize: 28,
     previewStyle: { weight: 400, italic: false },

@@ -21,8 +21,8 @@ sidebar.
   let { store }: Props = $props();
 
   const SORT_CHOICES: readonly Choice<Sort>[] = [
-    { value: "name", label: "By name" },
     { value: "popularity", label: "By popularity" },
+    { value: "name", label: "By name" },
     { value: "rating", label: "By rating" },
   ];
 </script>
