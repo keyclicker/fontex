@@ -1,2 +1,6 @@
 node_modules/
 dist/
+
+# Built by `npm run build:core`
+core/target/
+src/core/pkg/
