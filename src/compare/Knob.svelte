@@ -9,6 +9,7 @@ under a lane says what the value can't deliver.
 
   import IconButton from "../ui/IconButton.svelte";
   import { IconLinked, IconUnlinked } from "../ui/icons";
+  import { tooltip } from "../ui/tooltip.svelte";
   import {
     type CompareStore,
     VARIANT_IDS,
@@ -28,9 +29,11 @@ under a lane says what the value can't deliver.
     lane: Snippet<[id: VariantId, label: string]>;
     /** A caveat about one variant's value; `undefined` for none. */
     note?: (id: VariantId) => string | undefined;
+    /** The keys that nudge the knob, for a tooltip on its title. */
+    keys?: string;
   }
 
-  let { store, key, title, lane, note }: Props = $props();
+  let { store, key, title, lane, note, keys }: Props = $props();
 
   const linked = $derived(store.isLinked(key));
   const split = $derived(store.comparing && !linked);
@@ -41,7 +44,9 @@ under a lane says what the value can't deliver.
 
 <div class="knob">
   <div class="head">
-    <h3 class="title">{title}</h3>
+    <h3 class="title" {@attach keys ? tooltip(title, keys) : undefined}>
+      {title}
+    </h3>
 
     {#if store.comparing}
       <IconButton

@@ -10,14 +10,24 @@ A multi-line text field that reports every edit.
     rows?: number;
     placeholder?: string;
     onchange: (text: string) => void;
+    /** Its name for `focusAnchor`. */
+    anchor?: string;
   }
 
-  let { label, value, rows = 4, placeholder, onchange }: Props = $props();
+  let {
+    label,
+    value,
+    rows = 4,
+    placeholder,
+    onchange,
+    anchor,
+  }: Props = $props();
 </script>
 
 <textarea
   class="area"
   aria-label={label}
+  data-anchor={anchor}
   {rows}
   {placeholder}
   {value}

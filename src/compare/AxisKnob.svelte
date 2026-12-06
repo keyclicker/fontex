@@ -6,6 +6,7 @@ Optical size adds an `Auto` toggle that hands the value to the
 browser.
 -->
 <script lang="ts">
+  import { shortcut } from "../keys/commands";
   import Button from "../ui/Button.svelte";
   import Segmented, { type Segment } from "../ui/Segmented.svelte";
   import Slider from "../ui/Slider.svelte";
@@ -51,6 +52,11 @@ browser.
     return store.visible.find((id) => store.axis(id, tag)) ?? lane;
   }
 
+  // The keys that nudge an axis, for the ones that have them
+  const AXIS_KEYS: Record<string, string> = {
+    wght: `${shortcut("compare.lighter")} ${shortcut("compare.bolder")}`,
+  };
+
   /** Slider step that gives a few hundred stops across the axis. */
   function axisStep(span: number): number {
     if (span >= 100) return 1;
@@ -64,6 +70,7 @@ browser.
   {store}
   key={axisKey(tag)}
   title={AXIS_TITLES[tag] ?? tag}
+  keys={AXIS_KEYS[tag]}
   note={tag === "wght" ? (id) => store.missingStyle(id) : undefined}
 >
   {#snippet lane(laneId, label)}

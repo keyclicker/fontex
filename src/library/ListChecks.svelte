@@ -13,9 +13,11 @@ remove. The field at the end makes a new list with the font on it.
   interface Props {
     fonts: Fonts;
     family: Family;
+    /** Its name for `focusAnchor`, which lands on its first control. */
+    anchor?: string;
   }
 
-  let { fonts, family }: Props = $props();
+  let { fonts, family, anchor }: Props = $props();
 
   function toggle(listId: string, listed: boolean): void {
     const { userData } = fonts;
@@ -31,7 +33,7 @@ remove. The field at the end makes a new list with the font on it.
   }
 </script>
 
-<div class="checks">
+<div class="checks" data-anchor={anchor}>
   {#each fonts.lists as list (list.id)}
     {@const listed = list.fonts.includes(family.id)}
 

@@ -19,6 +19,7 @@ import {
   type Query,
   type SourceStatus,
   type UserData,
+  type Verdict,
 } from "../catalog";
 import { createSaver, loadSaved } from "../persist";
 
@@ -223,6 +224,19 @@ export class Fonts {
 
     this.saved.recent = [id, ...others].slice(0, RECENT_LIMIT);
     this.save();
+  }
+
+  /**
+   * Give a family a verdict. Giving the one it already has takes it
+   * back.
+   */
+  judge(id: string, verdict: Verdict): void {
+    const { userData } = this.opened;
+
+    userData.setVerdict(
+      id,
+      userData.verdict(id) === verdict ? undefined : verdict,
+    );
   }
 
   /** See {@link UserSource.addFile}. */

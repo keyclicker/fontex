@@ -14,11 +14,14 @@ Tabs that switch between views. A disabled tab stays visible, with its
     disabled?: boolean;
     /** Short tag after the label, e.g. `soon`. */
     note?: string;
+    /** Keyboard shortcut; gives the tab a tooltip to show it in. */
+    keys?: string;
   }
 </script>
 
 <script lang="ts" generics="T extends string">
   import Icon from "./Icon.svelte";
+  import { tooltip } from "./tooltip.svelte";
 
   interface Props {
     /** Names the strip for screen readers. */
@@ -40,6 +43,7 @@ Tabs that switch between views. A disabled tab stays visible, with its
       aria-selected={tab.id === value}
       disabled={tab.disabled}
       onclick={() => onchange(tab.id)}
+      {@attach tab.keys ? tooltip(tab.label, tab.keys) : undefined}
     >
       {#if tab.icon}<Icon icon={tab.icon} />{/if}
       {tab.label}

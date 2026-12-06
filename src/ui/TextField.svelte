@@ -12,6 +12,7 @@ A one-line text field, in two flavours.
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
   import { IconClear, type IconComponent } from "./icons";
+  import Kbd from "./Kbd.svelte";
 
   interface Props {
     /** Names the field for screen readers. */
@@ -40,6 +41,10 @@ A one-line text field, in two flavours.
     autofocus?: boolean;
     /** More attributes for the input, e.g. ARIA of a combobox. */
     attributes?: HTMLInputAttributes;
+    /** Its name for `focusAnchor`. */
+    anchor?: string;
+    /** The shortcut that focuses it, shown while it is empty. */
+    keys?: string;
   }
 
   let {
@@ -54,6 +59,8 @@ A one-line text field, in two flavours.
     onkey,
     autofocus = false,
     attributes,
+    anchor,
+    keys,
   }: Props = $props();
 
   let input: HTMLInputElement | undefined = $state();
@@ -110,6 +117,7 @@ A one-line text field, in two flavours.
     bind:this={input}
     class="input"
     aria-label={label}
+    data-anchor={anchor}
     {type}
     {placeholder}
     {value}
@@ -125,6 +133,8 @@ A one-line text field, in two flavours.
 
   {#if live && value}
     <IconButton icon={IconClear} label="Clear" size="sm" onclick={clear} />
+  {:else if keys}
+    <span class="keys"><Kbd key={keys} /></span>
   {/if}
 </div>
 
@@ -172,6 +182,16 @@ A one-line text field, in two flavours.
 
   .input::placeholder {
     color: var(--ink-faint);
+  }
+
+  .keys {
+    display: grid;
+    padding-right: var(--space-xs);
+  }
+
+  /* The key has done its job */
+  .field:focus-within .keys {
+    display: none;
   }
 
   /* The field has its own clear button */

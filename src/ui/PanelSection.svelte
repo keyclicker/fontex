@@ -1,11 +1,14 @@
 <!--
 @component
 A titled block of a side panel. Its header collapses it; `actions`
-sit at the header's right end.
+sit at the header's right end. A collapsed section opens when a
+control inside it is reached by its anchor.
 -->
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import { on } from "svelte/events";
 
+  import { REVEAL } from "./anchors";
   import Icon from "./Icon.svelte";
   import { IconChevron } from "./icons";
 
@@ -19,6 +22,13 @@ sit at the header's right end.
   }
 
   let { title, open, ontoggle, actions, children }: Props = $props();
+
+  /** Open up for an anchored control in the body. */
+  function reveals(body: HTMLElement): () => void {
+    return on(body, REVEAL, () => {
+      if (!open) ontoggle(true);
+    });
+  }
 </script>
 
 <section class="section">
@@ -37,7 +47,7 @@ sit at the header's right end.
   </h2>
 
   <!-- Hidden, not removed: the controls inside keep their state -->
-  <div class="body" hidden={!open}>
+  <div class="body" hidden={!open} {@attach reveals}>
     {@render children()}
   </div>
 </section>

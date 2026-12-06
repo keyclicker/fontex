@@ -6,10 +6,11 @@ open mode's `actions` and the theme switch on the right.
 <script lang="ts">
   import type { Snippet } from "svelte";
 
+  import { shortcut } from "../keys/commands";
   import IconButton from "../ui/IconButton.svelte";
-  import { IconDark, IconLight } from "../ui/icons";
+  import { IconDark, IconKeyboard, IconLight } from "../ui/icons";
   import Tabs from "../ui/Tabs.svelte";
-  import { MODES, type Shell } from "./shell.svelte";
+  import { type ModeId, MODES, type Shell } from "./shell.svelte";
 
   interface Props {
     shell: Shell;
@@ -19,12 +20,19 @@ open mode's `actions` and the theme switch on the right.
 
   let { shell, actions }: Props = $props();
 
+  // The key that opens each mode that has one
+  const MODE_KEYS: Partial<Record<ModeId, string>> = {
+    library: shortcut("app.library"),
+    compare: shortcut("app.compare"),
+  };
+
   const tabs = MODES.map(({ id, label, icon, ready }) => ({
     id,
     label,
     icon,
     disabled: !ready,
     note: ready ? undefined : "soon",
+    keys: MODE_KEYS[id],
   }));
 
   const dark = $derived(shell.state.theme === "dark");
@@ -46,9 +54,16 @@ open mode's `actions` and the theme switch on the right.
     {@render actions?.()}
 
     <IconButton
+      icon={IconKeyboard}
+      label="Keyboard shortcuts"
+      keys={shortcut("app.shortcuts")}
+      onclick={() => shell.toggleDialog("shortcuts")}
+    />
+    <IconButton
       icon={dark ? IconLight : IconDark}
       label={dark ? "Switch to the light theme" : "Switch to the dark theme"}
-      onclick={() => shell.setTheme(dark ? "light" : "dark")}
+      keys={shortcut("app.theme")}
+      onclick={() => shell.toggleTheme()}
     />
   </div>
 </header>

@@ -127,6 +127,9 @@ export class LibraryStore {
     });
   });
 
+  /** Rows the list shows at once, for paging; the list keeps it. */
+  page = 1;
+
   private readonly save = createSaver(STORAGE_KEY, () => this.state);
   private pause: ReturnType<typeof setTimeout> | undefined;
 
@@ -202,6 +205,20 @@ export class LibraryStore {
   select(family: Family): void {
     this.state.selected = family.id;
     this.save();
+  }
+
+  /**
+   * Move the selection by `rows` within the list, stopping at its
+   * ends. With nothing of the list selected, the first row is.
+   */
+  step(rows: number): void {
+    const families = this.results;
+    if (families.length === 0) return;
+
+    const index = families.findIndex(({ id }) => id === this.state.selected);
+    const target = Math.min(families.length - 1, Math.max(0, index + rows));
+
+    this.select(families[target]);
   }
 
   setSidebarWidth(width: number): void {

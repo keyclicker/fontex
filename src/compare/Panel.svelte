@@ -5,8 +5,10 @@ the style knobs.
 -->
 <script lang="ts">
   import type { Fonts } from "../fonts/fonts.svelte";
+  import { ANCHOR, shortcut } from "../keys/commands";
   import Button from "../ui/Button.svelte";
-  import { IconColumns, IconFile, IconRows } from "../ui/icons";
+  import IconButton from "../ui/IconButton.svelte";
+  import { IconColumns, IconFile, IconRows, IconSwap } from "../ui/icons";
   import PanelSection from "../ui/PanelSection.svelte";
   import Segmented, { type Segment } from "../ui/Segmented.svelte";
   import TextArea from "../ui/TextArea.svelte";
@@ -41,19 +43,33 @@ the style knobs.
 
   const MODES: readonly Segment<CompareMode>[] = [
     { value: "off", label: "Off" },
-    { value: "split", label: "Split" },
-    { value: "overlay", label: "Overlay" },
+    { value: "split", label: "Split", keys: shortcut("compare.split") },
+    { value: "overlay", label: "Overlay", keys: shortcut("compare.overlay") },
   ];
 
   const DIRECTIONS: readonly Segment<SplitDirection>[] = [
-    { value: "columns", label: "Columns", icon: IconColumns },
-    { value: "rows", label: "Rows", icon: IconRows },
+    {
+      value: "columns",
+      label: "Columns",
+      icon: IconColumns,
+      keys: shortcut("compare.columns"),
+    },
+    {
+      value: "rows",
+      label: "Rows",
+      icon: IconRows,
+      keys: shortcut("compare.rows"),
+    },
   ];
 
   const STYLES: readonly Segment<OverlayStyle>[] = [
-    { value: "tint", label: "Tint" },
-    { value: "difference", label: "Difference" },
-    { value: "flip", label: "Flip" },
+    { value: "tint", label: "Tint", keys: shortcut("compare.tint") },
+    {
+      value: "difference",
+      label: "Difference",
+      keys: shortcut("compare.difference"),
+    },
+    { value: "flip", label: "Flip", keys: shortcut("compare.flip-overlay") },
   ];
 
   const SPLIT_HINTS: Record<SplitDirection, string> = {
@@ -72,7 +88,8 @@ the style knobs.
       "Blending may switch text to grayscale antialiasing.",
     flip:
       "One variant at a time, rendered natively. " +
-      "Press X or click a label above the text to flip.",
+      `Press ${shortcut("compare.flip")} or click a label above the ` +
+      "text to flip.",
   };
 
   // -------------------------------------------------------------------
@@ -104,6 +121,19 @@ the style knobs.
 </script>
 
 <PanelSection title="Compare" {...section("compare")}>
+  {#snippet actions()}
+    {#if store.comparing}
+      <IconButton
+        icon={IconSwap}
+        label="Swap A and B"
+        size="sm"
+        keys={shortcut("compare.swap")}
+        disabled={!store.swappable}
+        onclick={() => store.swap()}
+      />
+    {/if}
+  {/snippet}
+
   <Segmented
     label="Compare"
     segments={MODES}
@@ -135,6 +165,7 @@ the style knobs.
     label="Sample text"
     value={store.state.text}
     onchange={(text) => store.setText(text)}
+    anchor={ANCHOR.sampleText}
   />
 
   <div class="row">

@@ -38,7 +38,7 @@ async function main(): Promise<void> {
 
   mount(App, {
     target: document.getElementById("app")!,
-    props: { shell, fonts, compare, library },
+    props: { app: { shell, fonts, compare, library } },
   });
 }
 

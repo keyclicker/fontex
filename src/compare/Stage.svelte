@@ -6,6 +6,7 @@ rasterize exactly as they would on any page.
 -->
 <script lang="ts">
   import { fontCss } from "../catalog";
+  import { shortcut } from "../keys/commands";
   import Kbd from "../ui/Kbd.svelte";
   import {
     type CompareStore,
@@ -85,30 +86,8 @@ rasterize exactly as they would on any page.
     else frame ||= requestAnimationFrame(paint);
   });
 
-  // -------------------------------------------------------------------
-  // Flip
-  // -------------------------------------------------------------------
-
-  const FLIP_KEY = "x";
-
-  // Controls that take letter keys for themselves
-  const TYPING_TARGETS =
-    "textarea, select, input:not([type=range], [type=checkbox])";
-
-  /** `X` swaps the shown variant, unless the user is typing. */
-  function flipOnKey(event: KeyboardEvent): void {
-    const modified = event.ctrlKey || event.metaKey || event.altKey;
-    if (!flipping || modified || event.key.toLowerCase() !== FLIP_KEY) return;
-
-    const target = event.target;
-    if (target instanceof Element && target.closest(TYPING_TARGETS)) return;
-
-    event.preventDefault();
-    store.show(store.state.shown === "a" ? "b" : "a");
-  }
+  const flipKey = shortcut("compare.flip");
 </script>
-
-<svelte:window onkeydown={flipOnKey} />
 
 <main
   class="stage"
@@ -131,8 +110,8 @@ rasterize exactly as they would on any page.
       </button>
     {/each}
 
-    {#if flipping}
-      <span class="flip-key"><Kbd key={FLIP_KEY.toUpperCase()} /></span>
+    {#if flipping && flipKey}
+      <span class="flip-key"><Kbd key={flipKey} /></span>
     {/if}
   </header>
 

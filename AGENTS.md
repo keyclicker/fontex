@@ -15,5 +15,8 @@ Variable font explorer: Svelte 5, TypeScript, Vite. Overview:
 - After editing `src/catalog/registry-fonts.ts`:
   `npm run check:registry`.
 - A saved state that changes shape gets a version bump, no migration.
+- A new action gets a command in `src/keys/commands.ts`, never a key
+  listener of its own; its control shows `shortcut(id)`. Then
+  `npm run sync:keys` for the README tables.
 - `~/public/fontex` links to the main checkout's `dist/`. Rebuild
   there after a merge.

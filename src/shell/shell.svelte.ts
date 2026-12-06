@@ -19,6 +19,9 @@ export type ModeId = "library" | "compare" | "glyphs";
 export type Theme = "light" | "dark";
 export type PanelSide = "left" | "right";
 
+/** The app's dialogs: the shortcut cheat sheet, the command palette. */
+export type DialogId = "shortcuts" | "palette";
+
 /** One of the app's top-level modes. */
 export interface Mode {
   id: ModeId;
@@ -70,6 +73,9 @@ export class Shell {
     loadSaved<ShellState>(STORAGE_KEY, STATE_VERSION) ?? defaultState(),
   );
 
+  /** The dialog on screen. Closed on every load. */
+  dialog: DialogId | null = $state(null);
+
   private readonly save = createSaver(STORAGE_KEY, () => this.state);
 
   constructor() {
@@ -95,9 +101,27 @@ export class Shell {
     this.save();
   }
 
+  toggleTheme(): void {
+    this.setTheme(this.state.theme === "dark" ? "light" : "dark");
+  }
+
   setPanelSide(side: PanelSide): void {
     this.state.panelSide = side;
     this.save();
+  }
+
+  /** Dock the panels on the other side. */
+  flipPanelSide(): void {
+    this.setPanelSide(this.state.panelSide === "left" ? "right" : "left");
+  }
+
+  /** Open a dialog in place of any other; close it if it is open. */
+  toggleDialog(dialog: DialogId): void {
+    this.dialog = this.dialog === dialog ? null : dialog;
+  }
+
+  closeDialog(): void {
+    this.dialog = null;
   }
 
   /** Take the mode from the address; an unknown one is put back. */

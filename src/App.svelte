@@ -1,28 +1,27 @@
 <!--
 @component
-The app shell: the top bar, then the view of the open mode.
+The app shell: the top bar, then the view of the open mode. The
+keyboard is mounted here, once.
 -->
 <script lang="ts">
-  import type { CompareStore, VariantId } from "./compare/compare.svelte";
   import CompareView from "./compare/CompareView.svelte";
-  import type { Fonts } from "./fonts/fonts.svelte";
-  import type { LibraryStore } from "./library/library.svelte";
+  import { shortcut } from "./keys/commands";
+  import Shortcuts from "./keys/Shortcuts.svelte";
   import LibraryView from "./library/LibraryView.svelte";
+  import { type App, openInCompare } from "./shell/app";
   import DropZone from "./shell/DropZone.svelte";
-  import type { Shell } from "./shell/shell.svelte";
   import TopBar from "./shell/TopBar.svelte";
   import IconButton from "./ui/IconButton.svelte";
   import { IconPanelLeft, IconPanelRight } from "./ui/icons";
   import Tooltip from "./ui/Tooltip.svelte";
 
   interface Props {
-    shell: Shell;
-    fonts: Fonts;
-    compare: CompareStore;
-    library: LibraryStore;
+    app: App;
   }
 
-  let { shell, fonts, compare, library }: Props = $props();
+  let { app }: Props = $props();
+
+  const { shell, fonts, compare, library } = $derived(app);
 
   const mode = $derived(shell.state.mode);
 
@@ -36,12 +35,6 @@ The app shell: the top bar, then the view of the open mode.
     shell.setMode("compare");
     void compare.addFontFile(file);
   }
-
-  /** From the Library: the font loads while Compare opens. */
-  function openInCompare(familyId: string, variant: VariantId): void {
-    shell.setMode("compare");
-    void compare.openFont(variant, familyId);
-  }
 </script>
 
 <TopBar {shell}>
@@ -50,17 +43,23 @@ The app shell: the top bar, then the view of the open mode.
       <IconButton
         icon={otherSide === "left" ? IconPanelLeft : IconPanelRight}
         label="Dock the panel {otherSide}"
-        onclick={() => shell.setPanelSide(otherSide)}
+        keys={shortcut("compare.dock")}
+        onclick={() => shell.flipPanelSide()}
       />
     {/if}
   {/snippet}
 </TopBar>
 
 {#if mode === "library"}
-  <LibraryView store={library} {fonts} oncompare={openInCompare} />
+  <LibraryView
+    store={library}
+    {fonts}
+    oncompare={(familyId, variant) => openInCompare(app, familyId, variant)}
+  />
 {:else if mode === "compare"}
   <CompareView {shell} store={compare} {fonts} />
 {/if}
 
 <DropZone prompt="Drop font files" onfile={loadDropped} />
+<Shortcuts {app} />
 <Tooltip />

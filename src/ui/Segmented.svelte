@@ -11,8 +11,10 @@ its label, with an icon in front when it has one.
     value: T;
     label: string;
     icon?: IconComponent;
-    /** Tooltip text. */
+    /** Tooltip text; with `keys` alone the tooltip shows the label. */
     hint?: string;
+    /** Keyboard shortcut to show in the tooltip. */
+    keys?: string;
   }
 </script>
 
@@ -29,6 +31,11 @@ its label, with an icon in front when it has one.
   }
 
   let { label, segments, value, onchange }: Props = $props();
+
+  /** The tooltip of a segment that has something to add. */
+  function tip({ label, hint, keys }: Segment<T>) {
+    return hint || keys ? tooltip(hint ?? label, keys) : undefined;
+  }
 </script>
 
 <div class="segmented" role="group" aria-label={label}>
@@ -38,7 +45,7 @@ its label, with an icon in front when it has one.
       class="segment"
       aria-pressed={segment.value === value}
       onclick={() => onchange(segment.value)}
-      {@attach segment.hint ? tooltip(segment.hint) : undefined}
+      {@attach tip(segment)}
     >
       {#if segment.icon}<Icon icon={segment.icon} size="sm" />{/if}
       {segment.label}

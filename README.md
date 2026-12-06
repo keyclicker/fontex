@@ -13,8 +13,9 @@ npm install
 npm run dev             # dev server
 npm run check           # svelte-check: types of .svelte and .ts
 npm run build           # check, then write dist/index.html
-npm test                # catalog, store and font reader tests
+npm test                # catalog, store, keymap and font reader tests
 npm run sync:google     # refresh the Google Fonts snapshot
+npm run sync:keys       # rewrite the shortcut tables in this file
 npm run check:registry  # fetch every registry font, check its axes
 ```
 
@@ -59,7 +60,7 @@ UI reaches a font.
   named lists. Lists are made, renamed and deleted there.
 - **Toolbar**: search, category, variable only, order; preview text
   and size. An empty preview text shows each family's name.
-- **List**: virtualized. Arrow keys move the selection. A row's
+- **List**: virtualized. The selected row is kept in view. A row's
   buttons like, dislike or list the family; a note shows as an icon.
 - **Detail pane**: specimen, facts, the note, list membership, and
   `Compare as A` / `Compare as B`. B turns the comparison on.
@@ -90,6 +91,98 @@ UI reaches a font.
   from the font's `fvar` table, so every axis gets a knob.
 - **Panel**: drag the line beside it to resize (arrow keys work too);
   the button in the top bar docks it left or right. Sections collapse.
+
+## Keyboard
+
+Every command is one entry of `COMMANDS` in `src/keys/commands.ts`:
+an id, a title, its keys, where it applies, when it is enabled and
+what it does. One listener (`src/keys/Shortcuts.svelte`) runs them;
+the cheat sheet (`?`), the command palette (`Ctrl+K`), the tooltips
+and the tables below are drawn from the same list.
+
+- **Physical keys**: a binding names the key a US keyboard labels so,
+  and works under any layout: `X` is the key that types `ч` on a
+  Ukrainian one.
+- **Typing**: single keys wait while a field has the focus. `Esc`
+  leaves a field; so does `Enter`, except in a text area. Combos with
+  `Ctrl` work in fields too.
+- **Widgets first**: a control that uses a key itself keeps it: a
+  slider its arrows, a popover its `Esc`. While a dialog or popover
+  has the focus, only `?` and `Ctrl+K` get through.
+- **Held keys** repeat the nudges and the selection moves, nothing
+  else.
+- **Platform**: `Ctrl` below is `⌘` on macOS.
+- **Browser combos** are left alone: `Ctrl+1..9`, `Ctrl+W`, `Ctrl+T`,
+  `Ctrl+N`, `Ctrl+L`, `Ctrl+R` and their kin. A test keeps the keymap
+  off them, and off two commands sharing a key.
+- **A and B**: a nudge moves a linked knob as one value. Unlinked, it
+  moves each variant on screen by the same step.
+
+The tables are generated: `npm run sync:keys` rewrites them from the
+keymap, and `npm test` fails when they are out of step.
+
+<!-- shortcuts:start -->
+
+**Everywhere**
+
+| Keys | What |
+| --- | --- |
+| `1` | Open Library |
+| `2` | Open Compare |
+| `Shift+T` | Switch between the light and dark theme |
+| `Ctrl+K` | Find a command |
+| `?` | Show the keyboard shortcuts |
+
+**Library**
+
+| Keys | What |
+| --- | --- |
+| `/` or `Ctrl+F` | Search the fonts |
+| `↓` | Select the next font |
+| `↑` | Select the previous font |
+| `PgDn` | Select a screen further down |
+| `PgUp` | Select a screen further up |
+| `Home` | Select the first font |
+| `End` | Select the last font |
+| `L` | Like the font |
+| `D` | Dislike the font |
+| `N` | Edit the note |
+| `Shift+L` | Add the font to a list |
+| `A` | Compare the font as A |
+| `B` | Compare the font as B |
+| `V` | Variable fonts only, on or off |
+| `[` | Preview smaller |
+| `]` | Preview larger |
+| `Shift+[` | Preview smaller by 10 |
+| `Shift+]` | Preview larger by 10 |
+
+**Compare**
+
+| Keys | What |
+| --- | --- |
+| `S` | Split view, on or off |
+| `C` | Split into columns |
+| `R` | Split into rows |
+| `O` | Overlay, on or off |
+| `T` | Overlay as tint |
+| `D` | Overlay as difference |
+| `F` | Overlay as flip |
+| `X` | Flip between A and B |
+| `Shift+X` | Swap A and B |
+| `A` | Pick the font of A |
+| `B` | Pick the font of B |
+| `E` | Edit the sample text |
+| `[` | Size down |
+| `]` | Size up |
+| `Shift+[` | Size down by 10 |
+| `Shift+]` | Size up by 10 |
+| `-` | Weight down |
+| `=` | Weight up |
+| `Shift+-` | Weight down by 100 |
+| `Shift+=` | Weight up by 100 |
+| `Shift+P` | Dock the panel on the other side |
+
+<!-- shortcuts:end -->
 
 ## Shell
 
@@ -124,6 +217,8 @@ mode.
 | `VirtualList`, `list-keys.ts`      | Long lists; their arrow keys      |
 | `Popover`, `tooltip`, `Tooltip`    | Floating boxes and hints          |
 | `PanelLayout`, `PanelSection`      | Resizable side panel, its blocks  |
+| `Dialog`                           | A modal box over the app          |
+| `anchors.ts`                       | Reach a control by name           |
 | `Empty`, `Progress`, `Tag`, `Kbd`  | Empty states, progress, labels    |
 | `SystemAccess`                     | The system fonts permission step  |
 
@@ -135,6 +230,7 @@ The UI is set in Geist and Geist Mono. Both themes are defined in
 | Path               | What                                      |
 | ------------------ | ----------------------------------------- |
 | `src/shell/`       | Top bar, modes and routes, drop zone      |
+| `src/keys/`        | Keymap, key listener, cheat sheet         |
 | `src/ui/`          | Design tokens and shared components       |
 | `src/catalog/`     | Font sources, search, user data. No UI    |
 | `src/fonts/`       | `Fonts`, the reactive catalog; `fvar`     |
@@ -142,7 +238,7 @@ The UI is set in Geist and Geist Mono. Both themes are defined in
 | `src/compare/`     | Compare mode: store, panel, knobs, stage  |
 | `src/persist.ts`   | Versioned state in `localStorage`         |
 | `scripts/`         | `sync-google.mjs`, the snapshot writer    |
-| `tests/`           | Catalog, store and font reader tests      |
+| `tests/`           | Catalog, store, keymap, font reader tests |
 
 ## License
 

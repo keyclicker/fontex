@@ -3,6 +3,7 @@
 The font size knob, in CSS px.
 -->
 <script lang="ts">
+  import { shortcut } from "../keys/commands";
   import Slider from "../ui/Slider.svelte";
   import { type CompareStore, SIZE_KEY, SIZE_LIMITS } from "./compare.svelte";
   import Knob from "./Knob.svelte";
@@ -12,9 +13,11 @@ The font size knob, in CSS px.
   }
 
   let { store }: Props = $props();
+
+  const keys = `${shortcut("compare.smaller")} ${shortcut("compare.larger")}`;
 </script>
 
-<Knob {store} key={SIZE_KEY} title="Size">
+<Knob {store} key={SIZE_KEY} title="Size" {keys}>
   {#snippet lane(id, label)}
     <Slider
       {label}

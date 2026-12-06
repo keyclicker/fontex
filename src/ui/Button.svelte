@@ -20,6 +20,8 @@ toggle.
     disabled?: boolean;
     /** Tooltip text. */
     hint?: string;
+    /** Keyboard shortcut to show in the tooltip. */
+    keys?: string;
   }
 
   let {
@@ -30,6 +32,7 @@ toggle.
     pressed,
     disabled = false,
     hint,
+    keys,
   }: Props = $props();
 </script>
 
@@ -40,7 +43,7 @@ toggle.
   aria-pressed={pressed}
   {disabled}
   {onclick}
-  {@attach hint ? tooltip(hint) : undefined}
+  {@attach hint ? tooltip(hint, keys) : undefined}
 >
   {#if icon}<Icon {icon} size="sm" />{/if}
   {@render children()}
