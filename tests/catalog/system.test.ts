@@ -355,17 +355,23 @@ describe("SystemSource", () => {
         { tag: "wght", min: 400, default: 400, max: 700, stops: [400, 700] },
       ],
     });
-    expect(source.preview(dejavu)).toBe("DejaVu Sans");
+    expect(source.preview(dejavu)).toEqual({
+      family: "DejaVu Sans",
+      state: "ready",
+    });
   });
 
   it("keeps a family out of a passing row until it was drawn", async () => {
     const source = new SystemSource(fakeApi("granted"));
     const [hack] = await familiesOf([face("Hack", "Regular", fontFile([]))]);
 
-    expect(source.preview(hack, "Hack", false)).toBe("");
+    expect(source.preview(hack, "Hack", false)).toEqual({
+      family: "",
+      state: "loading",
+    });
 
     source.preview(hack);
-    expect(source.preview(hack, "Hack", false)).toBe("Hack");
+    expect(source.preview(hack, "Hack", false).family).toBe("Hack");
   });
 
   it("reports how far a listing has got", async () => {

@@ -7,6 +7,7 @@
  * families go, never a claimed one.
  */
 
+import { Emitter } from "./emitter";
 import { evictions } from "./eviction";
 
 const MB = 1024 * 1024;
@@ -52,10 +53,12 @@ export class FontPool {
    * @param held - Whether a family is in use and has to stay.
    * @param budget - Room for every resident together, in the unit
    *   `put()` is given sizes in.
+   * @param changed - Runs when faces came onto the page.
    */
   constructor(
     private readonly held: (id: string) => boolean,
     readonly budget: number,
+    private readonly changed: () => void = () => {},
   ) {}
 
   /** Families loaded right now. */
@@ -84,6 +87,7 @@ export class FontPool {
   put(id: string, size: number, release: () => void): void {
     this.residents.set(id, { size, used: ++this.clock, release });
     this.settle();
+    this.changed();
   }
 
   /** A loaded family took on more, e.g. a face for another script. */
@@ -93,6 +97,7 @@ export class FontPool {
 
     resident.size += size;
     this.settle();
+    this.changed();
   }
 
   /** Note that a family was needed just now. */
@@ -157,11 +162,30 @@ export class FontMemory {
   /** Family id → how many owners show it. */
   private readonly claims = new Map<string, number>();
 
+  private readonly changes = new Emitter();
+
   constructor(budget: MemoryBudget = MEMORY_BUDGET) {
     const held = (id: string): boolean => this.holds(id);
+    const changed = (): void => this.changed();
 
-    this.families = new FontPool(held, budget.families);
-    this.previews = new FontPool(held, budget.previews);
+    this.families = new FontPool(held, budget.families, changed);
+    this.previews = new FontPool(held, budget.previews, changed);
+  }
+
+  /**
+   * Hear when the fonts on the page changed: faces came on, a fetch
+   * ended, a preview failed. A text drawn in a family's font asks
+   * again whether it can be drawn.
+   *
+   * @returns A function that removes the listener again.
+   */
+  subscribe(listener: () => void): () => void {
+    return this.changes.subscribe(listener);
+  }
+
+  /** Say that the fonts on the page changed; see `subscribe`. */
+  changed(): void {
+    this.changes.emit();
   }
 
   /**

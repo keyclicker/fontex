@@ -19,6 +19,7 @@
     "sync:keys": "FONTEX_SYNC=1 vitest run tests/keys.test.ts",
     "sync:unicode": "node scripts/sync-unicode.mjs",
     "sync:wordmark": "uv run scripts/wordmark.py",
+    "sync:marks": "uv run scripts/marks.py",
     "check:registry": "FONTEX_LIVE=1 vitest run tests/catalog/registry.test.ts"
   },
   "devDependencies": {

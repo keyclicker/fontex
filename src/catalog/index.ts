@@ -6,9 +6,10 @@
  * const { catalog, userData, system } = await openCatalog();
  * await catalog.refresh();
  *
- * // A list row, drawn in its own font
+ * // A list row, drawn in its own font, or holding its place
  * const [family] = catalog.search({ text: "inter" });
- * row.style.fontFamily = `"${catalog.preview(family)}"`;
+ * const { family: css, state } = catalog.preview(family);
+ * row.style.fontFamily = fontStack(css, state);
  *
  * // The Inspect stage
  * const font = await catalog.load(family.id);
@@ -68,6 +69,13 @@ export {
 } from "./info";
 export { Catalog, type Query } from "./catalog";
 export { GoogleSource } from "./google";
+export {
+  addMarks,
+  type FaceQuery,
+  fontStack,
+  type FontState,
+  pageState,
+} from "./marks";
 export { FontMemory, MEMORY_BUDGET, type MemoryBudget } from "./memory";
 export { RegistrySource } from "./registry";
 export { REGISTRY, type RegistryEntry } from "./registry-fonts";
@@ -76,6 +84,7 @@ export {
   featureSettings,
   fontCss,
   knobAxes,
+  REGULAR,
   snapToAxis,
   styleName,
 } from "./style";
@@ -90,6 +99,7 @@ export {
   type FontAxis,
   type FontSource,
   type LoadedFont,
+  type PreviewFont,
   type PreviewStyle,
   type SourceStatus,
 } from "./types";

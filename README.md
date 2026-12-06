@@ -21,6 +21,7 @@ npm run sync:google     # refresh the Google Fonts snapshot
 npm run sync:keys       # rewrite the shortcut tables in this file
 npm run sync:unicode    # refresh the Unicode block list
 npm run sync:wordmark   # redraw the wordmark from Jost (needs uv)
+npm run sync:marks      # rewrite the missing and pending marks (uv)
 npm run check:registry  # fetch every registry font, check its axes
 ```
 
@@ -62,11 +63,42 @@ UI reaches a font.
   characters it shows, in the one style it draws, batched per
   stylesheet. A row that scrolls past asks for nothing, and a style
   asked for once is never asked again.
+- **Same look, whole or not**: a row draws a family's default
+  instance at the chosen weight and italic, every axis at the
+  default the listing gives. A Google preview subset is that
+  instance, so the hand-over to the whole family, once it is stored
+  or opened, moves nothing.
 - **User data**: a rating of one to five stars, a note and named
   lists per family, in `localStorage`. The document is versioned, and
   one from an older version is migrated when it is opened, not
   dropped. An entry for a family no source lists, such as a dropped
   file's, stays in it unseen.
+
+## Real fonts only
+
+Text set in a family's font is drawn in that font or not at all: no
+system or default font stands in, for the text or for a character.
+Rows, pins, the specimen, the font picker and Inspect share one
+mechanism, in `src/catalog/marks.ts`.
+
+- **Marks**: every font stack ends in a mark font instead of the
+  browser's fallback. `fontex-pending` holds a character's place,
+  blank, while a face it needs is on its way; `fontex-missing`
+  draws a faint dashed box, like the character grid's, for a
+  character the font lacks. Each maps every code point onto one
+  glyph: a few hundred bytes, written by `npm run sync:marks`.
+- **Loading**: a text is `loading` until its source has registered
+  every face it needs (a Google row: until each of its characters
+  came in a subset) and the page has fetched them
+  (`document.fonts.check`). Meanwhile it sits on a quiet band, blank
+  where its font hasn't come, so the layout keeps its place.
+  Characters a new preview text adds are loading, never missing.
+- **Could not load**: a font that can't be had says so in plain
+  words; it is asked for again after 30 seconds.
+- **Baseline**: the browser takes a line's height and baseline from
+  the first font of the stack that has a space. Every preview subset
+  asks for one, or a subset without it would hand the line to the
+  next font, and the row would jump once a fuller subset came in.
 
 ## Caching
 
@@ -259,9 +291,10 @@ font.
   be had goes to the default.
 - **Default**: a fresh Inspect shows the curated Inter. The first
   time it comes over the network, then from the font cache.
-- **No font yet**: a variant shows nothing until its own font is in,
-  never another font in its place. With no font on screen the stage
-  says which family is loading, or why none came.
+- **No font yet**: a variant's text is drawn in its own font or not
+  at all; see [Real fonts only](#real-fonts-only). A family on its
+  way holds the text's place and its label says `Loading …`; with no
+  font to show, the stage says why.
 - **Static families**: the weight knob snaps to the weights the
   family has, italic is a switch. Nothing is synthesized; a missing
   style is named under the knob.
@@ -461,6 +494,8 @@ keymap, and `npm test` fails when they are out of step.
 
 ## Known gaps
 
+- **The font picker while fonts load**: a row's name is its sample,
+  so until its font comes in a row is a band, unnamed.
 - **A variable face past the first of a collection** can't be
   registered from its file: Chromium takes only the first. It renders
   as installed, at its named instances, without axis knobs.

@@ -40,6 +40,7 @@ import type {
   Family,
   FontSource,
   LoadedFont,
+  PreviewFont,
   SourceStatus,
 } from "./types";
 
@@ -562,12 +563,14 @@ export class SystemSource implements FontSource {
    * A row needs no axes: the installed family draws it, with nothing
    * to download. The browser still reads the file on first use, which
    * takes the main thread a moment: `fetch: false` keeps a family
-   * that was never drawn in the fallback font.
+   * that was never drawn loading.
    */
-  preview(family: Family, _text?: string, fetch = true): string {
+  preview(family: Family, _text?: string, fetch = true): PreviewFont {
     if (fetch) this.drawn.add(family.id);
 
-    return this.drawn.has(family.id) ? family.name : "";
+    return this.drawn.has(family.id)
+      ? { family: family.name, state: "ready" }
+      : { family: "", state: "loading" };
   }
 
   subscribe(listener: () => void): () => void {

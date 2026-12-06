@@ -1,8 +1,12 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { REGISTRY, RegistrySource } from "../../src/catalog";
+import {
+  REGISTRY,
+  type RegistryEntry,
+  RegistrySource,
+} from "../../src/catalog";
 import {
   decodeSnapshot,
   type GoogleSnapshot,
@@ -10,6 +14,7 @@ import {
 import { axisRanges } from "../../src/catalog/info";
 import { registryFamily } from "../../src/catalog/registry";
 import { readFont } from "../../src/core";
+import { fakePage } from "./fixtures";
 
 describe("registryFamily", () => {
   it("describes a variable family with an italic file", () => {
@@ -98,5 +103,31 @@ describe.runIf(process.env.FONTEX_LIVE)("REGISTRY files", () => {
     const { axes } = await readFont(await response.arrayBuffer());
 
     expect(axisRanges(axes)).toEqual(entry.axes ?? []);
+  });
+});
+
+describe("RegistrySource.preview", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const entry = {
+    slug: "draft",
+    name: "Draft",
+    faces: [{ url: "https://fonts.test/Draft.woff2" }],
+  } as RegistryEntry;
+
+  it("is loading until its faces are on the page, then ready", () => {
+    const page = fakePage();
+    const source = new RegistrySource([entry]);
+    const draft = registryFamily(entry);
+
+    expect(source.preview(draft, "Draft", false)).toEqual({
+      family: "fontex-registry-draft-preview",
+      state: "loading",
+    });
+    expect(page.size).toBe(0);
+
+    // Registered: the page tells whether the file has come
+    expect(source.preview(draft).state).toBe("ready");
+    expect(page.size).toBe(1);
   });
 });

@@ -8,16 +8,17 @@ While A and B both show, the text can be aligned: cut into units that
 `Fit` keeps on shared lines and in shared slots; see `align.ts`.
 
 In place of the text it can show every character the fonts cover; see
-`Characters`. A variant without a font yet shows nothing; with none on
-screen, the stage says what is coming, or why nothing is.
+`Characters`. Text is drawn in its variant's font or not at all: a
+font on its way holds the text's place with a quiet band, a character
+the font lacks shows as missing. With no font to show, the stage says
+why.
 -->
 <script lang="ts">
-  import { featureSettings, fontCss } from "../catalog";
+  import { featureSettings, fontCss, type FontState } from "../catalog";
   import { shortcut } from "../keys/commands";
   import Empty from "../ui/Empty.svelte";
-  import { IconPreviewText, IconUnavailable } from "../ui/icons";
+  import { IconUnavailable } from "../ui/icons";
   import Kbd from "../ui/Kbd.svelte";
-  import Spinner from "../ui/Spinner.svelte";
   import { tooltip } from "../ui/tooltip.svelte";
   import { count } from "./about";
   import { cut, UNIT_LIMIT } from "./align";
@@ -41,13 +42,18 @@ screen, the stage says what is coming, or why nothing is.
   // A label shows its variant alone in any overlay
   const overlaid = $derived(store.state.compare === "overlay");
 
-  /** No variant on screen has a font to draw with. */
-  const blank = $derived(store.visible.every((id) => !store.font(id)));
+  // Each character once: what the fonts are asked for
+  const chars = $derived([...new Set(text)].join(""));
 
-  /** The family on its way to a variant on screen, if one is. */
-  const coming = $derived(
-    store.visible.map((id) => store.loadingName(id)).find(Boolean),
+  /** How the sample stands in each variant's font. */
+  const states = $derived(
+    Object.fromEntries(
+      VARIANT_IDS.map((id) => [id, store.fontState(id, chars)]),
+    ) as Record<VariantId, FontState>,
   );
+
+  /** No variant on screen has a font, or one on its way. */
+  const blank = $derived(store.visible.every((id) => states[id] === "failed"));
 
   /** What the stage says when no font came: why, and the way out. */
   const failure = $derived(
@@ -63,26 +69,48 @@ screen, the stage says what is coming, or why nothing is.
   // Rendering
   // -------------------------------------------------------------------
 
-  /** Inline styles that set text in a variant's font and settings. */
-  function fontStyle(id: VariantId): Record<string, string> {
+  /**
+   * Inline styles that set text in a variant's font and settings.
+   *
+   * @param state - Picks the mark after the font; the sample's state
+   *   by default. A font on its way, or none, sets the text in the
+   *   blank mark alone, at the variant's size: it holds its place.
+   */
+  function fontStyle(
+    id: VariantId,
+    state: FontState = states[id],
+  ): Record<string, string> {
     const variant = store.state.variants[id];
     const font = store.font(id);
     const auto = store.usesAutoOpsz(id);
+    const size = `${store.size(id)}px`;
 
-    // No font to set it in: the layer stays out of sight
-    if (!font) return {};
+    if (!font || store.loading[id] !== undefined) {
+      return {
+        ...fontCss({ family: "", axes: [] }, {}, "loading"),
+        "font-feature-settings": "normal",
+        "font-size": size,
+        "font-optical-sizing": "auto",
+      };
+    }
 
     // With auto on, `opsz` stays out: the browser derives it from size
     const { opsz, ...rest } = variant.axes;
     const values = auto || opsz === undefined ? rest : { ...rest, opsz };
 
     return {
-      ...fontCss(font, values),
+      ...fontCss(font, values, state),
       "font-feature-settings": featureSettings(variant.features),
-      "font-size": `${store.size(id)}px`,
+      "font-size": size,
       "font-optical-sizing": auto ? "auto" : "none",
     };
   }
+
+  /**
+   * A character in the grid: the grid knows which ones a font lacks
+   * and marks them itself, so the blank mark stands for the rest.
+   */
+  const glyphStyle = (id: VariantId) => fontStyle(id, "loading");
 
   /**
    * A layer's own font. While the text is aligned, it comes as
@@ -109,12 +137,10 @@ screen, the stage says what is coming, or why nothing is.
   function caption(id: VariantId): string {
     const variant = store.state.variants[id];
     const font = store.font(id);
+    const coming = store.loadingName(id);
 
-    if (!font) {
-      const name = store.loadingName(id);
-
-      return name ? `Loading ${name}…` : `Couldn't load ${store.fontName(id)}`;
-    }
+    if (coming) return `Loading ${coming}…`;
+    if (!font) return `Couldn't load ${store.fontName(id)}`;
 
     // A font still on its way has left no values for these axes yet
     const known = font.axes.filter((axis) => axis.tag in variant.axes);
@@ -211,9 +237,10 @@ screen, the stage says what is coming, or why nothing is.
     {@attach fit.attach}
   >
     {#each VARIANT_IDS as id (id)}
+      {@const loading = states[id] === "loading"}
       <p
         class="layer"
-        class:blank={!store.font(id)}
+        class:blank={states[id] === "failed"}
         data-variant={id}
         {@attach painted(id)}
       >
@@ -224,9 +251,9 @@ screen, the stage says what is coming, or why nothing is.
               <span class="para">
                 <span class="ghost">
                   {#if sample.mode === "lines"}
-                    <span class="own run"></span>
+                    <span class="own run" class:font-loading={loading}></span>
                   {:else}
-                    <span class="own">
+                    <span class="own" class:font-loading={loading}>
                       {#each units as unit, i (i)}
                         <span
                           class="unit"
@@ -241,7 +268,7 @@ screen, the stage says what is coming, or why nothing is.
             {/each}
           {/key}
         {:else}
-          {text}
+          <span class:font-loading={loading}>{text}</span>
         {/if}
       </p>
     {/each}
@@ -271,16 +298,10 @@ screen, the stage says what is coming, or why nothing is.
 
   {#if blank}
     <div class="status">
-      {#if coming}
-        <Empty icon={IconPreviewText} title="Loading {coming}…">
-          <Spinner size="md" />
-        </Empty>
-      {:else}
-        <Empty icon={IconUnavailable} title="No font to show" text={failure} />
-      {/if}
+      <Empty icon={IconUnavailable} title="No font to show" text={failure} />
     </div>
   {:else if store.state.content === "characters"}
-    <Characters {store} {fontStyle} />
+    <Characters {store} fontStyle={glyphStyle} />
   {/if}
 </main>
 
@@ -374,7 +395,7 @@ screen, the stage says what is coming, or why nothing is.
     white-space: pre-wrap;
   }
 
-  /* No font yet: nothing in a font that isn't the variant's own */
+  /* No font to draw with: nothing in a font that isn't its own */
   .layer.blank {
     visibility: hidden;
   }

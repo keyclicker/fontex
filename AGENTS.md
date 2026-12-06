@@ -27,6 +27,9 @@ reader compiled to WebAssembly. Overview: `README.md`.
 - Font information reaches the UI through `Fonts.info` or
   `InspectStore.info`, never `readFont`. Ask for `whole` only where
   every character shows: it downloads.
+- Text in a family's font names it through `fontStack` or `fontCss`
+  with its `FontState`, never a bare family: the marks stand in for
+  loading and missing characters, not the browser's fallback.
 - Text in a variant's font is styled with `styled` (`restyle.ts`):
   once per frame, changed values only.
 - Read font files through `readFont` (`src/core/`) only. Its types

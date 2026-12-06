@@ -15,6 +15,7 @@ import {
   type GoogleSnapshot,
 } from "./google-snapshot";
 import { drawnStyle, faceKey } from "./info";
+import { expired } from "./marks";
 import { cssFamily, previewFamily } from "./names";
 import { knobAxes, REGULAR } from "./style";
 import type {
@@ -23,6 +24,7 @@ import type {
   Family,
   FontSource,
   LoadedFont,
+  PreviewFont,
   PreviewStyle,
   SourceStatus,
 } from "./types";
@@ -32,6 +34,11 @@ const CSS_API = "https://fonts.googleapis.com/css2";
 
 // Families per preview stylesheet: keeps the URL well under 2 KB
 const PREVIEW_BATCH = 24;
+
+// In every subset: the browser takes a line's height and baseline
+// from the first font that has a space, so a subset without one hands
+// them to the next font in the stack
+const SPACE = " ";
 
 // ---------------------------------------------------------------------
 // CSS API URLs
@@ -234,8 +241,11 @@ async function bundledSnapshot(): Promise<GoogleSnapshot> {
 
 /** What a family's rows show: subsets holding just their text. */
 interface Preview {
-  /** Style key → characters it covers, or soon will. */
-  chars: Map<string, Set<string>>;
+  /** Style key → characters asked for, come in or not. */
+  asked: Map<string, Set<string>>;
+
+  /** Style key → characters whose faces are on the page. */
+  arrived: Map<string, Set<string>>;
 
   /** Its faces on the page, one per style and fetch. */
   faces: FontFace[];
@@ -262,6 +272,9 @@ export class GoogleSource implements FontSource {
 
   /** Previews asked for since the last flush, by family id. */
   private readonly queue = new Map<string, Queued>();
+
+  /** Family id → when its preview last failed to come. */
+  private readonly failures = new Map<string, number>();
 
   /**
    * @param snapshot - Where the listing comes from; the bundled
@@ -307,6 +320,10 @@ export class GoogleSource implements FontSource {
    * of rows costs one CSS request plus a few kilobytes per family. A
    * style asked for once is never asked again.
    *
+   * A row is `loading` until every character of its text has come
+   * in: one the font lacks is then missing, one still on its way is
+   * not. A failed fetch is asked again a while later.
+   *
    * A family that is at hand whole needs none of that: its own files
    * draw the row, in any style.
    */
@@ -315,16 +332,44 @@ export class GoogleSource implements FontSource {
     text = family.name,
     fetch = true,
     style = regularOf(family),
-  ): string {
-    if (this.web.has(family.id)) {
-      if (fetch) this.load(family).catch(() => {});
+  ): PreviewFont {
+    const preview = this.covers(family.id, text, style)
+      ? { family: previewFamily(family.id), state: "ready" as const }
+      : undefined;
 
-      return cssFamily(family.id);
+    return (
+      this.web.row(family.id, fetch, () => this.load(family), preview) ??
+      preview ??
+      this.subset(family, text, fetch, style)
+    );
+  }
+
+  /** Whether the subsets on the page hold every character of `text`. */
+  private covers(id: string, text: string, style: PreviewStyle): boolean {
+    const arrived = this.previews.get(id)?.arrived.get(faceKey(style));
+
+    return !!arrived && [...text, SPACE].every((char) => arrived.has(char));
+  }
+
+  /** A row whose characters haven't all come in: ask, unless failed. */
+  private subset(
+    family: Family,
+    text: string,
+    fetch: boolean,
+    style: PreviewStyle,
+  ): PreviewFont {
+    const failed = this.failures.get(family.id);
+    const waiting = failed !== undefined && !expired(failed);
+
+    if (fetch && !waiting) {
+      this.failures.delete(family.id);
+      this.ask(family, text, style);
     }
 
-    if (fetch) this.ask(family, text, style);
-
-    return previewFamily(family.id);
+    return {
+      family: previewFamily(family.id),
+      state: failed !== undefined ? "failed" : "loading",
+    };
   }
 
   /**
@@ -349,17 +394,18 @@ export class GoogleSource implements FontSource {
 
     const key = faceKey(style);
     const preview = this.previews.get(family.id) ?? {
-      chars: new Map<string, Set<string>>(),
+      asked: new Map<string, Set<string>>(),
+      arrived: new Map<string, Set<string>>(),
       faces: [],
     };
-    const chars = preview.chars.get(key) ?? new Set<string>();
-    const missing = [...text].filter((char) => !chars.has(char));
+    const asked = preview.asked.get(key) ?? new Set<string>();
+    const missing = [...text, SPACE].filter((char) => !asked.has(char));
 
     if (missing.length === 0) return;
 
     // Claimed before the fetch: a row redrawn meanwhile won't ask twice
-    for (const char of missing) chars.add(char);
-    preview.chars.set(key, chars);
+    for (const char of missing) asked.add(char);
+    preview.asked.set(key, asked);
     this.previews.set(family.id, preview);
 
     if (this.queue.size === 0) queueMicrotask(() => void this.flush());
@@ -392,31 +438,75 @@ export class GoogleSource implements FontSource {
         const specs = batch.map(({ family, styles }) =>
           googlePreviewSpec(family, [...styles.values()]),
         );
-        const ids = new Map(
-          batch.map(({ family }) => [family.name, family.id]),
+        const byName = new Map(
+          batch.map((queued) => [queued.family.name, queued]),
         );
+
+        let faces: GoogleFace[] = [];
 
         try {
           const url = googleCssUrl(specs, [...chars].sort().join(""));
 
-          for (const face of parseFaces(await fetchCss(url))) {
-            const id = ids.get(face.family);
-            if (id) this.show(id, face);
-          }
+          faces = parseFaces(await fetchCss(url));
         } catch {
-          // The rows stay in their fallback font; forget the claim,
-          // so the next draw asks again
-          for (const { family } of batch) this.forget(family.id);
+          // Nothing came: every family of the batch failed
         }
+
+        const answered = new Set(faces.map(({ family }) => family));
+
+        for (const queued of batch) {
+          if (answered.has(queued.family.name)) this.arrive(queued, chars);
+          else this.fail(queued, chars);
+        }
+
+        for (const face of faces) {
+          const queued = byName.get(face.family);
+          if (queued) this.show(queued.family.id, face);
+        }
+
+        this.web.memory.changed();
       }),
     );
+  }
+
+  /** Note the characters a family's stylesheet brought, per style. */
+  private arrive(queued: Queued, chars: ReadonlySet<string>): void {
+    const preview = this.previews.get(queued.family.id);
+
+    // Released while its stylesheet came in: the next draw asks again
+    if (!preview) return;
+
+    for (const key of queued.styles.keys()) {
+      const arrived = preview.arrived.get(key) ?? new Set<string>();
+
+      for (const char of chars) arrived.add(char);
+      preview.arrived.set(key, arrived);
+    }
+  }
+
+  /**
+   * Note a family whose stylesheet failed: its rows say so, and what
+   * they asked for is asked again once the failure has stood a while.
+   */
+  private fail(queued: Queued, chars: ReadonlySet<string>): void {
+    const { id } = queued.family;
+    const preview = this.previews.get(id);
+
+    this.failures.set(id, Date.now());
+
+    for (const key of queued.styles.keys()) {
+      const asked = preview?.asked.get(key);
+      const arrived = preview?.arrived.get(key);
+
+      for (const char of chars) {
+        if (!arrived?.has(char)) asked?.delete(char);
+      }
+    }
   }
 
   /** Put one more face of a family's preview on the page. */
   private show(id: string, { url, descriptors }: GoogleFace): void {
     const preview = this.previews.get(id);
-
-    // Released while its stylesheet came in: the next draw asks again
     if (!preview) return;
 
     preview.faces.push(lazyFace(previewFamily(id), url, descriptors));

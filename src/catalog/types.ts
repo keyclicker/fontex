@@ -4,6 +4,7 @@
  */
 
 import type { Axis, FontInfo } from "../core";
+import type { FontState } from "./marks";
 
 /** Broad design class, where the source knows it. */
 export type Category = "sans" | "serif" | "mono" | "display" | "handwriting";
@@ -142,6 +143,20 @@ export interface FaceInfo extends FontInfo {
 }
 
 /**
+ * What a list row draws with, as its source sees it.
+ *
+ * `ready` says the source has registered every face the text needs;
+ * whether the page has fetched them is the page's to say, see
+ * {@link pageState}. `loading`: some are still being asked for, or
+ * wait for the row to hold still. `failed`: they couldn't be had.
+ */
+export interface PreviewFont {
+  /** CSS `font-family`; `""` when there is nothing to draw with. */
+  family: string;
+  state: FontState;
+}
+
+/**
  * Whether a source can list fonts right now.
  *
  * - `ready`: {@link FontSource.list} returns its families.
@@ -190,10 +205,9 @@ export interface FontSource {
   load(family: Family): Promise<LoadedFont>;
 
   /**
-   * CSS `font-family` to draw `text` in, for a row in a list. Returns
-   * at once and fetches behind the scenes, as cheaply as the source
-   * can; the row repaints when the font arrives, and stays in its
-   * fallback font if it never does.
+   * The font to draw `text` in, for a row in a list. Returns at once
+   * and fetches behind the scenes, as cheaply as the source can; the
+   * row asks again when the page's fonts change.
    *
    * @param text - What the row shows; the family's name by default.
    * @param fetch - `false` only names the font: what an earlier call
@@ -208,7 +222,7 @@ export interface FontSource {
     text?: string,
     fetch?: boolean,
     style?: PreviewStyle,
-  ): string;
+  ): PreviewFont;
 
   /**
    * Describe one face of a family from its font files; see

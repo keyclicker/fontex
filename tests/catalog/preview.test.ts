@@ -35,7 +35,10 @@ describe("GoogleSource.preview", () => {
     });
   });
 
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   const NO_SNAPSHOT = async () => ({ synced: "", subsets: [], families: [] });
 
@@ -44,22 +47,64 @@ describe("GoogleSource.preview", () => {
   /** Names of the CSS families on the page. */
   const shown = (): string[] => [...page].map((face) => face.family);
 
-  it("names the preview family at once", () => {
-    expect(source().preview(family("google", "Lato"))).toBe(
-      "fontex-google-lato-preview",
-    );
+  it("names the preview family at once, loading", () => {
+    expect(source().preview(family("google", "Lato"))).toEqual({
+      family: "fontex-google-lato-preview",
+      state: "loading",
+    });
   });
 
   it("only names the family when told not to fetch", async () => {
     const google = source();
     const lato = family("google", "Lato");
 
-    expect(google.preview(lato, "Lato", false)).toBe(
+    expect(google.preview(lato, "Lato", false).family).toBe(
       "fontex-google-lato-preview",
     );
     await settle();
 
     expect(requests).toHaveLength(0);
+  });
+
+  it("is ready once its stylesheet came in", async () => {
+    const google = source();
+    const lato = family("google", "Lato");
+
+    google.preview(lato);
+    await settle();
+
+    expect(google.preview(lato).state).toBe("ready");
+  });
+
+  it("keeps characters on their way loading, never missing", async () => {
+    const google = source();
+    const lato = family("google", "Lato");
+
+    google.preview(lato);
+    await settle();
+
+    // A new text while the rows hold still: not asked for yet
+    expect(google.preview(lato, "Lazy fox", false).state).toBe("loading");
+
+    // Asked for, on its way
+    expect(google.preview(lato, "Lazy fox").state).toBe("loading");
+    await settle();
+
+    expect(google.preview(lato, "Lazy fox").state).toBe("ready");
+
+    // The characters that came in stay: the old text is still ready
+    expect(google.preview(lato, "Lato", false).state).toBe("ready");
+  });
+
+  it("fails a family its stylesheet leaves out", async () => {
+    const google = source();
+    const lato = family("google", "Lato");
+
+    vi.stubGlobal("fetch", async () => new Response(""));
+    google.preview(lato);
+    await settle();
+
+    expect(google.preview(lato).state).toBe("failed");
   });
 
   it("asks for a screenful of rows in one stylesheet", async () => {
@@ -80,8 +125,9 @@ describe("GoogleSource.preview", () => {
       "Buda:wght@300",
     ]);
 
-    // Every character of every name, once
-    expect(params.get("text")).toBe("ABLabdelotu");
+    // Every character of every name, once, and a space: the browser
+    // takes a line's baseline from the first font that has one
+    expect(params.get("text")).toBe(" ABLabdelotu");
 
     expect(shown()).toEqual([
       "fontex-google-lato-preview",
@@ -168,23 +214,31 @@ describe("GoogleSource.preview", () => {
     await settle();
 
     expect(requests).toHaveLength(2);
-    expect(requests[1].searchParams.get("text")).toBe(" fxyz");
+    expect(requests[1].searchParams.get("text")).toBe("fxyz");
   });
 
-  it("asks again after a failed fetch", async () => {
+  it("fails, then asks again a while later", async () => {
     const google = source();
     const lato = family("google", "Lato");
+    const now = vi.spyOn(Date, "now").mockReturnValue(0);
 
     online = false;
     google.preview(lato);
     await settle();
 
+    // Said so at once, not asked again on every draw
     online = true;
-    google.preview(lato);
+    expect(google.preview(lato).state).toBe("failed");
+    await settle();
+    expect(requests).toHaveLength(1);
+
+    now.mockReturnValue(60_000);
+    expect(google.preview(lato).state).toBe("failed");
     await settle();
 
     expect(requests).toHaveLength(2);
     expect(page.size).toBe(1);
+    expect(google.preview(lato).state).toBe("ready");
   });
 
   it("asks again for a preview that was released", async () => {
@@ -241,10 +295,44 @@ describe("GoogleSource.preview", () => {
 
     const google = await open();
 
-    expect(google.preview(lato)).toBe("fontex-google-lato");
+    expect(google.preview(lato)).toEqual({
+      family: "fontex-google-lato",
+      state: "loading",
+    });
     await settle();
 
     expect(requests).toHaveLength(0);
     expect(shown()).toContain("fontex-google-lato");
+    expect(google.preview(lato).state).toBe("ready");
+  });
+
+  it("keeps its preview until the whole family is in", async () => {
+    const storage = new FakeCacheStorage();
+    const cache = new FontCache(storage);
+    await cache.ready;
+
+    const google = new GoogleSource(
+      NO_SNAPSHOT,
+      new WebFonts(cache, new FontMemory()),
+    );
+    const lato = family("google", "Lato");
+
+    google.preview(lato);
+    await settle();
+
+    // Stored meanwhile, as a rating does; not on the page yet
+    const loading = google.load(lato);
+
+    expect(google.preview(lato)).toEqual({
+      family: "fontex-google-lato-preview",
+      state: "ready",
+    });
+
+    await loading;
+
+    expect(google.preview(lato)).toEqual({
+      family: "fontex-google-lato",
+      state: "ready",
+    });
   });
 });

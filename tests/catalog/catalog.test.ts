@@ -297,7 +297,7 @@ describe("loading", () => {
 
     expect(font).toMatchObject({ id: "google:lato", label: "Lato" });
     expect(google.loads).toBe(1);
-    expect(catalog.preview(GOOGLE[2])).toBe("preview-google:lato");
+    expect(catalog.preview(GOOGLE[2]).family).toBe("preview-google:lato");
   });
 
   it("rejects an unknown id", async () => {

@@ -11,6 +11,8 @@ import {
   type FaceStyle,
   faceStyle,
   type FontAxis,
+  fontCss,
+  type FontState,
   type LoadedFont,
   snapToAxis,
 } from "../catalog";
@@ -317,6 +319,29 @@ export class InspectStore {
    */
   font(id: VariantId): LoadedFont | undefined {
     return this.loaded.get(this.state.variants[id].fontId);
+  }
+
+  /**
+   * How `text` stands in a variant's font: `loading` while a family is
+   * on its way to the variant, or a face the text needs is; `failed`
+   * with no font to draw with; else `ready`.
+   */
+  fontState(id: VariantId, text: string): FontState {
+    if (this.loading[id] !== undefined) return "loading";
+
+    const font = this.font(id);
+    if (!font) return "failed";
+
+    const css = fontCss(font, this.state.variants[id].axes);
+
+    return this.fonts.textState(
+      {
+        family: font.family,
+        weight: css["font-weight"],
+        style: css["font-style"],
+      },
+      text,
+    );
   }
 
   /** Name of a variant's family, whether its font is here or not. */

@@ -11,6 +11,7 @@ import type {
   Family,
   FontSource,
   LoadedFont,
+  PreviewFont,
   SourceStatus,
 } from "./types";
 import { WebFonts } from "./webfonts";
@@ -100,16 +101,21 @@ export class RegistrySource implements FontSource {
    * fetches it when a row first draws, and nothing is stored, unless
    * the family is at hand already.
    */
-  preview(family: Family, _text?: string, fetch = true): string {
-    if (this.web.has(family.id)) {
-      if (fetch) this.load(family).catch(() => {});
+  preview(family: Family, _text?: string, fetch = true): PreviewFont {
+    const { id } = family;
+    const preview = this.previewed.has(id)
+      ? { family: previewFamily(id), state: "ready" as const }
+      : undefined;
 
-      return cssFamily(family.id);
-    }
+    const row = this.web.row(id, fetch, () => this.load(family), preview);
+    if (row) return row;
 
     if (fetch) this.show(family);
 
-    return previewFamily(family.id);
+    return {
+      family: previewFamily(id),
+      state: this.previewed.has(id) ? "ready" : "loading",
+    };
   }
 
   private entry(family: Family): RegistryEntry | undefined {
