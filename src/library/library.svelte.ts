@@ -26,21 +26,59 @@ import { createSaver, loadSaved } from "../persist";
 
 export type Sort = NonNullable<Query["sort"]>;
 
-/** One way to narrow the list by rating. */
-export interface RatingScope {
-  /** What the sidebar calls it. */
-  label: string;
-  range: RatingRange;
+/** How a rating filter reads its stars: at least, at most, exactly. */
+export type RatingRule = "min" | "max" | "exact";
+
+/** The sign of each rule, as the sidebar and the filter tags show it. */
+export const RATING_SIGNS: Record<RatingRule, string> = {
+  min: "≥",
+  max: "≤",
+  exact: "=",
+};
+
+/** The rating filter that shows what has no rating yet. */
+export const UNRATED: RatingRange = { min: 0, max: 0 };
+
+const BEST_RATING: Rating = 5;
+const WORST_RATING: Rating = 1;
+
+/**
+ * The ratings a rule lets through at `stars`. No rule lets unrated
+ * fonts through: "at most 2" would drown its few in the whole catalog.
+ */
+export function ratingRange(rule: RatingRule, stars: Rating): RatingRange {
+  if (rule === "min") return { min: stars, max: BEST_RATING };
+  if (rule === "max") return { min: WORST_RATING, max: stars };
+
+  return { min: stars, max: stars };
 }
 
-/** The ways to narrow the list by rating, as the sidebar offers them. */
-export const RATING_SCOPES: readonly RatingScope[] = [
-  { label: "5 stars", range: { min: 5, max: 5 } },
-  { label: "4 and up", range: { min: 4, max: 5 } },
-  { label: "3 and up", range: { min: 3, max: 5 } },
-  { label: "2 and down", range: { min: 1, max: 2 } },
-  { label: "Unrated", range: { min: 0, max: 0 } },
-];
+/**
+ * The rule a range reads as, if any; a range two rules give reads as
+ * the first of "at least", "exactly", "at most".
+ */
+export function ratingRule({ min, max }: RatingRange): RatingRule | undefined {
+  if (max === 0) return undefined;
+  if (max === BEST_RATING) return "min";
+  if (min === max) return "exact";
+  if (min === WORST_RATING) return "max";
+
+  return undefined;
+}
+
+/** The stars a range shows under its rule: the end the rule moves. */
+export const ratingStars = (range: RatingRange, rule: RatingRule): Rating =>
+  rule === "min" ? range.min : range.max;
+
+/** A rating filter in a few characters, e.g. `★ ≥ 4`. */
+function describeRating(range: RatingRange): string {
+  if (sameRange(range, UNRATED)) return "Unrated";
+
+  const rule = ratingRule(range);
+  if (!rule) return `★ ${range.min}–${range.max}`;
+
+  return `★ ${RATING_SIGNS[rule]} ${ratingStars(range, rule)}`;
+}
 
 /** Names of the design classes, as the UI spells them. */
 export const CATEGORY_LABELS: Record<Category, string> = {
@@ -113,11 +151,7 @@ function describeFilters(filters: Filters, fonts: Fonts): FilterWords {
       .join(", ");
   }
 
-  if (rating) {
-    const scope = RATING_SCOPES.find(({ range }) => sameRange(range, rating));
-
-    words.rating = `★ ${scope?.label ?? `${rating.min}–${rating.max}`}`;
-  }
+  if (rating) words.rating = describeRating(rating);
 
   if (list) words.list = fonts.userData.list(list)?.name ?? "A list";
 
