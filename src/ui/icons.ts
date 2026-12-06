@@ -28,6 +28,7 @@ export { default as IconLinked } from "@lucide/svelte/icons/link";
 export { default as IconList } from "@lucide/svelte/icons/list";
 export { default as IconLocked } from "@lucide/svelte/icons/lock";
 export { default as IconNote } from "@lucide/svelte/icons/sticky-note";
+export { default as IconPin } from "@lucide/svelte/icons/pin";
 export { default as IconPreviewText } from "@lucide/svelte/icons/type";
 export { default as IconRename } from "@lucide/svelte/icons/pencil";
 export { default as IconReset } from "@lucide/svelte/icons/rotate-ccw";

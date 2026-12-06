@@ -48,6 +48,17 @@ export {
 } from "./cache";
 export { IdbFontCacheStorage } from "./cache-idb";
 export {
+  type Facets,
+  FILTER_IDS,
+  type FilterId,
+  type Filters,
+  scriptsOf,
+  UNKNOWN,
+  type WeightNeed,
+  weightRange,
+} from "./filters";
+export {
+  drawnStyle,
   faceKey,
   faceStyle,
   matchWeight,
@@ -61,7 +72,13 @@ export { FontMemory, MEMORY_BUDGET, type MemoryBudget } from "./memory";
 export { RegistrySource } from "./registry";
 export { REGISTRY, type RegistryEntry } from "./registry-fonts";
 export { type DocumentStorage, LocalDocumentStorage } from "./storage";
-export { featureSettings, fontCss, knobAxes, snapToAxis } from "./style";
+export {
+  featureSettings,
+  fontCss,
+  knobAxes,
+  snapToAxis,
+  styleName,
+} from "./style";
 export { type ListingProgress, SystemSource } from "./system";
 export {
   type AxisRange,
@@ -73,6 +90,7 @@ export {
   type FontAxis,
   type FontSource,
   type LoadedFont,
+  type PreviewStyle,
   type SourceStatus,
 } from "./types";
 export { UserSource } from "./user";

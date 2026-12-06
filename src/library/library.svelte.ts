@@ -1,14 +1,20 @@
 /**
- * Library mode state: which part of the catalog is open, how it is
- * filtered and previewed, and the family under inspection.
+ * Library mode state: how the catalog is narrowed, how its fonts are
+ * previewed, the pinned ones, and the family under inspection.
  */
 
-import type {
-  Category,
-  Family,
-  Query,
-  Rating,
-  RatingRange,
+import {
+  type Category,
+  drawnStyle,
+  type Facets,
+  type Family,
+  type FilterId,
+  type Filters,
+  type PreviewStyle,
+  type Query,
+  type Rating,
+  type RatingRange,
+  styleName,
 } from "../catalog";
 import type { Fonts } from "../fonts/fonts.svelte";
 import { createSaver, loadSaved } from "../persist";
@@ -16,13 +22,6 @@ import { createSaver, loadSaved } from "../persist";
 // ---------------------------------------------------------------------
 // Model
 // ---------------------------------------------------------------------
-
-/** The part of the catalog the list shows. */
-export type Scope =
-  | { kind: "all" }
-  | { kind: "source"; id: string }
-  | { kind: "rating"; range: RatingRange }
-  | { kind: "list"; id: string };
 
 export type Sort = NonNullable<Query["sort"]>;
 
@@ -51,19 +50,46 @@ export const CATEGORY_LABELS: Record<Category, string> = {
   handwriting: "Handwriting",
 };
 
+/** Names of the registered variation axes; others go by their tag. */
+export const AXIS_LABELS: Record<string, string> = {
+  wght: "Weight",
+  wdth: "Width",
+  opsz: "Optical size",
+  slnt: "Slant",
+  ital: "Italic",
+  GRAD: "Grade",
+};
+
+// Script names a capital letter doesn't make
+const SCRIPT_LABELS: Record<string, string> = {
+  "chinese-hongkong": "Chinese (Hong Kong)",
+  "chinese-simplified": "Chinese (Simplified)",
+  "chinese-traditional": "Chinese (Traditional)",
+  nko: "N’Ko",
+  symbols2: "Symbols 2",
+};
+
+/** A script's name, from its id: `old-italic` → `Old italic`. */
+export function scriptLabel(script: string): string {
+  const words = script.replace(/-/g, " ");
+
+  return SCRIPT_LABELS[script] ?? words[0].toUpperCase() + words.slice(1);
+}
+
 /** Everything that survives a reload. */
 export interface LibraryState {
   version: typeof STATE_VERSION;
-  scope: Scope;
-  /** `all`: no category filter. */
-  category: Category | "all";
-  /** Only families with a variation axis. */
-  variableOnly: boolean;
+  /** What the sidebar narrows the list by; the search is apart. */
+  filters: Filters;
   sort: Sort;
   /** What every row is set in; empty: the family's own name. */
   previewText: string;
   /** Row font size in CSS px. */
   previewSize: number;
+  /** What rows draw in, where the family has it. */
+  previewStyle: PreviewStyle;
+  /** Ids of the pinned families, in the order they were pinned. */
+  pins: string[];
   /** Id of the family in the detail pane; empty for none. */
   selected: string;
   sidebarWidth: number;
@@ -72,30 +98,70 @@ export interface LibraryState {
   collapsed: Record<string, boolean>;
 }
 
-const STATE_VERSION = 2;
+const STATE_VERSION = 3;
 const STORAGE_KEY = "fontex:library";
 
 export const PREVIEW_SIZE_LIMITS = { min: 12, max: 96 } as const;
 
+/** The preview weight runs over the hundreds a font is named at. */
+export const PREVIEW_WEIGHT_LIMITS = {
+  min: 100,
+  max: 900,
+  step: 100,
+} as const;
+
 export const SIDEBAR_LIMITS = { min: 176, max: 360 } as const;
 export const DETAIL_LIMITS = { min: 264, max: 560 } as const;
 
-// How long typing must pause before rows fetch a new preview text
+// A row's caption line, sample padding and hairline, in CSS px
+const ROW_CHROME = 40;
+
+/** The line height of a row's sample, as a multiple of its size. */
+export const PREVIEW_LINE_HEIGHT = 1.3;
+
+/** Height of a font row in CSS px, for a preview size. */
+export function rowHeight(previewSize: number): number {
+  return ROW_CHROME + Math.ceil(previewSize * PREVIEW_LINE_HEIGHT);
+}
+
+/**
+ * What a row says when a family lacks the preview style: the real
+ * style it is drawn in instead, short, and in a sentence.
+ */
+export function nearestNote(
+  family: Family,
+  wanted: PreviewStyle,
+): { label: string; hint: string } | undefined {
+  const drawn = drawnStyle(family, wanted);
+  if (drawn.weight === wanted.weight && drawn.italic === wanted.italic) {
+    return undefined;
+  }
+
+  const name = styleName(drawn);
+
+  return {
+    label: `≈ ${name}`,
+    hint: `No ${styleName(wanted)}: shown in its nearest style, ${name}`,
+  };
+}
+
+// How long the preview text or style must hold still before rows
+// fetch for it
 const PREVIEW_PAUSE_MS = 350;
 
 function defaultState(): LibraryState {
   return {
     version: STATE_VERSION,
-    scope: { kind: "all" },
-    category: "all",
-    variableOnly: false,
+    filters: {},
     sort: "name",
     previewText: "",
     previewSize: 28,
+    previewStyle: { weight: 400, italic: false },
+    pins: [],
     selected: "",
     sidebarWidth: 208,
     detailWidth: 320,
-    collapsed: {},
+    collapsed: { axes: true, scripts: true },
   };
 }
 
@@ -103,18 +169,12 @@ function clamp(value: number, limits: { min: number; max: number }): number {
   return Math.min(limits.max, Math.max(limits.min, Math.round(value)));
 }
 
-/** The catalog query that lists a scope. */
-function scopeQuery(scope: Scope): Query {
-  switch (scope.kind) {
-    case "all":
-      return {};
-    case "source":
-      return { sources: [scope.id] };
-    case "rating":
-      return { rating: scope.range };
-    case "list":
-      return { list: scope.id };
-  }
+/** Whether a filter value narrows nothing: unset, or empty. */
+function isEmpty(value: Filters[FilterId]): boolean {
+  if (value === undefined) return true;
+  if (Array.isArray(value)) return value.length === 0;
+
+  return typeof value === "object" && Object.keys(value).length === 0;
 }
 
 // ---------------------------------------------------------------------
@@ -133,13 +193,19 @@ export class LibraryStore {
   /** What the search field holds. Starts empty on every load. */
   text = $state("");
 
-  /** The preview text is being typed: rows wait before fetching. */
-  typing = $state(false);
+  /**
+   * The preview text or style is changing: rows show what they have
+   * and wait before fetching, so a drag asks for its last step only.
+   */
+  settling = $state(false);
 
   /** The families the list shows, in order. */
   readonly results: Family[] = $derived.by(() =>
     this.fonts.search(this.query),
   );
+
+  /** What each filter's choices would show; see {@link Catalog.facets}. */
+  readonly facets: Facets = $derived.by(() => this.fonts.facets(this.query));
 
   /** Rows the list shows at once, for paging; the list keeps it. */
   page = 1;
@@ -147,21 +213,15 @@ export class LibraryStore {
   private readonly save = createSaver(STORAGE_KEY, () => this.state);
   private pause: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly fonts: Fonts) {}
+  constructor(private readonly fonts: Fonts) {
+    this.claimPins();
+  }
 
   // --- Reads ---------------------------------------------------------
 
   /** What the list asks the catalog for. */
-  private get query(): Query {
-    const { scope, category, variableOnly, sort } = this.state;
-
-    return {
-      ...scopeQuery(scope),
-      text: this.text,
-      categories: category === "all" ? undefined : [category],
-      variable: variableOnly || undefined,
-      sort,
-    };
+  get query(): Query {
+    return { ...this.state.filters, text: this.text, sort: this.state.sort };
   }
 
   /** The family in the detail pane, if the catalog still has it. */
@@ -169,35 +229,36 @@ export class LibraryStore {
     return this.fonts.catalog.get(this.state.selected);
   }
 
-  /** Whether the search or a filter narrows the scope. */
+  /** Whether the search or a filter narrows the list. */
   get filtered(): boolean {
-    const { category, variableOnly } = this.state;
-
-    return !!this.text.trim() || category !== "all" || variableOnly;
+    return !!this.text.trim() || Object.keys(this.state.filters).length > 0;
   }
 
-  inScope(scope: Scope): boolean {
-    return JSON.stringify(scope) === JSON.stringify(this.state.scope);
+  /** The pinned families the catalog has, in pin order. */
+  get pinned(): Family[] {
+    const { catalog } = this.fonts;
+
+    return this.state.pins.flatMap((id) => catalog.get(id) ?? []);
+  }
+
+  isPinned(familyId: string): boolean {
+    return this.state.pins.includes(familyId);
   }
 
   // --- Writes --------------------------------------------------------
-
-  setScope(scope: Scope): void {
-    this.state.scope = scope;
-    this.save();
-  }
 
   setText(text: string): void {
     this.text = text;
   }
 
-  setCategory(category: LibraryState["category"]): void {
-    this.state.category = category;
-    this.save();
-  }
+  /** Set one filter; an empty value drops it. */
+  setFilter<K extends FilterId>(id: K, value: Filters[K]): void {
+    const filters = { ...this.state.filters };
 
-  setVariableOnly(only: boolean): void {
-    this.state.variableOnly = only;
+    if (isEmpty(value)) delete filters[id];
+    else filters[id] = value;
+
+    this.state.filters = filters;
     this.save();
   }
 
@@ -206,27 +267,37 @@ export class LibraryStore {
     this.save();
   }
 
-  /** Drop the search and the filters; the scope stays. */
+  /** Drop the search and every filter. */
   clearFilters(): void {
     this.text = "";
-    this.state.category = "all";
-    this.state.variableOnly = false;
+    this.state.filters = {};
     this.save();
   }
 
   setPreviewText(text: string): void {
     this.state.previewText = text;
     this.save();
-
-    this.typing = true;
-
-    clearTimeout(this.pause);
-    this.pause = setTimeout(() => (this.typing = false), PREVIEW_PAUSE_MS);
+    this.settle();
   }
 
   setPreviewSize(size: number): void {
     this.state.previewSize = clamp(size, PREVIEW_SIZE_LIMITS);
     this.save();
+  }
+
+  /** Set the preview weight, onto the nearest hundred in range. */
+  setPreviewWeight(weight: number): void {
+    const { step } = PREVIEW_WEIGHT_LIMITS;
+    const hundred = Math.round(weight / step) * step;
+
+    this.setPreviewStyle({
+      ...this.state.previewStyle,
+      weight: clamp(hundred, PREVIEW_WEIGHT_LIMITS),
+    });
+  }
+
+  setPreviewItalic(italic: boolean): void {
+    this.setPreviewStyle({ ...this.state.previewStyle, italic });
   }
 
   select(family: Family): void {
@@ -283,14 +354,59 @@ export class LibraryStore {
     this.save();
   }
 
+  // --- Pins ----------------------------------------------------------
+
+  /** Pin a family, or unpin it when it is pinned. */
+  togglePin(familyId: string): void {
+    const { pins } = this.state;
+
+    this.setPins(
+      pins.includes(familyId)
+        ? pins.filter((id) => id !== familyId)
+        : [...pins, familyId],
+    );
+  }
+
+  clearPins(): void {
+    this.setPins([]);
+  }
+
   // --- Lists ---------------------------------------------------------
 
-  /** Delete a list; a scope that showed it falls back to everything. */
+  /** Delete a list; a filter that showed it is dropped. */
   deleteList(listId: string): void {
-    if (this.inScope({ kind: "list", id: listId })) {
-      this.setScope({ kind: "all" });
-    }
+    if (this.state.filters.list === listId) this.setFilter("list", undefined);
 
     this.fonts.userData.deleteList(listId);
+  }
+
+  // --- Internals -----------------------------------------------------
+
+  private setPreviewStyle(style: PreviewStyle): void {
+    this.state.previewStyle = style;
+    this.save();
+    this.settle();
+  }
+
+  /** Hold the rows' fetches until the preview stops changing. */
+  private settle(): void {
+    this.settling = true;
+
+    clearTimeout(this.pause);
+    this.pause = setTimeout(() => (this.settling = false), PREVIEW_PAUSE_MS);
+  }
+
+  private setPins(pins: string[]): void {
+    this.state.pins = pins;
+    this.save();
+    this.claimPins();
+  }
+
+  /**
+   * A pinned family is in use, shown or not: its fonts stay in memory
+   * and its stored files in the cache, whatever mode is open.
+   */
+  private claimPins(): void {
+    this.fonts.claim(this, this.state.pins);
   }
 }

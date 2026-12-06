@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   Catalog,
+  drawnStyle,
   faceKey,
   faceStyle,
   FontMemory,
@@ -27,6 +28,61 @@ import {
 // ---------------------------------------------------------------------
 // Faces
 // ---------------------------------------------------------------------
+
+describe("drawnStyle", () => {
+  const WGHT = { tag: "wght", min: 300, default: 400, max: 800 };
+
+  const lato = family("google", "Lato", {
+    weights: [100, 300, 400, 700, 900],
+    italics: [100, 300, 400, 700, 900],
+  });
+  const abel = family("google", "Abel", { weights: [400] });
+  const molle = family("google", "Molle", { weights: [], italics: [400] });
+  const inter = family("google", "Inter", { axes: [WGHT], italics: [400] });
+
+  it("keeps a style the family has", () => {
+    const style = { weight: 700, italic: true };
+
+    expect(drawnStyle(lato, style)).toEqual(style);
+  });
+
+  it("matches a missing weight the way the browser would", () => {
+    expect(drawnStyle(lato, { weight: 600, italic: false })).toEqual({
+      weight: 700,
+      italic: false,
+    });
+
+    expect(drawnStyle(lato, { weight: 200, italic: false }).weight).toBe(100);
+  });
+
+  it("draws upright where there is no italic, never a fake one", () => {
+    expect(drawnStyle(abel, { weight: 700, italic: true })).toEqual({
+      weight: 400,
+      italic: false,
+    });
+  });
+
+  it("draws italic where that is all there is", () => {
+    expect(drawnStyle(molle, { weight: 400, italic: false })).toEqual({
+      weight: 400,
+      italic: true,
+    });
+  });
+
+  it("takes a weight into the range of a `wght` axis", () => {
+    const at = (weight: number) =>
+      drawnStyle(inter, { weight, italic: true }).weight;
+
+    expect([at(100), at(550), at(900)]).toEqual([300, 550, 800]);
+  });
+
+  it("passes the style through for a family that lists none", () => {
+    const file = family("user", "Mine.otf", { weights: [], italics: [] });
+    const style = { weight: 900, italic: true };
+
+    expect(drawnStyle(file, style)).toBe(style);
+  });
+});
 
 describe("matchWeight", () => {
   it("takes the weight when the family has it", () => {

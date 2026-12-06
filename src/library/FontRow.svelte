@@ -1,21 +1,26 @@
 <!--
 @component
-One family in the Library list: its name and what it is on a caption
-line, the preview text in its own font below. The stars and the list
-button show while the row has attention, or once they are set.
+One family in the Library list or the pinned strip: its name and
+what it is on a caption line, the preview text in its own font below.
+The stars, the list and the pin buttons show while the row has
+attention, or once they are set. A double click opens the family.
 -->
 <script lang="ts">
   import { type Family, isLowRating } from "../catalog";
   import type { Fonts } from "../fonts/fonts.svelte";
-  import { ratingShortcut } from "../keys/commands";
+  import { ratingShortcut, shortcut } from "../keys/commands";
   import FontSample from "../ui/FontSample.svelte";
   import Icon from "../ui/Icon.svelte";
   import IconButton from "../ui/IconButton.svelte";
-  import { IconAddToList, IconNote } from "../ui/icons";
+  import { IconAddToList, IconNote, IconPin } from "../ui/icons";
   import Stars from "../ui/Stars.svelte";
   import Tag from "../ui/Tag.svelte";
   import { tooltip } from "../ui/tooltip.svelte";
-  import type { LibraryStore } from "./library.svelte";
+  import {
+    type LibraryStore,
+    nearestNote,
+    PREVIEW_LINE_HEIGHT,
+  } from "./library.svelte";
 
   interface Props {
     store: LibraryStore;
@@ -27,15 +32,27 @@ button show while the row has attention, or once they are set.
     quiet: boolean;
     /** The list button was pressed; `anchor` is that button. */
     onlists: (anchor: HTMLElement) => void;
+    /** The row was double-clicked. */
+    onopen: () => void;
   }
 
-  let { store, fonts, family, id, quiet, onlists }: Props = $props();
+  let { store, fonts, family, id, quiet, onlists, onopen }: Props = $props();
 
   const rating = $derived(fonts.userData.rating(family.id));
   const note = $derived(fonts.userData.note(family.id));
   const listed = $derived(fonts.userData.listsOf(family.id).length > 0);
 
+  const pinned = $derived(store.isPinned(family.id));
+  const nearest = $derived(nearestNote(family, store.state.previewStyle));
+
   const selected = $derived(store.state.selected === family.id);
+
+  /** Open on a double click, unless it was on a control of the row. */
+  function open(event: MouseEvent): void {
+    if ((event.target as Element).closest("button")) return;
+
+    onopen();
+  }
 </script>
 
 <!--
@@ -52,11 +69,18 @@ button show while the row has attention, or once they are set.
   {id}
   aria-selected={selected}
   onclickcapture={() => store.select(family)}
+  ondblclick={open}
 >
   <div class="caption">
     <span class="name">{family.name}</span>
     <span class="source">{fonts.sourceLabel(family)}</span>
     {#if family.axes?.length}<Tag tone="accent">Variable</Tag>{/if}
+
+    {#if nearest}
+      <span class="nearest" {@attach tooltip(nearest.hint)}>
+        {nearest.label}
+      </span>
+    {/if}
 
     {#if note}
       <span class="note" {@attach tooltip(note)}>
@@ -73,7 +97,7 @@ button show while the row has attention, or once they are set.
         onchange={(stars) => store.rate(family.id, stars)}
       />
 
-      <span class="list" class:set={listed}>
+      <span class="toggle" class:set={listed}>
         <IconButton
           icon={IconAddToList}
           label="Add to a list"
@@ -82,15 +106,27 @@ button show while the row has attention, or once they are set.
           onclick={(event) => onlists(event.currentTarget as HTMLElement)}
         />
       </span>
+
+      <span class="toggle" class:set={pinned}>
+        <IconButton
+          icon={IconPin}
+          label={pinned ? "Unpin" : "Pin"}
+          size="sm"
+          pressed={pinned}
+          keys={selected ? shortcut("library.pin") : undefined}
+          onclick={() => store.togglePin(family.id)}
+        />
+      </span>
     </span>
   </div>
 
-  <div class="line">
+  <div class="line" style:line-height={PREVIEW_LINE_HEIGHT}>
     <FontSample
       {fonts}
       {family}
       text={store.state.previewText}
       size={store.state.previewSize}
+      style={store.state.previewStyle}
       {quiet}
     />
   </div>
@@ -147,6 +183,12 @@ button show while the row has attention, or once they are set.
     color: var(--ink-faint);
   }
 
+  /* The style it is drawn in, where it lacks the asked one: quiet */
+  .nearest {
+    flex: none;
+    color: var(--ink-faint);
+  }
+
   .actions {
     display: flex;
     gap: var(--space-md);
@@ -156,7 +198,7 @@ button show while the row has attention, or once they are set.
     --stars-unlit: hidden;
   }
 
-  .list:not(.set) {
+  .toggle:not(.set) {
     visibility: hidden;
   }
 
@@ -164,7 +206,7 @@ button show while the row has attention, or once they are set.
     --stars-unlit: visible;
   }
 
-  .font:is(:hover, :focus-within, [aria-selected="true"]) .list {
+  .font:is(:hover, :focus-within, [aria-selected="true"]) .toggle {
     visibility: visible;
   }
 
@@ -174,7 +216,6 @@ button show while the row has attention, or once they are set.
     display: flex;
 
     color: var(--stage-ink);
-    line-height: 1.3;
   }
 
   /* A font rated out of the running steps back */

@@ -196,6 +196,31 @@ export function parseStyleName(style: string): {
   };
 }
 
+/** What type designers call each hundred of the weight scale. */
+const WEIGHT_LABELS: Record<number, string> = {
+  100: "Thin",
+  200: "Extra light",
+  300: "Light",
+  400: "Regular",
+  500: "Medium",
+  600: "Semibold",
+  700: "Bold",
+  800: "Extra bold",
+  900: "Black",
+};
+
+/**
+ * Name a style the way a font menu does, e.g. `Semibold Italic`, or
+ * `Italic` at regular. A weight off the hundreds goes by its number.
+ */
+export function styleName(style: { weight: number; italic: boolean }): string {
+  const weight = WEIGHT_LABELS[style.weight] ?? String(style.weight);
+
+  if (!style.italic) return weight;
+
+  return style.weight === REGULAR ? "Italic" : `${weight} Italic`;
+}
+
 /** The member of `values` closest to `target`; the lower on a tie. */
 export function nearest(values: number[], target: number): number {
   return values.reduce((best, value) =>

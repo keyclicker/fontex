@@ -1,11 +1,12 @@
 <!--
 @component
-Library mode: the sidebar picks a part of the catalog, the list shows
-its families in their own fonts, the detail pane is the inspector of
-the selected one.
+Library mode: the sidebar narrows the catalog, the list shows what is
+left in each family's own font, under the pinned strip, and the detail
+pane is the inspector of the selected family. The list button of a
+row opens that font's lists here.
 -->
 <script lang="ts">
-  import { HIGH_RATING } from "../catalog";
+  import { type Family, HIGH_RATING } from "../catalog";
   import type { Fonts } from "../fonts/fonts.svelte";
   import type { VariantId } from "../inspect/inspect.svelte";
   import type { Shell } from "../shell/shell.svelte";
@@ -22,6 +23,7 @@ the selected one.
     IconUserFonts,
   } from "../ui/icons";
   import PanelLayout from "../ui/PanelLayout.svelte";
+  import Popover from "../ui/Popover.svelte";
   import SystemAccess from "../ui/SystemAccess.svelte";
   import Detail from "./Detail.svelte";
   import FontList from "./FontList.svelte";
@@ -30,6 +32,8 @@ the selected one.
     type LibraryStore,
     SIDEBAR_LIMITS,
   } from "./library.svelte";
+  import ListChecks from "./ListChecks.svelte";
+  import Pinned from "./Pinned.svelte";
   import Sidebar from "./Sidebar.svelte";
   import Toolbar from "./Toolbar.svelte";
 
@@ -46,23 +50,22 @@ the selected one.
   const SYSTEM = "system";
   const USER = "user";
 
-  /** What an empty list says, for the scope that is open. */
+  /**
+   * What an empty list says. One source, rating or list alone has
+   * words of its own; anything more is a search that found nothing.
+   */
   const nothing = $derived.by(() => {
-    const { scope } = store.state;
+    const { sources, rating, list, ...rest } = store.state.filters;
+    const alone =
+      !store.text.trim() &&
+      Object.keys(rest).length === 0 &&
+      [sources, rating, list].filter(Boolean).length === 1;
 
-    if (store.filtered) {
-      return {
-        icon: IconSearch,
-        title: "No fonts match",
-        text: "Nothing here fits the search and the filters.",
-      };
-    }
-
-    if (scope.kind === "source" && scope.id === SYSTEM) {
+    if (alone && sources?.length === 1 && sources[0] === SYSTEM) {
       return { icon: IconSystem, title: "System fonts" };
     }
 
-    if (scope.kind === "source" && scope.id === USER) {
+    if (alone && sources?.length === 1 && sources[0] === USER) {
       return {
         icon: IconUserFonts,
         title: "No fonts of your own yet",
@@ -72,11 +75,11 @@ the selected one.
       };
     }
 
-    if (scope.kind === "rating" && scope.range.max === 0) {
+    if (alone && rating?.max === 0) {
       return { icon: IconUnrated, title: "Every font here is rated" };
     }
 
-    if (scope.kind === "rating") {
+    if (alone && rating) {
       return {
         icon: IconStar,
         title: "No fonts with this rating yet",
@@ -87,7 +90,7 @@ the selected one.
       };
     }
 
-    if (scope.kind === "list") {
+    if (alone && list) {
       return {
         icon: IconList,
         title: "This list is empty",
@@ -97,12 +100,31 @@ the selected one.
       };
     }
 
+    if (store.filtered) {
+      return {
+        icon: IconSearch,
+        title: "No fonts match",
+        text: "Nothing fits the search and the filters together.",
+        clears: true,
+      };
+    }
+
     return { icon: IconAllFonts, title: "No fonts yet" };
   });
 
-  const showsSystem = $derived(
-    !store.filtered && nothing.icon === IconSystem,
-  );
+  // -------------------------------------------------------------------
+  // Rows
+  // -------------------------------------------------------------------
+
+  /** The open lists menu: whose it is, and the button it hangs on. */
+  let menu: { family: Family; anchor: HTMLElement } | undefined =
+    $state.raw();
+
+  const rows = {
+    onlists: (family: Family, anchor: HTMLElement) =>
+      (menu = { family, anchor }),
+    onopen: (family: Family) => oninspect(family.id, "a"),
+  };
 </script>
 
 <PanelLayout
@@ -145,14 +167,18 @@ the selected one.
     <main class="browser">
       <Toolbar {store} />
 
+      {#if store.pinned.length > 0}
+        <Pinned {store} {fonts} {...rows} />
+      {/if}
+
       {#if store.results.length > 0}
-        <FontList {store} {fonts} />
+        <FontList {store} {fonts} {...rows} />
       {:else}
         <div class="nothing">
           <Empty icon={nothing.icon} title={nothing.title} text={nothing.text}>
-            {#if showsSystem}
+            {#if nothing.icon === IconSystem}
               <SystemAccess {fonts} />
-            {:else if store.filtered}
+            {:else if nothing.clears}
               <Button onclick={() => store.clearFilters()}>
                 Clear the filters
               </Button>
@@ -163,6 +189,20 @@ the selected one.
     </main>
   </PanelLayout>
 </PanelLayout>
+
+<Popover
+  label="Lists"
+  anchor={menu?.anchor}
+  open={!!menu}
+  onclose={() => (menu = undefined)}
+  width={220}
+>
+  {#if menu}
+    <div class="menu">
+      <ListChecks {fonts} family={menu.family} />
+    </div>
+  {/if}
+</Popover>
 
 <style>
   .browser {
@@ -177,5 +217,10 @@ the selected one.
   .nothing {
     flex: 1;
     min-height: 0;
+  }
+
+  .menu {
+    padding: var(--space-sm);
+    overflow-y: auto;
   }
 </style>

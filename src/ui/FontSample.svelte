@@ -2,10 +2,11 @@
 @component
 Text drawn in a family's own font, through the catalog's cheap
 preview: a subset with just these characters. Until it arrives, and
-for characters the font lacks, the UI font shows.
+for characters the font lacks, the UI font shows. A style the family
+lacks is drawn in its nearest real one, never faked.
 -->
 <script lang="ts">
-  import type { Family } from "../catalog";
+  import { drawnStyle, type Family, type PreviewStyle } from "../catalog";
   import type { Fonts } from "../fonts/fonts.svelte";
 
   interface Props {
@@ -19,6 +20,8 @@ for characters the font lacks, the UI font shows.
     quiet?: boolean;
     /** Break into lines instead of cutting off at the edge. */
     wrap?: boolean;
+    /** The style wanted; the family's regular by default. */
+    style?: PreviewStyle;
   }
 
   let {
@@ -28,6 +31,7 @@ for characters the font lacks, the UI font shows.
     size,
     quiet = false,
     wrap = false,
+    style,
   }: Props = $props();
 
   const shown = $derived(text || family.name);
@@ -41,8 +45,10 @@ for characters the font lacks, the UI font shows.
     return () => fonts.claim(owner, []);
   });
 
+  const drawn = $derived(style && drawnStyle(family, style));
+
   // Asking is what starts the fetch
-  const preview = $derived(fonts.preview(family, shown, !quiet));
+  const preview = $derived(fonts.preview(family, shown, !quiet, drawn));
 
   const stack = $derived(
     preview
@@ -55,7 +61,10 @@ for characters the font lacks, the UI font shows.
   class="sample"
   class:wrap
   style:font-family={stack}
-  style:font-size={size ? `${size}px` : undefined}>{shown}</span
+  style:font-size={size ? `${size}px` : undefined}
+  style:font-weight={drawn?.weight}
+  style:font-style={drawn && (drawn.italic ? "italic" : "normal")}
+  >{shown}</span
 >
 
 <style>

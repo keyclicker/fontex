@@ -105,6 +105,17 @@ describe("googlePreviewSpec", () => {
 
     expect(googlePreviewSpec(molle)).toBe("Molle:ital,wght@1,400");
   });
+
+  it("asks for every style it is given, sorted as the API wants", () => {
+    const lato = family("google", "Lato", { weights: [400, 700] });
+    const bold = { weight: 700, italic: false };
+    const italic = { weight: 400, italic: true };
+
+    expect(googlePreviewSpec(lato, [bold])).toBe("Lato:wght@700");
+    expect(googlePreviewSpec(lato, [italic, bold])).toBe(
+      "Lato:ital,wght@0,700;1,400",
+    );
+  });
 });
 
 describe("googleCssUrl", () => {

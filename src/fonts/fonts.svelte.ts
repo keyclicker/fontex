@@ -12,6 +12,7 @@ import {
   type CacheUsage,
   type Catalog,
   type FaceInfo,
+  type Facets,
   type FaceStyle,
   type Family,
   type FontList,
@@ -19,6 +20,7 @@ import {
   type LoadedFont,
   openCatalog,
   type OpenCatalog,
+  type PreviewStyle,
   type Query,
   type SourceStatus,
   type UserData,
@@ -191,6 +193,13 @@ export class Fonts {
     return this.catalog.search(query);
   }
 
+  /** {@link Catalog.facets}, rerun on rating and list changes too. */
+  facets(query: Query = {}): Facets {
+    this.watchUserData();
+
+    return this.catalog.facets(query);
+  }
+
   /**
    * The user's lists, as fresh copies: a rename or a new member shows
    * up as a changed list, which is what a keyed `{#each}` looks for.
@@ -228,8 +237,15 @@ export class Fonts {
    * cache has said what it stores: a row would ask for a preview of a
    * family that is stored whole. The call reruns once it has.
    */
-  preview(family: Family, text?: string, fetch = true): string {
-    return this.opened.catalog.preview(family, text, fetch && this.cacheReady);
+  preview(
+    family: Family,
+    text?: string,
+    fetch = true,
+    style?: PreviewStyle,
+  ): string {
+    const { catalog } = this.opened;
+
+    return catalog.preview(family, text, fetch && this.cacheReady, style);
   }
 
   /**

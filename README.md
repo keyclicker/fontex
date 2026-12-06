@@ -59,8 +59,9 @@ UI reaches a font.
   `Grant access`. The first listing reads every font file: seconds,
   with a progress bar. Later ones don't.
 - **Previews**: a list row asks for a subset holding only the
-  characters it shows, batched per stylesheet. A row that scrolls
-  past asks for nothing.
+  characters it shows, in the one style it draws, batched per
+  stylesheet. A row that scrolls past asks for nothing, and a style
+  asked for once is never asked again.
 - **User data**: a rating of one to five stars, a note and named
   lists per family, in `localStorage`. The document is versioned, and
   one from an older version is migrated when it is opened, not
@@ -81,6 +82,7 @@ they share in `eviction.ts`.
 
 - **In use is never released.** A view claims the families it shows:
   A and B in Inspect, every row and the detail pane in the Library.
+  Pinned families are claimed while pinned, in either mode.
   Past the bound the rest goes, least recently used first, a moment
   after the font that tipped it came in.
 - **Stored**: a family opened in Inspect, given three stars or more,
@@ -190,20 +192,52 @@ reactive faces.
 
 ## Library
 
-- **Sidebar**: sources with their state, then `Rating` (`5 stars`,
-  `4 and up`, `3 and up`, `2 and down`, `Unrated`) and named lists.
-  Lists are made, renamed and deleted there. `Storage` is last.
-- **Toolbar**: search, category, variable only, order (name,
-  popularity, rating); preview text and size. An empty preview text
-  shows each family's name.
+One rule for the layout: the sidebar narrows the list, the toolbar
+says how its fonts are drawn, the detail pane is about the selected
+font.
+
+- **Sidebar**: the search, how many fonts are left and what narrows
+  them, with `Clear` (`Shift+Backspace`). Then sources with their
+  state, `Rating` (`5 stars`, `4 and up`, `3 and up`, `2 and down`,
+  `Unrated`), named lists, and what the fonts are: `Category`,
+  `Styles` (variable or static, italics, the lightest and boldest
+  weight, how many weights), `Axes` and `Scripts`. `Storage` is last.
+  Lists are made, renamed and deleted there.
+- **Filters combine**: a source, a rating, a list and the rest all
+  apply at once. Click a source, rating or list again to drop it.
+  Categories add up (serif or sans); axes and scripts all have to be
+  there. A variable family has every weight of its `wght` range and
+  counts its hundreds as weights.
+- **Counts**: each choice shows how many fonts it would show, the
+  other filters as they are; one pass over the catalog per change.
+- **Unknown data**: only Google Fonts lists scripts, system and own
+  fonts have no category, an unreadable system font has no axes, an
+  own font file lists no styles. Such a family drops out while that
+  filter is set, never in by guess; the section header says how many
+  it left out.
+- **Toolbar**: preview text and order (name, popularity, rating);
+  preview size, weight (`-` and `=`) and italic (`I`). An empty
+  preview text shows each family's name.
+- **Preview style**: rows, pins and the specimen draw the weight and
+  italic chosen. A family without them draws its nearest real style,
+  never a faked one, and names it on its caption, e.g. `≈ Semibold`.
+  While the weight or the text changes, rows show what they have;
+  once it holds still for a moment, each fetches its new style.
 - **List**: virtualized. The selected row is kept in view. A row
-  shows its stars and a list button; a note shows as an icon.
+  shows its stars, a list and a pin button; a note shows as an icon.
+  A double click opens the family as variant A, like `A`.
+- **Pinned**: `P` or the pin button puts a family in a strip above
+  the list; its row stays where it was, marked. The strip ignores the
+  search and the filters, draws like the rows, and scrolls past 40%
+  of the height. Its entries select and open like rows. Pins come
+  back after a reload until unpinned or cleared (`Shift+P`). They are
+  not a list.
 - **Rating**: click a star to give that many, click the last lit one
   to take the rating back; `1` to `5` and `0` do the same for the
   selected family. One or two stars dim the row. When a rating takes
   the selected family out of the list, as in `Unrated`, the selection
   moves to the row that took its place.
-- **Detail pane**: the rating, specimen, facts, the note, list
+- **Detail pane**: the rating, pin, specimen, facts, the note, list
   membership, and `Inspect as A` / `Inspect as B`. B turns the
   comparison on. It is the Library's inspector; see [Shell](#shell).
 
@@ -362,11 +396,17 @@ keymap, and `npm test` fails when they are out of step.
 | `L` | Add the font to a list |
 | `A` | Inspect the font as A |
 | `B` | Inspect the font as B |
+| `P` | Pin the font, or unpin it |
+| `Shift+P` | Unpin every font |
 | `V` | Variable fonts only, on or off |
+| `Shift+Backspace` | Clear the search and every filter |
 | `[` | Preview smaller |
 | `]` | Preview larger |
 | `Shift+[` | Preview smaller by 10 |
 | `Shift+]` | Preview larger by 10 |
+| `-` | Preview lighter |
+| `=` | Preview bolder |
+| `I` | Preview in italic, on or off |
 
 **Inspect**
 

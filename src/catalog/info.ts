@@ -15,7 +15,13 @@ import {
   readFont,
 } from "../core";
 import { REGULAR } from "./style";
-import type { AxisRange, FaceInfo, FaceStyle, Family } from "./types";
+import type {
+  AxisRange,
+  FaceInfo,
+  FaceStyle,
+  Family,
+  PreviewStyle,
+} from "./types";
 
 // ---------------------------------------------------------------------
 // Faces
@@ -46,6 +52,38 @@ export function faceStyle(
   if (hasAxis("wght") || weights.length < 2) return { italic };
 
   return { italic, weight: matchWeight(weights, values.wght ?? REGULAR) };
+}
+
+/**
+ * The real style of a family closest to the one wanted: what a list
+ * row draws instead of faking a weight or a slant.
+ *
+ * - Italic only where the family has italics; an italic-only family
+ *   draws italic either way.
+ * - A `wght` axis takes the weight into its range; static faces give
+ *   the weight the browser would match (see {@link matchWeight}).
+ * - A family that lists no styles, like a font file of the user's,
+ *   draws its one face: the wanted style is passed through.
+ *
+ * @example
+ * drawnStyle(lato, { weight: 600, italic: true }); // 700, italic
+ * drawnStyle(abel, { weight: 700, italic: true }); // 400, upright
+ */
+export function drawnStyle(
+  family: Family,
+  wanted: PreviewStyle,
+): PreviewStyle {
+  const { weights, italics } = family;
+  if (weights.length === 0 && italics.length === 0) return wanted;
+
+  const italic = italics.length > 0 && (wanted.italic || weights.length === 0);
+  const axis = family.axes?.find(({ tag }) => tag === "wght");
+
+  const weight = axis
+    ? Math.min(axis.max, Math.max(axis.min, wanted.weight))
+    : matchWeight(italic ? italics : weights, wanted.weight);
+
+  return { weight, italic };
 }
 
 /** Tell faces apart in a key: `normal`, `italic 700`. */

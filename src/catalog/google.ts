@@ -14,14 +14,16 @@ import {
   GOOGLE_SOURCE_ID,
   type GoogleSnapshot,
 } from "./google-snapshot";
+import { drawnStyle, faceKey } from "./info";
 import { cssFamily, previewFamily } from "./names";
-import { knobAxes, nearest, REGULAR } from "./style";
+import { knobAxes, REGULAR } from "./style";
 import type {
   FaceInfo,
   FaceStyle,
   Family,
   FontSource,
   LoadedFont,
+  PreviewStyle,
   SourceStatus,
 } from "./types";
 import { WebFonts } from "./webfonts";
@@ -96,15 +98,39 @@ export function googleCssUrl(specs: string[], text?: string): string {
 }
 
 /**
- * `family=` value for a preview: one face, the upright closest to
- * regular. Variable families answer with a static instance.
+ * `family=` value for a preview: one static face per style. Variable
+ * families answer with an instance at each weight.
+ *
+ * @param styles - Styles the family has; its regular by default.
+ *
+ * @example
+ * googlePreviewSpec(lato); // "Lato:wght@400"
+ * googlePreviewSpec(lato, [bold, italic]); // "Lato:ital,wght@0,700;1,400"
  */
-export function googlePreviewSpec(family: Family): string {
-  if (family.weights.length === 0) {
-    return `${family.name}:ital,wght@1,${nearest(family.italics, REGULAR)}`;
+export function googlePreviewSpec(
+  family: Family,
+  styles: readonly PreviewStyle[] = [regularOf(family)],
+): string {
+  const sorted = [...styles].sort(
+    (a, b) => Number(a.italic) - Number(b.italic) || a.weight - b.weight,
+  );
+
+  if (!sorted.some(({ italic }) => italic)) {
+    const weights = sorted.map(({ weight }) => weight);
+
+    return `${family.name}:wght@${weights.join(";")}`;
   }
 
-  return `${family.name}:wght@${nearest(family.weights, REGULAR)}`;
+  const tuples = sorted.map(
+    ({ weight, italic }) => `${Number(italic)},${weight}`,
+  );
+
+  return `${family.name}:ital,wght@${tuples.join(";")}`;
+}
+
+/** The style a family's preview draws in unless told otherwise. */
+function regularOf(family: Family): PreviewStyle {
+  return drawnStyle(family, { weight: REGULAR, italic: false });
 }
 
 /** One `@font-face` rule of a Google stylesheet. */
@@ -206,13 +232,24 @@ async function bundledSnapshot(): Promise<GoogleSnapshot> {
   return JSON.parse(json) as GoogleSnapshot;
 }
 
-/** What a family's rows show: a subset holding just their text. */
+/** What a family's rows show: subsets holding just their text. */
 interface Preview {
-  /** Characters it covers, or soon will. */
-  chars: Set<string>;
+  /** Style key → characters it covers, or soon will. */
+  chars: Map<string, Set<string>>;
 
-  /** Its faces on the page. */
+  /** Its faces on the page, one per style and fetch. */
   faces: FontFace[];
+}
+
+/** A family's preview faces still to fetch. */
+interface Queued {
+  family: Family;
+
+  /** Style key → style. */
+  styles: Map<string, PreviewStyle>;
+
+  /** Characters missing from any of them. */
+  text: string;
 }
 
 /** Google Fonts: about 2,000 open-source families. */
@@ -223,8 +260,8 @@ export class GoogleSource implements FontSource {
   /** Family id → its preview. */
   private readonly previews = new Map<string, Preview>();
 
-  /** Previews asked for since the last flush. */
-  private readonly queue = new Map<string, { family: Family; text: string }>();
+  /** Previews asked for since the last flush, by family id. */
+  private readonly queue = new Map<string, Queued>();
 
   /**
    * @param snapshot - Where the listing comes from; the bundled
@@ -265,21 +302,27 @@ export class GoogleSource implements FontSource {
   }
 
   /**
-   * Previews are subsets holding just the characters shown. Calls
-   * made in one tick share a stylesheet, so a screenful of rows costs
-   * one CSS request plus a few kilobytes per family.
+   * Previews are subsets holding just the characters shown, one per
+   * style. Calls made in one tick share a stylesheet, so a screenful
+   * of rows costs one CSS request plus a few kilobytes per family. A
+   * style asked for once is never asked again.
    *
    * A family that is at hand whole needs none of that: its own files
-   * draw the row.
+   * draw the row, in any style.
    */
-  preview(family: Family, text = family.name, fetch = true): string {
+  preview(
+    family: Family,
+    text = family.name,
+    fetch = true,
+    style = regularOf(family),
+  ): string {
     if (this.web.has(family.id)) {
       if (fetch) this.load(family).catch(() => {});
 
       return cssFamily(family.id);
     }
 
-    if (fetch) this.ask(family, text);
+    if (fetch) this.ask(family, text, style);
 
     return previewFamily(family.id);
   }
@@ -300,26 +343,36 @@ export class GoogleSource implements FontSource {
     }));
   }
 
-  /** Queue the characters of `text` a family's preview lacks. */
-  private ask(family: Family, text: string): void {
+  /** Queue the characters of `text` a style of a preview lacks. */
+  private ask(family: Family, text: string, style: PreviewStyle): void {
     this.web.memory.previews.touch(family.id);
 
+    const key = faceKey(style);
     const preview = this.previews.get(family.id) ?? {
-      chars: new Set<string>(),
+      chars: new Map<string, Set<string>>(),
       faces: [],
     };
-    const missing = [...text].filter((char) => !preview.chars.has(char));
+    const chars = preview.chars.get(key) ?? new Set<string>();
+    const missing = [...text].filter((char) => !chars.has(char));
 
     if (missing.length === 0) return;
 
     // Claimed before the fetch: a row redrawn meanwhile won't ask twice
-    for (const char of missing) preview.chars.add(char);
+    for (const char of missing) chars.add(char);
+    preview.chars.set(key, chars);
     this.previews.set(family.id, preview);
 
     if (this.queue.size === 0) queueMicrotask(() => void this.flush());
 
-    const queued = this.queue.get(family.id)?.text ?? "";
-    this.queue.set(family.id, { family, text: queued + missing.join("") });
+    const queued = this.queue.get(family.id) ?? {
+      family,
+      styles: new Map(),
+      text: "",
+    };
+
+    queued.styles.set(key, style);
+    queued.text += missing.join("");
+    this.queue.set(family.id, queued);
   }
 
   /** Fetch the queued previews, a batch per stylesheet. */
@@ -327,7 +380,7 @@ export class GoogleSource implements FontSource {
     const queued = [...this.queue.values()];
     this.queue.clear();
 
-    const batches: (typeof queued)[] = [];
+    const batches: Queued[][] = [];
     for (let i = 0; i < queued.length; i += PREVIEW_BATCH) {
       batches.push(queued.slice(i, i + PREVIEW_BATCH));
     }
@@ -336,7 +389,9 @@ export class GoogleSource implements FontSource {
       batches.map(async (batch) => {
         // One `text=` serves the whole batch: ask for every character
         const chars = new Set(batch.flatMap(({ text }) => [...text]));
-        const specs = batch.map(({ family }) => googlePreviewSpec(family));
+        const specs = batch.map(({ family, styles }) =>
+          googlePreviewSpec(family, [...styles.values()]),
+        );
         const ids = new Map(
           batch.map(({ family }) => [family.name, family.id]),
         );
