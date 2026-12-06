@@ -1,7 +1,7 @@
 <!--
 @component
 A row of mutually exclusive choices for one setting. A segment shows
-its label, with an icon in front when it has one.
+its label, with an icon in front and a count after when it has them.
 -->
 <script lang="ts" module>
   import type { IconComponent } from "./icons";
@@ -11,6 +11,8 @@ its label, with an icon in front when it has one.
     value: T;
     label: string;
     icon?: IconComponent;
+    /** How many things the choice holds, shown after the label. */
+    count?: number;
     /** Tooltip text; with `keys` alone the tooltip shows the label. */
     hint?: string;
     /** Keyboard shortcut to show in the tooltip. */
@@ -49,6 +51,9 @@ its label, with an icon in front when it has one.
     >
       {#if segment.icon}<Icon icon={segment.icon} size="sm" />{/if}
       {segment.label}
+      {#if segment.count !== undefined}
+        <span class="count">{segment.count.toLocaleString()}</span>
+      {/if}
     </button>
   {/each}
 </div>
@@ -87,6 +92,12 @@ its label, with an icon in front when it has one.
 
   .segment:hover {
     color: var(--ink);
+  }
+
+  .count {
+    color: var(--ink-faint);
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
   }
 
   .segment[aria-pressed="true"] {

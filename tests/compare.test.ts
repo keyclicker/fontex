@@ -686,13 +686,46 @@ describe("CompareStore content", () => {
       expect(store.state.content).toBe("text");
 
       store.setContent("characters");
-      store.setCharacters("different");
+      store.setCharacters("only-b");
     });
 
     expect(saved).toMatchObject({
       content: "characters",
-      characters: "different",
+      characters: "only-b",
     });
+  });
+
+  it("filters the characters only while A and B differ", async () => {
+    const { store, google } = await openStore();
+    google.release();
+
+    store.setCharacters("both");
+    expect(store.filtersCharacters).toBe(false);
+    expect(store.characterFilter).toBe("all");
+
+    // Split on one font: still one face
+    store.setCompare("split");
+    expect(store.characterFilter).toBe("all");
+
+    store.setLinked(FONT_KEY, false);
+    await store.pickFont("b", LATO.id);
+    expect(store.filtersCharacters).toBe(true);
+    expect(store.characterFilter).toBe("both");
+
+    store.setCompare("off");
+    expect(store.characterFilter).toBe("all");
+  });
+
+  it("cycles the character filters, back to all after the last", async () => {
+    const store = await freshStore();
+    const seen = [store.state.characters];
+
+    for (let i = 0; i < 4; i++) {
+      store.cycleCharacters();
+      seen.push(store.state.characters);
+    }
+
+    expect(seen).toEqual(["all", "both", "only-a", "only-b", "all"]);
   });
 
   it("starts with the reference sections closed", async () => {

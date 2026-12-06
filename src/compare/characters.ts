@@ -61,7 +61,10 @@ export interface BlockRow {
   key: string;
   name: string;
 
-  /** Characters of the block each font covers, a count per font. */
+  /** Characters of the block the grid lists. */
+  listed: number;
+
+  /** Of those, the characters each font covers, a count per font. */
   counts: number[];
 }
 
@@ -81,12 +84,68 @@ export interface CharacterRow {
 export type GridRow = BlockRow | CharacterRow;
 
 /**
+ * Whether a filter keeps a character, by the fonts that have it: bit
+ * `i` of `mask` is font `i`, A then B. One font keeps everything.
+ */
+export function keeps(
+  filter: CharacterFilter,
+  mask: number,
+  fonts: number,
+): boolean {
+  if (fonts < 2) return true;
+
+  switch (filter) {
+    case "all":
+      return true;
+    case "both":
+      return mask === 0b11;
+    case "only-a":
+      return mask === 0b01;
+    case "only-b":
+      return mask === 0b10;
+  }
+}
+
+/**
+ * How many characters each filter keeps, for two fonts.
+ *
+ * @example
+ * filterCounts(coverage([0x41, 0x43]), coverage([0x42, 0x44]));
+ * // { all: 4, both: 2, "only-a": 1, "only-b": 1 }
+ */
+export function filterCounts(
+  a: Coverage,
+  b: Coverage,
+): Record<CharacterFilter, number> {
+  let both = 0;
+  let j = 0;
+
+  // Both lists ascend: walk them side by side, summing the overlaps
+  for (const [first, last] of a.ranges) {
+    while (j < b.ranges.length && b.ranges[j][1] < first) j++;
+
+    for (let k = j; k < b.ranges.length && b.ranges[k][0] <= last; k++) {
+      const [from, to] = b.ranges[k];
+
+      both += Math.min(last, to) - Math.max(first, from) + 1;
+    }
+  }
+
+  return {
+    all: a.count + b.count - both,
+    both,
+    "only-a": a.count - both,
+    "only-b": b.count - both,
+  };
+}
+
+/**
  * Lay the characters of one or two fonts out as grid rows: a heading
  * per Unicode block, then its characters, `columns` to a row.
  *
- * @param coverages - One per font; what each font covers.
- * @param filter - `different` keeps only the characters that not
- *   every font has.
+ * @param coverages - One per font, A then B; what each font covers.
+ * @param filter - Which characters to keep, by the fonts that have
+ *   them; see {@link keeps}.
  *
  * @example
  * characterRows([inter.coverage], 12, "all")[0];
@@ -97,8 +156,6 @@ export function characterRows(
   columns: number,
   filter: CharacterFilter,
 ): GridRow[] {
-  const everyone = (1 << coverages.length) - 1;
-
   // Code points come in ascending order: each font's ranges are walked
   // once, never searched
   const cursors = coverages.map(() => 0);
@@ -126,7 +183,7 @@ export function characterRows(
   for (const [first, last] of mergeCoverage(coverages).ranges) {
     for (let codePoint = first; codePoint <= last; codePoint++) {
       const mask = maskOf(codePoint);
-      if (filter === "different" && mask === everyone) continue;
+      if (!keeps(filter, mask, coverages.length)) continue;
 
       // Past the block's end, or in the gap before the next one
       if (block < 0 || codePoint > BLOCKS[block].last) {
@@ -138,6 +195,7 @@ export function characterRows(
             kind: "block",
             key: `block at ${codePoint}`,
             name: BLOCKS[block]?.name ?? NO_BLOCK,
+            listed: 0,
             counts: coverages.map(() => 0),
           };
           line = undefined;
@@ -160,6 +218,7 @@ export function characterRows(
       line.codePoints.push(codePoint);
       line.masks.push(mask);
 
+      heading!.listed++;
       coverages.forEach((_, i) => {
         if (mask & (1 << i)) heading!.counts[i]++;
       });
