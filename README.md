@@ -13,15 +13,21 @@ npm run dev             # dev server
 npm run check           # svelte-check: types of .svelte and .ts
 npm run build           # check, then write dist/index.html
 npm test                # catalog, store, keymap and font reader tests
+npm run build:core      # the font core: Rust to WebAssembly
+npm run test:core       # the font core's own tests (cargo test)
 npm run sync:google     # refresh the Google Fonts snapshot
 npm run sync:keys       # rewrite the shortcut tables in this file
 npm run check:registry  # fetch every registry font, check its axes
 ```
 
-Svelte 5, TypeScript, Vite. `dist/index.html` is the whole app:
-scripts, styles, the bundled fonts and the Google Fonts listing are
+Svelte 5, TypeScript, Vite; the font reader is Rust, compiled to
+WebAssembly. `dist/index.html` is the whole app: scripts, styles, the
+bundled fonts, the font core and the Google Fonts listing are
 inlined. Web fonts are fetched when a family is shown, and stored
 once it is opened; see [Caching](#caching).
+
+`dev`, `check`, `build` and `test` build the font core first, so they
+need Rust: see [Font core](#font-core).
 
 ## Fonts
 
@@ -93,6 +99,57 @@ they share in `eviction.ts`.
 - **Behind interfaces**: `FontCacheStorage` and `DocumentStorage`, so
   the desktop app can keep both on disk. No service worker: the app
   runs from one file.
+
+## Font core
+
+`core/` reads a font file into plain data. It is a Rust crate on
+Google's `fontations` (`read-fonts`, `skrifa`), the parser Chrome
+uses, compiled to WebAssembly; `src/core/` is its TypeScript face.
+
+```ts
+import { readFont } from "./core";
+
+const info = await readFont(bytes, { face: 0 });
+```
+
+| Part        | What                                                  |
+| ----------- | ----------------------------------------------------- |
+| `container` | TTF, OTF, TTC, WOFF or WOFF2; faces; outlines; tables |
+| `names`     | Family, style, version, designer, licence and more    |
+| `metrics`   | Units per em, line metrics of `hhea` and `OS/2`,      |
+|             | x-height, cap height, underline, weight, bounding box |
+| `axes`      | Variation axes with the font's names for them         |
+| `instances` | Named instances and their coordinates                 |
+| `features`  | `GSUB` and `GPOS` features: name, one-line            |
+|             | description, on by default or not                     |
+| `coverage`  | Every mapped code point, as ranges                    |
+| `warnings`  | Tables that were there but unreadable                 |
+
+- **Types** are generated from the Rust model (`core/src/model.rs`),
+  doc comments included: change them there.
+- **Errors**: a damaged or cut file rejects with `FontReadError`
+  (`not-a-font`, `malformed`, `no-such-face`), never a crash.
+- **WOFF2** is unpacked in the core, Brotli included: no
+  `DecompressionStream` needed.
+- **Lazy**: the module is 382 KiB (160 KiB gzipped), carried as base64
+  inside `dist/index.html` and instantiated on the first `readFont`.
+  Reading a web font takes about a millisecond.
+- **Feature names**: a stylistic set or character variant uses the
+  font's own name; registered features get theirs from
+  `core/src/feature_registry.rs`.
+- **Native**: without the `wasm` feature the crate is plain Rust,
+  `fontex_core::read_font(&bytes, face)`, for a desktop backend.
+  `cargo run --example dump -- font.ttf` prints the same JSON.
+
+Building it needs `cargo` with the `wasm32-unknown-unknown` target
+(`rustup target add wasm32-unknown-unknown`) and the `wasm-bindgen`
+CLI at the version `core/Cargo.lock` pins, from `PATH` or from
+nixpkgs. `scripts/build-core.mjs` finds them, says what is missing,
+and writes `src/core/pkg/` (not committed). The test fonts in
+`core/tests/fixtures/` are made by `make.py` there.
+
+The app does not use the core yet: axes still come from
+`src/fonts/axes.ts`.
 
 ## Library
 
@@ -254,6 +311,8 @@ keymap, and `npm test` fails when they are out of step.
 
 ## Known gaps
 
+Both go away once the catalog reads fonts with the font core:
+
 - **WOFF2** files of your own need a browser whose
   `DecompressionStream` knows Brotli. TTF, OTF and WOFF work
   everywhere.
@@ -304,10 +363,12 @@ The UI is set in Geist and Geist Mono. Both themes are defined in
 | `src/ui/`          | Design tokens and shared components       |
 | `src/catalog/`     | Sources, search, user data, caches. No UI |
 | `src/fonts/`       | `Fonts`, the reactive catalog; `fvar`     |
+| `core/`            | Font core: the Rust crate and its tests   |
+| `src/core/`        | Font core: `readFont` and its types       |
 | `src/library/`     | Library mode: store, sidebar, list, pane  |
 | `src/compare/`     | Compare mode: store, panel, knobs, stage  |
 | `src/persist.ts`   | Versioned state in `localStorage`         |
-| `scripts/`         | `sync-google.mjs`, the snapshot writer    |
+| `scripts/`         | Snapshot writer, font core build          |
 | `tests/`           | Catalog, cache, store, keymap, reader     |
 
 ## License

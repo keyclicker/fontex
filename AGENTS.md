@@ -1,7 +1,7 @@
 # Fontex
 
-Variable font explorer: Svelte 5, TypeScript, Vite. Overview:
-`README.md`.
+Variable font explorer: Svelte 5, TypeScript, Vite, and a Rust font
+reader compiled to WebAssembly. Overview: `README.md`.
 
 ## Workflow
 
@@ -17,6 +17,15 @@ Variable font explorer: Svelte 5, TypeScript, Vite. Overview:
   `CompareStore` do.
 - After editing `src/catalog/registry-fonts.ts`:
   `npm run check:registry`.
+- Read font files through `readFont` (`src/core/`) only. Its types
+  come from `core/src/model.rs`: edit the Rust, never `src/core/pkg/`.
+- After editing `core/`: `npm run test:core`, `cargo fmt` and
+  `cargo clippy --all-targets` in `core/`. New test fonts come from
+  `core/tests/fixtures/make.py`, not from the web.
+- Every npm script builds the core first (`scripts/build-core.mjs`):
+  it needs `cargo` with the `wasm32-unknown-unknown` target, and
+  `wasm-bindgen` at the version `core/Cargo.lock` pins (`PATH` or
+  nix). A bump of `wasm-bindgen` changes both.
 - A saved state that changes shape gets a version bump, no migration.
 - A new action gets a command in `src/keys/commands.ts`, never a key
   listener of its own; its control shows `shortcut(id)`. Then

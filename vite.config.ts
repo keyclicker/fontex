@@ -6,4 +6,7 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 export default defineConfig({
   base: "./",
   plugins: [svelte({ configFile: false }), viteSingleFile()],
+
+  // The font core: `?inline` imports the module as a base64 data URL
+  assetsInclude: ["**/*.wasm"],
 });
