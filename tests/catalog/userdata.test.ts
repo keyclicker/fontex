@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { UserData, type UserDataStorage } from "../../src/catalog";
+import { type DocumentStorage, UserData } from "../../src/catalog";
 
 /** In-memory storage that remembers what was written. */
-class FakeStorage implements UserDataStorage {
+class FakeStorage implements DocumentStorage {
   writes = 0;
 
   constructor(public document: string | null = null) {}
@@ -87,6 +87,26 @@ describe("UserData", () => {
     expect(reopened.lists()).toEqual([
       { id: code.id, name: "Monospace", fonts: ["google:inter"] },
     ]);
+  });
+
+  it("holds on to liked and listed fonts, nothing else", async () => {
+    const userData = await UserData.open(new FakeStorage());
+    const body = userData.createList("Body text");
+
+    userData.setVerdict("google:inter", "liked");
+    userData.setVerdict("google:lato", "disliked");
+    userData.setNote("google:abel", "Maybe");
+    userData.addToList(body.id, "google:lora");
+
+    expect([...userData.kept()].sort()).toEqual([
+      "google:inter",
+      "google:lora",
+    ]);
+
+    userData.setVerdict("google:inter", undefined);
+    userData.deleteList(body.id);
+
+    expect(userData.kept().size).toBe(0);
   });
 
   it("ignores writes to a list that doesn't exist", async () => {

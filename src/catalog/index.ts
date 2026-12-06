@@ -18,25 +18,40 @@
  * button.onclick = () => void system.connect();
  *
  * userData.setVerdict(family.id, "liked");
+ *
+ * // A view says what it shows; the rest may be released
+ * memory.claim(view, [family.id]);
  */
 
 import { BundledSource } from "./bundled";
+import { FontCache, type FontCacheStorage } from "./cache";
+import { IdbFontCacheStorage } from "./cache-idb";
 import { Catalog } from "./catalog";
 import { GoogleSource } from "./google";
+import { FontMemory } from "./memory";
 import { RegistrySource } from "./registry";
-import { SystemSource } from "./system";
+import { type DocumentStorage, LocalDocumentStorage } from "./storage";
+import { SYSTEM_LISTING_KEY, SystemSource } from "./system";
 import { UserSource } from "./user";
-import {
-  LocalUserDataStorage,
-  UserData,
-  type UserDataStorage,
-} from "./userdata";
+import { USER_DATA_KEY, UserData } from "./userdata";
+import { WebFonts } from "./webfonts";
 
 export { BundledSource, DEFAULT_FONT_ID } from "./bundled";
+export {
+  CACHE_BUDGET,
+  type CachedFamily,
+  type CacheTally,
+  type CacheUsage,
+  FontCache,
+  type FontCacheStorage,
+} from "./cache";
+export { IdbFontCacheStorage } from "./cache-idb";
 export { Catalog, type Query } from "./catalog";
 export { GoogleSource } from "./google";
+export { FontMemory, MEMORY_BUDGET, type MemoryBudget } from "./memory";
 export { RegistrySource } from "./registry";
 export { REGISTRY, type RegistryEntry } from "./registry-fonts";
+export { type DocumentStorage, LocalDocumentStorage } from "./storage";
 export { fontCss, knobAxes, snapToAxis } from "./style";
 export { type ListingProgress, SystemSource } from "./system";
 export {
@@ -49,13 +64,8 @@ export {
   type SourceStatus,
 } from "./types";
 export { UserSource } from "./user";
-export {
-  type FontList,
-  LocalUserDataStorage,
-  UserData,
-  type UserDataStorage,
-  type Verdict,
-} from "./userdata";
+export { type FontList, UserData, type Verdict } from "./userdata";
+export { WebFonts } from "./webfonts";
 
 /** The catalog with its standard sources, and the handles a UI needs. */
 export interface OpenCatalog {
@@ -67,25 +77,61 @@ export interface OpenCatalog {
 
   /** For `addFile()` and `addUrl()`. */
   user: UserSource;
+
+  /** For `usage()` and `clear()`; not `ready` yet. */
+  cache: FontCache;
+
+  /** For `claim()`: what a view shows is never released. */
+  memory: FontMemory;
+}
+
+/** Where the catalog keeps things between sessions. */
+export interface CatalogStorage {
+  /** Verdicts, notes and lists. */
+  userData: DocumentStorage;
+
+  /** What the last system listing learned. */
+  systemListing: DocumentStorage;
+
+  /** Font files. */
+  fonts: FontCacheStorage;
+}
+
+/** The browser's storage: `localStorage`, and IndexedDB for files. */
+function browserStorage(): CatalogStorage {
+  return {
+    userData: new LocalDocumentStorage(USER_DATA_KEY),
+    systemListing: new LocalDocumentStorage(SYSTEM_LISTING_KEY),
+    fonts: new IdbFontCacheStorage(),
+  };
 }
 
 /**
  * Build the standard catalog: registry, Google Fonts, system, user
  * and bundled fonts. Nothing is listed yet: call `catalog.refresh()`.
  *
- * @param storage - Where user data lives; `localStorage` by default.
+ * @param storage - The browser's by default.
  */
 export async function openCatalog(
-  storage: UserDataStorage = new LocalUserDataStorage(),
+  storage: CatalogStorage = browserStorage(),
 ): Promise<OpenCatalog> {
-  const userData = await UserData.open(storage);
-  const system = new SystemSource();
+  const userData = await UserData.open(storage.userData);
+  const memory = new FontMemory();
+
+  // Not waited for: it opens its storage while the rest starts up
+  const cache = new FontCache(storage.fonts, {
+    kept: () => userData.kept(),
+    held: (id) => memory.holds(id),
+  });
+
+  const web = new WebFonts(cache, memory);
+  const system = new SystemSource(undefined, memory, storage.systemListing);
   const user = new UserSource();
 
   const catalog = new Catalog(
     [
-      new RegistrySource(),
-      new GoogleSource(),
+      new RegistrySource(undefined, web),
+      new GoogleSource(undefined, web),
       system,
       user,
       new BundledSource(),
@@ -93,5 +139,35 @@ export async function openCatalog(
     userData,
   );
 
-  return { catalog, userData, system, user };
+  keepOffline(userData, catalog, cache);
+
+  return { catalog, userData, system, user, cache, memory };
+}
+
+/**
+ * Follow the user data: a family that was just liked or put on a list
+ * is loaded, which stores it, so it works offline from then on. One
+ * that is no longer kept goes back under the cache's budget.
+ */
+function keepOffline(
+  userData: UserData,
+  catalog: Catalog,
+  cache: FontCache,
+): void {
+  let kept = userData.kept();
+
+  userData.subscribe(() => {
+    const before = kept;
+    kept = userData.kept();
+
+    for (const id of kept) {
+      if (before.has(id) || cache.has(id)) continue;
+
+      catalog.load(id).catch(() => {
+        // Offline, or gone: it is stored when it next loads
+      });
+    }
+
+    void cache.trim();
+  });
 }

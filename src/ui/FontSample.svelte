@@ -32,6 +32,15 @@ for characters the font lacks, the UI font shows.
 
   const shown = $derived(text || family.name);
 
+  // Claimed while shown: a font nothing claims may be released
+  const owner = {};
+
+  $effect(() => {
+    fonts.claim(owner, [family.id]);
+
+    return () => fonts.claim(owner, []);
+  });
+
   // Asking is what starts the fetch
   const preview = $derived(fonts.preview(family, shown, !quiet));
 

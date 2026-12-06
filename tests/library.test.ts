@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   Catalog,
   type Family,
+  FontCache,
+  FontMemory,
   SystemSource,
   UserData,
   UserSource,
@@ -36,6 +38,8 @@ async function openLibrary() {
     userData,
     system: new SystemSource({ permission: async () => "prompt" }),
     user: new UserSource(),
+    cache: new FontCache(),
+    memory: new FontMemory(),
   });
   await catalog.refresh();
 

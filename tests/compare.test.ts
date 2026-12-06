@@ -4,6 +4,8 @@ import {
   Catalog,
   DEFAULT_FONT_ID,
   type Family,
+  FontCache,
+  FontMemory,
   SystemSource,
   UserData,
   UserSource,
@@ -72,6 +74,7 @@ const noStorage = { read: async () => null, write: async () => {} };
 async function openStore(saved: CompareState | null = null) {
   const google = new GatedSource("google", [LATO, BROKEN]);
   const userData = await UserData.open(noStorage);
+  const memory = new FontMemory();
 
   const fonts = new Fonts({
     catalog: new Catalog(
@@ -81,11 +84,13 @@ async function openStore(saved: CompareState | null = null) {
     userData,
     system: new SystemSource({ permission: async () => "prompt" }),
     user: new UserSource(),
+    cache: new FontCache(),
+    memory,
   });
 
   const store = await CompareStore.open(fonts, saved);
 
-  return { store, google };
+  return { store, google, memory };
 }
 
 /** A fresh store, with every font loading at once. */
@@ -455,6 +460,54 @@ describe("CompareStore loading fonts", () => {
       text: "Couldn't load Broken. HTTP 404",
       failed: true,
     });
+  });
+
+  it("claims the fonts on its variants, and the one on its way", async () => {
+    const { store, google, memory } = await openStore();
+
+    const picked = store.pickFont("a", LATO.id);
+
+    // Claimed before it is here: it can't be released on arrival
+    expect(memory.holds(LATO.id)).toBe(true);
+    expect(memory.holds(DEFAULT_FONT_ID)).toBe(true);
+
+    google.release();
+    await picked;
+
+    expect(memory.holds(LATO.id)).toBe(true);
+    expect(memory.holds(DEFAULT_FONT_ID)).toBe(false);
+  });
+
+  it("lets go of a font that left both variants", async () => {
+    const { store, google, memory } = await openStore();
+    google.release();
+
+    store.setLinked(FONT_KEY, false);
+    await store.pickFont("b", LATO.id);
+
+    expect(memory.holds(LATO.id)).toBe(true);
+    expect(memory.holds(DEFAULT_FONT_ID)).toBe(true);
+
+    await store.pickFont("b", LITERATA.id);
+
+    expect(memory.holds(LATO.id)).toBe(false);
+    expect(store.font("b").id).toBe(LITERATA.id);
+
+    // Back again: loaded anew, since nothing kept it
+    const loads = google.loads;
+    await store.pickFont("b", LATO.id);
+
+    expect(google.loads).toBe(loads + 1);
+    expect(store.font("b").id).toBe(LATO.id);
+  });
+
+  it("lets go of a font whose load failed", async () => {
+    const { store, google, memory } = await openStore();
+    google.release();
+
+    await store.pickFont("a", BROKEN.id);
+
+    expect(memory.holds(BROKEN.id)).toBe(false);
   });
 
   it("opens a font as B with the comparison on", async () => {

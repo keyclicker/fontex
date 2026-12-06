@@ -1,46 +1,48 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { GoogleSource } from "../../src/catalog";
-import { family } from "./fixtures";
+import { FontMemory, GoogleSource, WebFonts } from "../../src/catalog";
+import { FontCache } from "../../src/catalog/cache";
+import { FakeCacheStorage, type FakeFace, fakePage, family } from "./fixtures";
 
 /** Let queued microtasks and the fake fetches run. */
 const settle = (): Promise<void> => new Promise((done) => setTimeout(done));
 
 describe("GoogleSource.preview", () => {
   let requests: URL[];
-  let css: string[];
+  let page: Set<FakeFace>;
   let online: boolean;
 
   beforeEach(() => {
     requests = [];
-    css = [];
     online = true;
+    page = fakePage();
 
     // Answer like the CSS API: one rule per family asked for
     vi.stubGlobal("fetch", async (url: string) => {
       requests.push(new URL(url));
       if (!online) throw new TypeError("Failed to fetch");
 
-      const rules = new URL(url).searchParams
-        .getAll("family")
-        .map((spec) => `@font-face { font-family: '${spec.split(":")[0]}'; }`);
+      const rules = new URL(url).searchParams.getAll("family").map((spec) => {
+        const name = spec.split(":")[0];
+
+        return (
+          `@font-face { font-family: '${name}'; ` +
+          `src: url(https://fonts.test/${name}.woff2); }`
+        );
+      });
 
       return new Response(rules.join("\n"));
-    });
-
-    // The one corner of the DOM `addCss` touches
-    vi.stubGlobal("document", {
-      createElement: () => ({ dataset: {} }),
-      head: {
-        append: (style: { textContent: string }) => css.push(style.textContent),
-      },
     });
   });
 
   afterEach(() => vi.unstubAllGlobals());
 
-  const source = (): GoogleSource =>
-    new GoogleSource(async () => ({ synced: "", subsets: [], families: [] }));
+  const NO_SNAPSHOT = async () => ({ synced: "", subsets: [], families: [] });
+
+  const source = (): GoogleSource => new GoogleSource(NO_SNAPSHOT);
+
+  /** Names of the CSS families on the page. */
+  const shown = (): string[] => [...page].map((face) => face.family);
 
   it("names the preview family at once", () => {
     expect(source().preview(family("google", "Lato"))).toBe(
@@ -81,8 +83,22 @@ describe("GoogleSource.preview", () => {
     // Every character of every name, once
     expect(params.get("text")).toBe("ABLabdelotu");
 
-    expect(css[0]).toContain("font-family: 'fontex-google-lato-preview'");
-    expect(css[0]).toContain("font-family: 'fontex-google-buda-preview'");
+    expect(shown()).toEqual([
+      "fontex-google-lato-preview",
+      "fontex-google-abel-preview",
+      "fontex-google-buda-preview",
+    ]);
+  });
+
+  it("leaves the font files to the browser", async () => {
+    source().preview(family("google", "Lato"));
+    await settle();
+
+    const [face] = page;
+
+    // Fetched when a row draws with it, not before
+    expect(face.source).toBe('url("https://fonts.test/Lato.woff2")');
+    expect(face.status).toBe("unloaded");
   });
 
   it("splits a long list into batches", async () => {
@@ -136,6 +152,67 @@ describe("GoogleSource.preview", () => {
     await settle();
 
     expect(requests).toHaveLength(2);
-    expect(css).toHaveLength(1);
+    expect(page.size).toBe(1);
+  });
+
+  it("asks again for a preview that was released", async () => {
+    const memory = new FontMemory();
+    const google = new GoogleSource(
+      NO_SNAPSHOT,
+      new WebFonts(new FontCache(), memory),
+    );
+
+    const lato = family("google", "Lato");
+    const abel = family("google", "Abel");
+
+    google.preview(lato);
+    google.preview(abel);
+    await settle();
+
+    // Lato is on screen, Abel has scrolled away
+    memory.claim({}, [lato.id]);
+    memory.release();
+
+    expect(shown()).toEqual(["fontex-google-lato-preview"]);
+
+    google.preview(lato);
+    google.preview(abel);
+    await settle();
+
+    expect(requests).toHaveLength(2);
+    expect(requests[1].searchParams.getAll("family")).toEqual([
+      "Abel:wght@400",
+    ]);
+    expect(page.size).toBe(2);
+  });
+
+  it("draws a stored family with its own files, without the network", async () => {
+    const storage = new FakeCacheStorage();
+    const lato = family("google", "Lato");
+
+    /** A new session over the same storage. */
+    const open = async (): Promise<GoogleSource> => {
+      const cache = new FontCache(storage);
+      await cache.ready;
+
+      return new GoogleSource(
+        NO_SNAPSHOT,
+        new WebFonts(cache, new FontMemory()),
+      );
+    };
+
+    // Opened once: stored
+    await (await open()).load(lato);
+
+    requests = [];
+    online = false;
+
+    const google = await open();
+
+    expect(google.preview(lato)).toBe("fontex-google-lato");
+    await settle();
+
+    expect(requests).toHaveLength(0);
+    expect(shown()).toContain("fontex-google-lato");
   });
 });

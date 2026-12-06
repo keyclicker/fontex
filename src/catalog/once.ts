@@ -18,4 +18,9 @@ export class Once<T> {
 
     return running;
   }
+
+  /** Forget a job: the next call for its key runs it again. */
+  forget(key: string): void {
+    this.jobs.delete(key);
+  }
 }

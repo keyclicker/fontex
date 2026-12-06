@@ -21,7 +21,8 @@ npm run check:registry  # fetch every registry font, check its axes
 
 Svelte 5, TypeScript, Vite. `dist/index.html` is the whole app:
 scripts, styles, the bundled fonts and the Google Fonts listing are
-inlined. Web fonts are fetched when a family is shown.
+inlined. Web fonts are fetched when a family is shown, and stored
+once it is opened; see [Caching](#caching).
 
 ## Fonts
 
@@ -46,18 +47,56 @@ UI reaches a font.
 - **Registry**: `npm run check:registry` fetches each file and checks
   CORS and the declared axes. Run it after editing the registry.
 - **System fonts** need Chromium, HTTPS or localhost, and a click on
-  `Grant access`. The listing reads every font file: seconds, with a
-  progress bar, and again on each load.
+  `Grant access`. The first listing reads every font file: seconds,
+  with a progress bar. Later ones don't.
 - **Previews**: a list row asks for a subset holding only the
   characters it shows, batched per stylesheet. A row that scrolls
   past asks for nothing.
 - **User data**: a verdict (liked, disliked), a note and named lists
   per family, in `localStorage`.
 
+## Caching
+
+Three things are held on to, each with its own bound. `src/catalog/`
+has them: `memory.ts`, `cache.ts`, `system.ts`, and the one policy
+they share in `eviction.ts`.
+
+| What         | Where                     | Bound                       |
+| ------------ | ------------------------- | --------------------------- |
+| Loaded fonts | The page, as `FontFace`s  | 8 MB, and 400 preview faces |
+| Font files   | IndexedDB, `fontex-fonts` | 100 MB, kept fonts aside    |
+| System fonts | `localStorage`            | One record per family       |
+
+- **In use is never released.** A view claims the families it shows:
+  A and B in Compare, every row and the detail pane in the Library.
+  Past the bound the rest goes, least recently used first, a moment
+  after the font that tipped it came in.
+- **Stored**: a family opened in Compare, liked, or put on a list.
+  The Latin files come with it; a file for another script is added
+  once a sample needs it. A row scrolled past stores nothing.
+- **Kept**: liked and listed families are never evicted and don't
+  count toward the 100 MB. The others go beyond it, least recently
+  used first; the fonts on A and B stay.
+- **Offline**: a stored family loads from the cache alone, no request
+  made. Library rows of stored families draw with those files.
+- **System fonts**: what reading a family's files taught is
+  remembered by the names of its faces, so only a family that gained,
+  lost or renamed a face is read again. A variable family's files are
+  read when it loads, which also notices one swapped under the same
+  names.
+- **Storage**, at the foot of the Library sidebar, shows what is
+  stored and clears it: `Clear other` drops what isn't kept,
+  `Clear all` the kept files and the system listing too. Likes, notes
+  and lists stay either way.
+- **Behind interfaces**: `FontCacheStorage` and `DocumentStorage`, so
+  the desktop app can keep both on disk. No service worker: the app
+  runs from one file.
+
 ## Library
 
 - **Sidebar**: sources with their state, then `Liked`, `Disliked` and
-  named lists. Lists are made, renamed and deleted there.
+  named lists. Lists are made, renamed and deleted there. `Storage`
+  is last.
 - **Toolbar**: search, category, variable only, order; preview text
   and size. An empty preview text shows each family's name.
 - **List**: virtualized. The selected row is kept in view. A row's
@@ -199,6 +238,15 @@ keymap, and `npm test` fails when they are out of step.
   everywhere.
 - **Font collections** (`.ttc`) among the system fonts have unknown
   axes: they render, without axis knobs.
+- **A stored family is never refreshed**: a new version upstream
+  shows up after `Clear other` or `Clear all`.
+- **After a clear**, a family that was on screen stays loaded, and is
+  stored again only when it next loads from the network. Kept
+  families download again when they are opened, not by themselves.
+- **The browser owns the disk**: under storage pressure it may drop
+  the cache, kept fonts included.
+- **An installed static font** swapped under the same names keeps its
+  remembered record until `Clear all`.
 
 ## UI kit
 
@@ -232,13 +280,13 @@ The UI is set in Geist and Geist Mono. Both themes are defined in
 | `src/shell/`       | Top bar, modes and routes, drop zone      |
 | `src/keys/`        | Keymap, key listener, cheat sheet         |
 | `src/ui/`          | Design tokens and shared components       |
-| `src/catalog/`     | Font sources, search, user data. No UI    |
+| `src/catalog/`     | Sources, search, user data, caches. No UI |
 | `src/fonts/`       | `Fonts`, the reactive catalog; `fvar`     |
 | `src/library/`     | Library mode: store, sidebar, list, pane  |
 | `src/compare/`     | Compare mode: store, panel, knobs, stage  |
 | `src/persist.ts`   | Versioned state in `localStorage`         |
 | `scripts/`         | `sync-google.mjs`, the snapshot writer    |
-| `tests/`           | Catalog, store, keymap, font reader tests |
+| `tests/`           | Catalog, cache, store, keymap, reader     |
 
 ## License
 

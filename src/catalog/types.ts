@@ -132,6 +132,10 @@ export interface FontSource {
    * Make one of its families renderable. Safe to repeat: a family
    * loaded twice registers its faces once.
    *
+   * It stays renderable while a view claims it; see
+   * {@link FontMemory.claim}. Unclaimed, it is released once it hasn't
+   * been needed for a while, and has to be loaded again.
+   *
    * @throws If the font can't be fetched or the browser rejects it.
    */
   load(family: Family): Promise<LoadedFont>;
