@@ -1,0 +1,90 @@
+<!--
+@component
+A row of mutually exclusive choices for one setting. A segment shows
+its label, with an icon in front when it has one.
+-->
+<script lang="ts" module>
+  import type { IconComponent } from "./icons";
+
+  /** One choice of a {@link Segmented} control. */
+  export interface Segment<T extends string> {
+    value: T;
+    label: string;
+    icon?: IconComponent;
+    /** Tooltip text. */
+    hint?: string;
+  }
+</script>
+
+<script lang="ts" generics="T extends string">
+  import Icon from "./Icon.svelte";
+  import { tooltip } from "./tooltip.svelte";
+
+  interface Props {
+    /** Names the group for screen readers. */
+    label: string;
+    segments: readonly Segment<T>[];
+    value: T;
+    onchange: (value: T) => void;
+  }
+
+  let { label, segments, value, onchange }: Props = $props();
+</script>
+
+<div class="segmented" role="group" aria-label={label}>
+  {#each segments as segment (segment.value)}
+    <button
+      type="button"
+      class="segment"
+      aria-pressed={segment.value === value}
+      onclick={() => onchange(segment.value)}
+      {@attach segment.hint ? tooltip(segment.hint) : undefined}
+    >
+      {#if segment.icon}<Icon icon={segment.icon} size="sm" />{/if}
+      {segment.label}
+    </button>
+  {/each}
+</div>
+
+<style>
+  .segmented {
+    display: flex;
+    gap: var(--space-2xs);
+    height: var(--control-md);
+    padding: var(--space-2xs);
+    border-radius: var(--radius-md);
+
+    background: var(--well);
+  }
+
+  .segment {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-sm);
+    min-width: 0;
+    padding: 0 var(--space-md);
+    border: 0;
+    border-radius: var(--radius-sm);
+
+    background: transparent;
+    color: var(--ink-muted);
+    cursor: pointer;
+    transition:
+      background var(--ease),
+      color var(--ease);
+    white-space: nowrap;
+  }
+
+  .segment:hover {
+    color: var(--ink);
+  }
+
+  .segment[aria-pressed="true"] {
+    background: var(--raised);
+    box-shadow: 0 0 0 var(--hairline) var(--line);
+    color: var(--ink);
+    font-weight: var(--weight-medium);
+  }
+</style>

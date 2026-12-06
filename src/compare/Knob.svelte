@@ -1,0 +1,101 @@
+<!--
+@component
+One knob row: a title, a link toggle while comparing, and a lane per
+variant, or a single shared lane while the knob is linked.
+-->
+<script lang="ts">
+  import type { Snippet } from "svelte";
+
+  import IconButton from "../ui/IconButton.svelte";
+  import { IconLinked, IconUnlinked } from "../ui/icons";
+  import {
+    type CompareStore,
+    VARIANT_IDS,
+    type VariantId,
+  } from "./compare.svelte";
+  import VariantBadge from "./VariantBadge.svelte";
+
+  interface Props {
+    store: CompareStore;
+    /** Knob key, as used in `CompareState.links`. */
+    key: string;
+    title: string;
+    /**
+     * Draws one lane's control. Gets the variant to edit and the
+     * control's accessible name, e.g. `Weight, B`.
+     */
+    lane: Snippet<[id: VariantId, label: string]>;
+  }
+
+  let { store, key, title, lane }: Props = $props();
+
+  const linked = $derived(store.isLinked(key));
+  const split = $derived(store.comparing && !linked);
+
+  // A shared lane edits through A; the store mirrors it onto B
+  const lanes = $derived(split ? VARIANT_IDS : VARIANT_IDS.slice(0, 1));
+</script>
+
+<div class="knob">
+  <div class="head">
+    <h3 class="title">{title}</h3>
+
+    {#if store.comparing}
+      <IconButton
+        icon={linked ? IconLinked : IconUnlinked}
+        label={linked ? "Set A and B separately" : "Use one value for A and B"}
+        size="sm"
+        onclick={() => store.setLinked(key, !linked)}
+      />
+    {/if}
+  </div>
+
+  {#each lanes as id (id)}
+    <div class="lane" data-variant={split ? id : undefined}>
+      {#if store.comparing}
+        <VariantBadge variant={split ? id : "ab"} />
+      {/if}
+
+      {@render lane(id, split ? `${title}, ${id.toUpperCase()}` : title)}
+    </div>
+  {/each}
+</div>
+
+<style>
+  .knob {
+    display: grid;
+    gap: var(--space-2xs);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: var(--control-sm);
+  }
+
+  .title {
+    margin: 0;
+
+    color: var(--ink-muted);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-medium);
+  }
+
+  .lane {
+    display: flex;
+    align-items: center;
+    gap: var(--space-md);
+    min-height: var(--control-md);
+  }
+
+  /* Sliders in a lane take its variant's colour */
+  .lane[data-variant="a"] {
+    --tone: var(--variant-a);
+  }
+
+  .lane[data-variant="b"] {
+    --tone: var(--variant-b);
+  }
+</style>

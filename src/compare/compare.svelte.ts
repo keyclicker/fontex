@@ -1,10 +1,11 @@
 /**
- * App state: the two variants under comparison, how they are shown,
- * and the store that mutates, broadcasts and persists them.
+ * Compare mode state: the two variants under comparison, how they are
+ * shown, and the store that mutates and persists them.
  */
 
-import type { Axis } from "./fonts/axes";
-import type { FontEntry, FontLibrary } from "./fonts/library";
+import type { Axis } from "../fonts/axes";
+import type { FontEntry, FontLibrary } from "../fonts/library";
+import { createSaver, loadSaved } from "../persist";
 import { DEFAULT_TEXT } from "./samples";
 
 // ---------------------------------------------------------------------
@@ -17,8 +18,9 @@ export const VARIANT_IDS: readonly VariantId[] = ["a", "b"];
 export type CompareMode = "off" | "split" | "overlay";
 export type SplitDirection = "columns" | "rows";
 export type OverlayStyle = "tint" | "difference" | "flip";
-export type Theme = "light" | "dark";
-export type PanelSide = "left" | "right";
+
+/** What the stage lays out: one of the overlay styles, or the mode. */
+export type StageView = "off" | "split" | OverlayStyle;
 
 /** One side of the comparison. */
 export interface Variant {
@@ -32,7 +34,7 @@ export interface Variant {
 }
 
 /** Everything that survives a reload. */
-export interface State {
+export interface CompareState {
   version: typeof STATE_VERSION;
   text: string;
   compare: CompareMode;
@@ -44,26 +46,22 @@ export interface State {
   /** Knob key → whether A and B share its value. Missing: linked. */
   links: Record<string, boolean>;
   variants: Record<VariantId, Variant>;
-  theme: Theme;
-  panelSide: PanelSide;
   /** Panel width in CSS px. */
   panelWidth: number;
+  /** Panel section id → whether it is collapsed. Missing: open. */
+  collapsed: Record<string, boolean>;
   /** Fonts to fetch again on the next load. */
   fontUrls: string[];
 }
 
-/** `values`: numbers or text moved. `structure`: knobs must rebuild. */
-export type Change = "values" | "structure";
-
-const STATE_VERSION = 2;
-const STORAGE_KEY = "fontex:state";
-const SAVE_DELAY_MS = 300;
+const STATE_VERSION = 3;
+const STORAGE_KEY = "fontex:compare";
 
 export const SIZE_LIMITS = { min: 6, max: 320 } as const;
 
-export const PANEL_LIMITS = { min: 300, max: 640 } as const;
+export const PANEL_LIMITS = { min: 264, max: 560 } as const;
 
-// Knob keys, as used in `State.links`
+// Knob keys, as used in `CompareState.links`
 export const FONT_KEY = "font";
 export const SIZE_KEY = "size";
 
@@ -76,15 +74,13 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-function defaultState(): State {
+function defaultState(): CompareState {
   const variant = (autoOpsz: boolean): Variant => ({
     fontId: "",
     size: 28,
     axes: {},
     autoOpsz,
   });
-
-  const dark = matchMedia("(prefers-color-scheme: dark)").matches;
 
   return {
     version: STATE_VERSION,
@@ -98,58 +94,81 @@ function defaultState(): State {
     links: { [axisKey("opsz")]: false },
     variants: { a: variant(true), b: variant(false) },
 
-    theme: dark ? "dark" : "light",
-    panelSide: "left",
-    panelWidth: 336,
+    panelWidth: 304,
+    collapsed: {},
     fontUrls: [],
   };
 }
 
 /** Read the saved state; `null` when absent or from another version. */
-export function loadState(): State | null {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null");
-
-    return saved?.version === STATE_VERSION ? (saved as State) : null;
-  } catch {
-    return null;
-  }
+export function loadCompareState(): CompareState | null {
+  return loadSaved<CompareState>(STORAGE_KEY, STATE_VERSION);
 }
 
 // ---------------------------------------------------------------------
 // Store
 // ---------------------------------------------------------------------
 
-/** Owns the state. Every write goes through a method here. */
-export class Store {
-  readonly state: State;
+/**
+ * Owns the compare state. Every write goes through a method here;
+ * components read `state` and the getters, which are reactive.
+ */
+export class CompareStore {
+  readonly state: CompareState;
 
   /** Last font-loading message, for the panel's status line. */
-  notice = "";
+  notice = $state("");
 
-  private readonly listeners = new Set<(change: Change) => void>();
-  private saveTimer = 0;
+  /** Every loaded font, bundled first, then in load order. */
+  fonts: FontEntry[] = $state.raw([]);
+
+  private readonly fontsById = $derived(
+    new Map(this.fonts.map((font) => [font.id, font])),
+  );
+
+  private readonly save = createSaver(STORAGE_KEY, () => this.state);
 
   constructor(
     private readonly library: FontLibrary,
-    saved: State | null,
+    saved: CompareState | null,
   ) {
-    this.state = saved ?? defaultState();
-    this.fitAll();
-  }
-
-  subscribe(listener: (change: Change) => void): void {
-    this.listeners.add(listener);
+    this.state = $state(saved ?? defaultState());
+    this.fonts = library.list();
+    this.fit();
   }
 
   // --- Reads ---------------------------------------------------------
 
-  fonts(): FontEntry[] {
-    return this.library.list();
+  /** Whether A and B are both on screen. */
+  get comparing(): boolean {
+    return this.state.compare !== "off";
   }
 
+  get view(): StageView {
+    const { compare, overlay } = this.state;
+
+    return compare === "overlay" ? overlay : compare;
+  }
+
+  /** The variants on screen. */
+  get visible(): readonly VariantId[] {
+    return this.comparing ? VARIANT_IDS : VARIANT_IDS.slice(0, 1);
+  }
+
+  /** Axis tags of the fonts on screen, in first-seen order. */
+  get axisTags(): string[] {
+    const tags = this.visible.flatMap((id) =>
+      this.font(id).axes.map((axis) => axis.tag),
+    );
+
+    return [...new Set(tags)];
+  }
+
+  /** A variant's font; an unknown id resolves to the first font. */
   font(id: VariantId): FontEntry {
-    return this.library.get(this.state.variants[id].fontId);
+    const { fontId } = this.state.variants[id];
+
+    return this.fontsById.get(fontId) ?? this.fonts[0];
   }
 
   axis(id: VariantId, tag: string): Axis | undefined {
@@ -181,45 +200,39 @@ export class Store {
 
   setText(text: string): void {
     this.state.text = text;
-    this.emit("values");
+    this.save();
   }
 
   setCompare(mode: CompareMode): void {
     this.state.compare = mode;
-    this.emit("structure");
+    this.save();
   }
 
   setSplit(direction: SplitDirection): void {
     this.state.split = direction;
-    this.emit("values");
+    this.save();
   }
 
   setOverlay(style: OverlayStyle): void {
     this.state.overlay = style;
-    this.emit("values");
+    this.save();
   }
 
   show(id: VariantId): void {
     this.state.shown = id;
-    this.emit("values");
+    this.save();
   }
 
-  setTheme(theme: Theme): void {
-    this.state.theme = theme;
-    this.emit("values");
-  }
-
-  setPanelSide(side: PanelSide): void {
-    this.state.panelSide = side;
-    this.emit("values");
-  }
-
-  /** Resize the panel. `values` only: a rebuild would drop the drag. */
   setPanelWidth(width: number): void {
     const { min, max } = PANEL_LIMITS;
 
     this.state.panelWidth = clamp(Math.round(width), min, max);
-    this.emit("values");
+    this.save();
+  }
+
+  setCollapsed(section: string, collapsed: boolean): void {
+    this.state.collapsed[section] = collapsed;
+    this.save();
   }
 
   // --- Knobs ---------------------------------------------------------
@@ -241,10 +254,10 @@ export class Store {
         if (tag === "opsz") b.autoOpsz = a.autoOpsz;
       }
 
-      this.fitAll();
+      this.fit();
     }
 
-    this.emit("structure");
+    this.save();
   }
 
   setFont(id: VariantId, fontId: string): void {
@@ -252,26 +265,30 @@ export class Store {
       this.state.variants[target].fontId = fontId;
     }
 
-    this.fitAll();
-    this.emit("structure");
+    this.fit();
+    this.save();
   }
 
   setSize(id: VariantId, size: number): void {
+    const { min, max } = SIZE_LIMITS;
+
     for (const target of this.targets(SIZE_KEY, id)) {
-      this.state.variants[target].size = size;
+      this.state.variants[target].size = clamp(size, min, max);
     }
 
-    this.fitAll();
-    this.emit("values");
+    this.save();
   }
 
+  /** Set an axis on every target whose font has it, within its range. */
   setAxis(id: VariantId, tag: string, value: number): void {
     for (const target of this.targets(axisKey(tag), id)) {
-      this.state.variants[target].axes[tag] = value;
+      const axis = this.axis(target, tag);
+      if (!axis) continue;
+
+      this.state.variants[target].axes[tag] = clamp(value, axis.min, axis.max);
     }
 
-    this.fitAll();
-    this.emit("values");
+    this.save();
   }
 
   setAutoOpsz(id: VariantId, auto: boolean): void {
@@ -279,7 +296,7 @@ export class Store {
       this.state.variants[target].autoOpsz = auto;
     }
 
-    this.emit("values");
+    this.save();
   }
 
   // --- Fonts ---------------------------------------------------------
@@ -293,7 +310,7 @@ export class Store {
 
     if (font && !this.state.fontUrls.includes(url)) {
       this.state.fontUrls.push(url);
-      this.emit("values");
+      this.save();
     }
   }
 
@@ -305,27 +322,27 @@ export class Store {
     source: string,
     load: () => Promise<FontEntry>,
   ): Promise<FontEntry | null> {
-    const known = new Set(this.fonts().map((font) => font.id));
-
     try {
       const font = await load();
+      const known = this.fontsById.has(font.id);
 
-      if (!known.has(font.id)) {
+      this.fonts = this.library.list();
+
+      if (!known) {
         for (const target of this.targets(FONT_KEY, "a")) {
           this.state.variants[target].fontId = font.id;
         }
       }
 
-      this.fitAll();
+      this.fit();
       this.notice = `${font.label}: ${describeAxes(font)}`;
-      this.emit("structure");
+      this.save();
 
       return font;
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
 
       this.notice = `${source}: ${reason}`;
-      this.emit("values");
 
       return null;
     }
@@ -338,8 +355,11 @@ export class Store {
     return this.isLinked(key) ? VARIANT_IDS : [id];
   }
 
-  /** Pull every variant back inside what its font allows. */
-  private fitAll(): void {
+  /**
+   * Pull every variant back inside what its font allows. For changes
+   * of font or links only: a knob drag clamps its own value.
+   */
+  private fit(): void {
     for (const id of VARIANT_IDS) {
       const variant = this.state.variants[id];
       const font = this.font(id);
@@ -353,21 +373,6 @@ export class Store {
       variant.fontId = font.id;
       variant.axes = axes;
       variant.size = clamp(variant.size, SIZE_LIMITS.min, SIZE_LIMITS.max);
-    }
-  }
-
-  private emit(change: Change): void {
-    for (const listener of this.listeners) listener(change);
-
-    clearTimeout(this.saveTimer);
-    this.saveTimer = window.setTimeout(() => this.save(), SAVE_DELAY_MS);
-  }
-
-  private save(): void {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
-    } catch {
-      // Storage is full or blocked: the session still works
     }
   }
 }

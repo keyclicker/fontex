@@ -1,0 +1,56 @@
+/* Page-wide rules: reset, UI type, focus ring, scrollbars. */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html {
+  background: var(--bar);
+}
+
+/* Narrower than the app's minimum, the page scrolls sideways */
+body {
+  margin: 0;
+  overflow-x: auto;
+
+  color: var(--ink);
+  font: var(--weight-regular) var(--text-md) / var(--leading) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+
+#app {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: var(--app-min-width);
+  height: 100dvh;
+}
+
+button,
+input,
+select,
+textarea {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+::selection {
+  background: var(--accent-wash);
+}
+
+* {
+  scrollbar-color: var(--line-strong) transparent;
+  scrollbar-width: thin;
+}
