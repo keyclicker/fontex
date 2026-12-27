@@ -24,7 +24,7 @@ export default async function render({ factor = 1 }, tell) {
   }
 
   const sheet = document.createElement("div");
-  sheet.style.cssText = "position:fixed;inset:0;z-index:99999;font-synthesis:none;font-weight:400;line-height:1;white-space:pre";
+  sheet.style.cssText = "position:fixed;inset:0;z-index:99999;font-synthesis:none;font-optical-sizing:none;font-feature-settings:normal;font-variant:normal;letter-spacing:normal;font-weight:400;line-height:1;white-space:pre";
   document.body.append(sheet);
 
   const parts = factor === 1 ? [FONTS] : [FONTS.slice(0, 2), FONTS.slice(2)];
@@ -73,6 +73,7 @@ export default async function render({ factor = 1 }, tell) {
       const lefts = [...text].map((_, i) => at(i));
       const width = at(text.length);
       ends.style.fontVariationSettings = "normal";
+      ends.style.fontOpticalSizing = "auto";
       const auto = at(text.length);
       ends.remove();
       return { name, size, top, height, width, auto, lefts, text };

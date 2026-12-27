@@ -36,10 +36,22 @@ const measure = async (ms, step) => {
   const t = [];
   const end = performance.now() + ms;
   let i = 0;
+
+  // Whether the page itself stood still, or only its frames
+  let beat = performance.now();
+  let blocked = 0;
+  const pulse = () => {
+    blocked = Math.max(blocked, performance.now() - beat);
+    beat = performance.now();
+  };
+  const timer = setInterval(pulse, 50);
+  const seen = document.visibilityState;
   while (performance.now() < end) {
     step(i++);
     t.push(await frame());
   }
+  clearInterval(timer);
+  pulse();
   const d = t.slice(1).map((x, k) => x - t[k]).sort((a, b) => a - b);
   const sum = d.reduce((a, b) => a + b, 0);
   return {
@@ -48,6 +60,8 @@ const measure = async (ms, step) => {
     p99: +d[Math.floor(d.length * 0.99)].toFixed(1),
     max: +d.at(-1).toFixed(1),
     late: +((100 * d.filter((x) => x > 25).length) / d.length).toFixed(1),
+    blocked: Math.round(blocked),
+    visible: `${seen} ${document.visibilityState} ${document.hasFocus()}`,
   };
 };
 
@@ -55,6 +69,8 @@ const PANGRAMS = "The quick brown fox jumps over the lazy dog. Sphinx of black q
 const layer = (id, fontId) => ({ id, fontId, size: 20, axes: {}, autoOpsz: false, features: {}, visible: true });
 
 function seed(mode) {
+  // The last run left its CJK font selected
+  localStorage.removeItem("fontex:library");
   localStorage.setItem("fontex:shell", JSON.stringify({ version: 5, mode, theme: "light", inspector: true }));
   localStorage.setItem("fontex:inspect", JSON.stringify({
     version: 10, text: PANGRAMS.repeat(40).slice(0, 2600), characters: "all", compare: "split", split: "columns",
