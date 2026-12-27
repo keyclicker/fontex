@@ -16,7 +16,8 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
 const POLL_MS = 100;
-const DEFAULT_TIMEOUT_MS = 30_000;
+// Generous: the first start on a busy machine is slow
+const DEFAULT_TIMEOUT_MS = 60_000;
 
 /**
  * The app built from the sources, as `npm run desktop` starts it.
@@ -40,7 +41,12 @@ export class DesktopApp {
   #calls = new Map();
   #serial = 0;
 
-  /** @type {string[]} What the page logged as errors, oldest first. */
+  /**
+   * What the page logged as errors, oldest first. What didn't load
+   * from the network isn't among them: that may not be the app's fault.
+   *
+   * @type {string[]}
+   */
   errors = [];
 
   /**
@@ -146,6 +152,27 @@ export class DesktopApp {
     return poll(expression, () => this.evaluate(expression), timeout);
   }
 
+  /**
+   * Press a key outside any field.
+   *
+   * @param {string} code
+   */
+  async press(code) {
+    await this.evaluate(`(() => {
+      document.activeElement?.blur();
+      document.body.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          code: "${code}",
+          key: "${code}",
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    })()`);
+
+    await sleep(100);
+  }
+
   /** Quit the app, as closing its window does. */
   async close() {
     const exited = new Promise((done) => this.process.once("exit", done));
@@ -171,8 +198,10 @@ export class DesktopApp {
       return;
     }
 
-    if (method === "Log.entryAdded" && params.entry.level === "error") {
-      this.errors.push(params.entry.text);
+    if (method === "Log.entryAdded") {
+      const { level, source, text } = params.entry;
+
+      if (level === "error" && source !== "network") this.errors.push(text);
     }
 
     if (method === "Runtime.exceptionThrown") {

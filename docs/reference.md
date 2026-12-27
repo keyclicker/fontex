@@ -503,6 +503,7 @@ engine, as on the web.
 
 ```sh
 npm run desktop          # build the UI and the main process, and start
+npm run smoke:desktop    # check that it works, from the outside
 npm run package:desktop  # installers for this system, in desktop/release/
 npm run measure:memory   # memory through a long session (Linux)
 npm run sync:icons       # redraw the icons from icon.svg (needs uv)

@@ -7,7 +7,8 @@ Electron. Overview: `README.md`.
 ## Workflow
 
 - Before a PR: `npm run build` (runs `svelte-check`) and `npm test`
-  pass.
+  pass. Run them here: CI runs for a release only, never for a push or
+  a PR.
 - Check UI changes in a real browser, in both themes.
 - Build UI from `src/ui/`: its tokens, icons and components, one
   component per job.
@@ -54,8 +55,8 @@ Electron. Overview: `README.md`.
 - `src/` stays free of Electron, and `desktop/` small: a feature goes
   into the UI, for the web and the desktop alike.
 - After editing `desktop/` or what it relies on: `npm run desktop`,
-  in both themes. A change that may hold memory: `npm run
-  measure:memory`, before and after.
+  in both themes, and `npm run smoke:desktop`. A change that may hold
+  memory: `npm run measure:memory`, before and after.
 - Never change the desktop app's origin (`app://fontex`), its
   `productName` or `appId`: the user's data hangs on them.
 - No Chromium switch that touches how text is drawn; any other needs a
@@ -63,3 +64,20 @@ Electron. Overview: `README.md`.
 - `desktop/icons/` is written by `npm run sync:icons` from `icon.svg`.
 - `~/public/fontex` links to the main checkout's `dist/`. Rebuild
   there after a merge.
+
+## Releasing
+
+Only when asked to.
+
+1. In a PR: `npm version <version> --no-git-tag-version`, and the same
+   version in `docs/images/badge-version.svg`.
+2. Once merged, a dry run: `gh workflow run release.yml`. It checks,
+   packages and tries the app on every system, and leaves the packages
+   as artifacts.
+3. Tag the commit on `master` and push the tag: `v<version>`, equal to
+   `package.json`'s. The same run then drafts a release.
+4. Write what is new on top of the draft's notes. Publishing it is up
+   to the owner.
+
+If a run fails there is no release. Fix it in a PR, delete the tag, and
+tag the new commit.
