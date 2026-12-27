@@ -142,4 +142,23 @@ describe("FontMemory", () => {
 
     expect(released).toEqual(["a"]);
   });
+
+  it("tells of the changes of a tick once, after it", async () => {
+    const { memory, load } = smallMemory();
+    const heard = vi.fn();
+    memory.subscribe(heard);
+
+    load("a");
+    load("b");
+
+    // Whoever loaded them may be drawing a row right now
+    expect(heard).not.toHaveBeenCalled();
+
+    await Promise.resolve();
+    expect(heard).toHaveBeenCalledTimes(1);
+
+    load("c");
+    await Promise.resolve();
+    expect(heard).toHaveBeenCalledTimes(2);
+  });
 });

@@ -164,6 +164,9 @@ export class FontMemory {
 
   private readonly changes = new Emitter();
 
+  /** A change was noted that the listeners haven't heard of yet. */
+  private telling = false;
+
   constructor(budget: MemoryBudget = MEMORY_BUDGET) {
     const held = (id: string): boolean => this.holds(id);
     const changed = (): void => this.changed();
@@ -183,9 +186,20 @@ export class FontMemory {
     return this.changes.subscribe(listener);
   }
 
-  /** Say that the fonts on the page changed; see `subscribe`. */
+  /**
+   * Say that the fonts on the page changed; see `subscribe`. Listeners
+   * hear of it a moment later, once for all changes of a tick: a source
+   * may put faces on the page while a row that asked is being drawn,
+   * and a row can't be told to draw again in the middle of that.
+   */
   changed(): void {
-    this.changes.emit();
+    if (this.telling) return;
+    this.telling = true;
+
+    queueMicrotask(() => {
+      this.telling = false;
+      this.changes.emit();
+    });
   }
 
   /**
