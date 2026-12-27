@@ -150,9 +150,19 @@ export class Shell {
     this.save();
   }
 
-  /** Put the theme on the root, for the tokens to pick up. */
+  /**
+   * Put the theme on the root, for the tokens to pick up, and tell the
+   * window around the page its colour.
+   */
   private paint(): void {
-    document.documentElement.dataset.theme = this.state.theme;
+    const root = document.documentElement;
+    root.dataset.theme = this.state.theme;
+
+    const colour = getComputedStyle(root).getPropertyValue("--bar");
+
+    document
+      .querySelector('meta[name="theme-color"]')!
+      .setAttribute("content", colour);
   }
 }
 

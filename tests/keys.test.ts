@@ -425,9 +425,10 @@ describe("COMMANDS", () => {
     expect(KEYMAP.conflicts()).toEqual([]);
   });
 
-  it("stays off the combos a browser keeps to itself", () => {
-    // Tabs, windows, the address bar, reload, quit, hide, minimize
-    const owned = /^(Digit\d|Key[WTNLRQHM]|Tab)$/;
+  it("stays off the combos of a browser and of a menu bar", () => {
+    // Tabs, windows, the address bar, reload, quit, hide, minimize;
+    // undo, cut, copy, paste, select all
+    const owned = /^(Digit\d|Key[WTNLRQHMZXCVA]|Tab)$/;
 
     // Back and forward in the history
     const history = /^Arrow(Left|Right)$/;

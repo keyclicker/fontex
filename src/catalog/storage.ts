@@ -1,7 +1,6 @@
 /**
  * Document storage: where the catalog keeps a small document between
- * sessions. `localStorage` in the browser now, a file on disk in the
- * desktop app later.
+ * sessions: `localStorage`, on the web and in the desktop app alike.
  */
 
 /** Where one document lives. */

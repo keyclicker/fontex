@@ -59,6 +59,10 @@ Open the local URL printed by Vite. To build a standalone page, run
 `npm run build` and open `dist/index.html`. The page fetches catalog
 fonts as you view them.
 
+`npm run desktop` starts fontex as a desktop app, which lists the fonts
+installed on your computer from the start. See
+[Desktop app](docs/reference.md#desktop-app).
+
 ## Quick start
 
 fontex opens with two layers of Inter. Watch the tail of the **g** as you

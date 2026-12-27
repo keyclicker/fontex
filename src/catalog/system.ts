@@ -20,8 +20,8 @@
  * read again. The files of a variable family are read when it loads,
  * and let go with it.
  *
- * The desktop backend replaces this class later, behind the same
- * interface.
+ * The desktop app grants the permission itself: there the fonts are
+ * listed from the start.
  */
 
 import { type FontInfo, readFaces } from "../core";

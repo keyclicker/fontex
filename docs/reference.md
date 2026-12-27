@@ -30,6 +30,7 @@ npm run sync:db         # refresh the fontex-db snapshot
 npm run sync:keys       # rewrite the shortcut tables in README.md
 npm run sync:unicode    # refresh the Unicode block list
 npm run sync:wordmark   # redraw the wordmark from Jost (needs uv)
+npm run desktop         # the desktop app; see Desktop app
 npm run sync:marks      # rewrite the missing and pending marks (uv)
 npm run check:registry  # fetch every registry font, check its axes
 ```
@@ -65,9 +66,9 @@ UI reaches a font.
   commit the result.
 - **Registry**: `npm run check:registry` fetches each file and checks
   CORS and the declared axes. Run it after editing the registry.
-- **System fonts** need Chromium, HTTPS or localhost, and a click on
-  `Grant access`. The first listing reads every font file: seconds,
-  with a progress bar. Later ones don't.
+- **System fonts** need the desktop app; or Chromium, HTTPS or
+  localhost, and a click on `Grant access`. The first listing reads
+  every font file: seconds, with a progress bar. Later ones don't.
 - **Previews**: a list row asks for a subset holding only the
   characters it shows, in the one style it draws, batched per
   stylesheet. A row that scrolls past asks for nothing, and a style
@@ -172,9 +173,9 @@ they share in `eviction.ts`.
   stored and clears it: `Clear other` drops what isn't kept, the
   fontex-db notes among it, `Clear all` the kept files and the system
   listing too. Ratings, lists and your own notes stay either way.
-- **Behind interfaces**: `FontCacheStorage` and `DocumentStorage`, so
-  the desktop app can keep both on disk. No service worker: the app
-  runs from one file.
+- **Behind interfaces**: `FontCacheStorage` and `DocumentStorage`, for
+  tests, and for another place to keep them. No service worker: the
+  app runs from one file.
 
 ## Font core
 
@@ -494,6 +495,47 @@ keymap, and `npm test` fails when they are out of step.
   change bumps the version; the old state is dropped, not migrated.
   User data is the exception: see [Fonts](#fonts).
 
+## Desktop app
+
+`desktop/` is an Electron window around the same UI. Nothing in
+`src/` knows of it: what the page needs, it gets from the browser
+engine, as on the web.
+
+```sh
+npm run desktop          # build the UI and the main process, and start
+npm run package:desktop  # installers for this system, in desktop/release/
+npm run measure:memory   # memory through a long session (Linux)
+npm run sync:icons       # redraw the icons from icon.svg (needs uv)
+```
+
+| Part             | What                                              |
+| ---------------- | ------------------------------------------------- |
+| `main.ts`        | Start, single instance, quit                      |
+| `scheme.ts`      | `app://fontex/`: serves the built UI, with a CSP  |
+| `guard.ts`       | Permissions, navigation, links to the web         |
+| `window.ts`      | The one window; `placement.ts` remembers where    |
+| `menu.ts`        | The menu bar of macOS                             |
+| `builder.yml`    | Packages, fuses, metadata (electron-builder)      |
+
+- **Built apart**: `vite build --mode desktop` leaves the UI in
+  files. The page then loads the UI fonts and the font core when it
+  needs them, and Chromium keeps its scripts compiled.
+- **Installed fonts** are listed from the first start, with no
+  prompt: the main process grants `local-fonts`, and copying to the
+  clipboard, to its own page, and nothing else to anyone.
+- **User data** is where it is on the web: `localStorage` and
+  IndexedDB, under the origin `app://fontex`, in the system's folder
+  for app data (`~/.config/Fontex` on Linux). An update keeps it. The
+  app from the sources has a folder of its own, `Fontex-dev`.
+- **Locked down**: the page runs sandboxed, with no preload and no
+  way to reach the main process. It can't leave its address; a link
+  opens in the system's browser.
+- **The frame follows the theme** by way of the page's
+  `<meta name="theme-color">`, so the window opens in the colour it
+  was closed in, never white.
+- **On Linux from the sources**, Chromium's sandbox may need its
+  helper set up once; Electron says how when it refuses to start.
+
 ## Known gaps
 
 - **The font picker while fonts load**: a row's name is its sample,
@@ -575,6 +617,7 @@ HarfBuzz, kerning included, from a pinned Jost and writes the path to
 |                    | store, layers pane, panel, knobs, stage,  |
 |                    | character grid, alignment (`align.ts`,    |
 |                    | `fit.ts`)                                 |
+| `desktop/`         | The desktop app's window, menu, packaging |
 | `src/persist.ts`   | Versioned state in `localStorage`         |
 | `scripts/`         | Snapshot writers, wordmark, font core     |
 | `tests/`           | Catalog, cache, stores, keymap, reader    |
