@@ -8,7 +8,7 @@
  */
 
 import type { FaceSpec } from "./cache";
-import { lazyFace, removeFaces } from "./faces";
+import { fetchFace, removeFaces } from "./faces";
 import {
   decodeSnapshot,
   GOOGLE_SOURCE_ID,
@@ -431,49 +431,45 @@ export class GoogleSource implements FontSource {
       batches.push(queued.slice(i, i + PREVIEW_BATCH));
     }
 
+    await Promise.all(batches.map((batch) => this.fetchBatch(batch)));
+  }
+
+  /** Fetch the previews of a batch: one stylesheet, then their files. */
+  private async fetchBatch(batch: Queued[]): Promise<void> {
+    // One `text=` serves the whole batch: ask for every character
+    const chars = new Set(batch.flatMap(({ text }) => [...text]));
+    const specs = batch.map(({ family, styles }) =>
+      googlePreviewSpec(family, [...styles.values()]),
+    );
+
+    let faces: GoogleFace[] = [];
+
+    try {
+      const url = googleCssUrl(specs, [...chars].sort().join(""));
+
+      faces = parseFaces(await fetchCss(url));
+    } catch {
+      // Nothing came: every family of the batch failed
+    }
+
     await Promise.all(
-      batches.map(async (batch) => {
-        // One `text=` serves the whole batch: ask for every character
-        const chars = new Set(batch.flatMap(({ text }) => [...text]));
-        const specs = batch.map(({ family, styles }) =>
-          googlePreviewSpec(family, [...styles.values()]),
-        );
-        const byName = new Map(
-          batch.map((queued) => [queued.family.name, queued]),
-        );
+      batch.map(async (queued) => {
+        const { id, name } = queued.family;
+        const own = faces.filter((face) => face.family === name);
 
-        let faces: GoogleFace[] = [];
-
-        try {
-          const url = googleCssUrl(specs, [...chars].sort().join(""));
-
-          faces = parseFaces(await fetchCss(url));
-        } catch {
-          // Nothing came: every family of the batch failed
-        }
-
-        const answered = new Set(faces.map(({ family }) => family));
-
-        for (const queued of batch) {
-          if (answered.has(queued.family.name)) this.arrive(queued, chars);
-          else this.fail(queued, chars);
-        }
-
-        for (const face of faces) {
-          const queued = byName.get(face.family);
-          if (queued) this.show(queued.family.id, face);
-        }
+        if (await this.show(id, own)) this.arrive(queued, chars);
+        else this.fail(queued, chars);
 
         this.web.memory.changed();
       }),
     );
   }
 
-  /** Note the characters a family's stylesheet brought, per style. */
+  /** Note the characters a family's new faces brought, per style. */
   private arrive(queued: Queued, chars: ReadonlySet<string>): void {
     const preview = this.previews.get(queued.family.id);
 
-    // Released while its stylesheet came in: the next draw asks again
+    // Released while its faces came in: the next draw asks again
     if (!preview) return;
 
     for (const key of queued.styles.keys()) {
@@ -485,8 +481,9 @@ export class GoogleSource implements FontSource {
   }
 
   /**
-   * Note a family whose stylesheet failed: its rows say so, and what
-   * they asked for is asked again once the failure has stood a while.
+   * Note a family whose preview couldn't be had: its rows say so, and
+   * what they asked for is asked again once the failure has stood a
+   * while.
    */
   private fail(queued: Queued, chars: ReadonlySet<string>): void {
     const { id } = queued.family;
@@ -504,16 +501,40 @@ export class GoogleSource implements FontSource {
     }
   }
 
-  /** Put one more face of a family's preview on the page. */
-  private show(id: string, { url, descriptors }: GoogleFace): void {
-    const preview = this.previews.get(id);
-    if (!preview) return;
+  /**
+   * Fetch faces of a family's preview and put them on the page, all
+   * or none.
+   *
+   * @returns Whether they could be had.
+   */
+  private async show(id: string, faces: GoogleFace[]): Promise<boolean> {
+    const added = await Promise.allSettled(
+      faces.map(({ url, descriptors }) =>
+        fetchFace(previewFamily(id), url, descriptors),
+      ),
+    );
 
-    preview.faces.push(lazyFace(previewFamily(id), url, descriptors));
+    const loaded = added.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : [],
+    );
+    const complete = loaded.length > 0 && loaded.length === faces.length;
+
+    // Released while they came in, a preview wants none of them
+    const preview = this.previews.get(id);
+
+    if (!complete || !preview) {
+      removeFaces(loaded);
+
+      return complete;
+    }
+
+    preview.faces.push(...loaded);
 
     this.web.memory.previews.put(id, preview.faces.length, () =>
       this.forget(id),
     );
+
+    return true;
   }
 
   /** Take a family's preview off the page. */
