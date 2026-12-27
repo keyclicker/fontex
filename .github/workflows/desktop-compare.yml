@@ -1,0 +1,155 @@
+# Temporary: builds both desktop apps and measures them on macOS and
+# Windows. Removed before this branch is reviewed.
+name: Desktop comparison
+
+on:
+  push:
+    branches: [agents/tauri-shell]
+    paths: [bench/RUN]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-compare
+  cancel-in-progress: true
+
+env:
+  BENCH: ${{ github.workspace }}/tauri/bench
+  BENCH_OUT: ${{ github.workspace }}/out/results.jsonl
+  BENCH_SHOTS: ${{ github.workspace }}/out/shots
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  measure:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+
+    steps:
+      - name: Files as they are in git, on Windows too
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@v4
+        with: { path: tauri }
+
+      # The Electron app of `agents/electron-shell`, at a fixed commit
+      - uses: actions/checkout@v4
+        with: { path: electron, ref: c7a9e28a25d366255cf5b15b3f764cac4c8cb775 }
+
+      # `Tooltip.svelte` and `tooltip.svelte.ts` clash on a Mac
+      - name: What stops the Electron app's build on a Mac
+        run: |
+          mkdir -p out/shots out/apps
+          mv electron/src/ui/tooltip.svelte.ts electron/src/ui/tips.svelte.ts
+          grep -rl '/tooltip\.svelte"' electron/src |
+            xargs perl -pi -e 's#/tooltip\.svelte"#/tips.svelte"#'
+
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+
+      - name: Toolchain
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+          version=$(grep -A1 'name = "wasm-bindgen"' tauri/core/Cargo.lock | sed -n 's/version = "\(.*\)"/\1/p')
+          case "$RUNNER_OS" in
+            macOS) host=aarch64-apple-darwin ;;
+            Windows) host=x86_64-pc-windows-msvc ;;
+          esac
+          name=wasm-bindgen-$version-$host
+          curl -sSfL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$version/$name.tar.gz" | tar xz
+          echo "$PWD/$name" >> "$GITHUB_PATH"
+          (cd tauri && npm ci) ; (cd electron && npm ci)
+
+      - name: The apps as they ship
+        run: |
+          (cd tauri && npx tauri build --bundles ${{ runner.os == 'macOS' && 'app,dmg' || 'nsis' }})
+          (cd electron && npm run package:desktop)
+
+      - name: Sizes
+        run: |
+          size() { du -sk "$1" | awk -v n="$2" '{printf "{\"name\":\"size\",\"what\":\"%s\",\"kib\":%d}\n", n, $1}'; }
+          file() { wc -c < "$1" | awk -v n="$2" '{printf "{\"name\":\"size\",\"what\":\"%s\",\"bytes\":%d}\n", n, $1}'; }
+          T=tauri/src-tauri/target/release; E=electron/desktop/release
+          {
+            if [ "$RUNNER_OS" = macOS ]; then
+              file $T/bundle/dmg/*.dmg tauri-dmg
+              size $T/bundle/macos/Fontex.app tauri-app
+              file $E/*.dmg electron-dmg
+              file $E/*.zip electron-zip
+              size $E/mac-arm64/Fontex.app electron-app
+            else
+              file $T/bundle/nsis/*.exe tauri-setup
+              file $T/fontex.exe tauri-exe
+              file $E/*.exe electron-setup
+              size $E/win-unpacked electron-app
+            fi
+          } | tee out/sizes.jsonl
+          if [ "$RUNNER_OS" = macOS ]; then
+            codesign -dv $T/bundle/macos/Fontex.app $E/mac-arm64/Fontex.app 2>&1 | grep -E 'Executable|Signature|flags' || true
+            ditto -c -k --keepParent $T/bundle/macos/Fontex.app out/apps/Fontex-Tauri-macos-arm64.zip
+            ditto -c -k --keepParent $E/mac-arm64/Fontex.app out/apps/Fontex-Electron-macos-arm64.zip
+            cp $T/bundle/dmg/*.dmg out/apps/Fontex-Tauri-macos-arm64.dmg
+            cp $E/*.dmg out/apps/Fontex-Electron-macos-arm64.dmg
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "apps-${{ matrix.os }}", path: out/apps, if-no-files-found: ignore }
+
+      - name: The same apps with the benchmark in their UI
+        run: |
+          mkdir -p fonts
+          base=https://raw.githubusercontent.com/google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl
+          curl -sSfL "$base/inter/Inter%5Bopsz,wght%5D.ttf" -o fonts/Inter.ttf
+          curl -sSfL "$base/roboto/Roboto%5Bwdth,wght%5D.ttf" -o fonts/Roboto.ttf
+          curl -sSfL "$base/ebgaramond/EBGaramond%5Bwght%5D.ttf" -o fonts/EBGaramond.ttf
+          curl -sSfL "$base/notosanssc/NotoSansSC%5Bwght%5D.ttf" -o fonts/NotoSansSC.ttf
+          for app in tauri electron; do sh tauri/bench/inject.sh $app tauri/bench; cp -r fonts $app/public/; done
+          (cd tauri && npx tauri build ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }})
+          (cd electron && npm run build:desktop && npx electron-builder --config desktop/builder.yml --publish never --dir)
+
+      - name: Measure
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            sw_vers; system_profiler SPHardwareDataType SPDisplaysDataType | grep -vi -E 'serial|uuid|udid'
+            T=$PWD/tauri/src-tauri/target/release/bundle/macos/Fontex.app/Contents/MacOS/fontex
+            [ -x "$T" ] || T=$(ls -d $PWD/tauri/src-tauri/target/release/bundle/macos/Fontex.app/Contents/MacOS/*)
+            E=$PWD/electron/desktop/release/mac-arm64/Fontex.app/Contents/MacOS/Fontex
+          else
+            powershell -NoProfile -Command "Get-CimInstance Win32_VideoController | Select Name,CurrentHorizontalResolution; (Get-CimInstance Win32_OperatingSystem).Caption"
+            T=$(cygpath -w $PWD/tauri/src-tauri/target/release/fontex.exe)
+            E=$(cygpath -w "$(ls $PWD/electron/desktop/release/win-unpacked/*.exe | grep -i fontex)")
+          fi
+
+          if [ "$RUNNER_OS" = macOS ]; then
+            swiftc "$BENCH/display.swift" -o display && ./display 1920 1080 || true
+          else
+            powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$BENCH/display.ps1")" || true
+          fi
+
+          bench() { for app in "tauri $T" "electron $E"; do node "$BENCH/run.mjs" ${app%% *} $1 $2 "${app#* }" || true; done; }
+
+          BENCH_MODE=render bench 0 0
+          if [ "$RUNNER_OS" = macOS ]; then BENCH_FACTOR=2 BENCH_MODE=render bench 0 0; fi
+          BENCH_MODE=tour bench 0 0
+          bench 1 3
+          bench 1 3
+          BENCH_REST=1 bench 1 3
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: "results-${{ matrix.os }}"
+          path: |
+            out/results.jsonl
+            out/sizes.jsonl
+            out/shots
