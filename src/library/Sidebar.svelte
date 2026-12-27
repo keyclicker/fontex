@@ -3,7 +3,7 @@
 The Library sidebar: how the list draws its fonts on top, then
 everything that narrows it, and it all combines: the sources, the
 user's own groupings (by rating, and named lists, made, renamed and
-deleted here), and what the fonts are: category, styles, axes and
+deleted here), and what the fonts are: class, styles, axes and
 scripts. Last, what the font cache holds. The search is above the
 list.
 
@@ -12,7 +12,6 @@ are.
 -->
 <script lang="ts">
   import {
-    CATEGORIES,
     type FilterId,
     type Filters,
     type Rating,
@@ -52,7 +51,7 @@ are.
   import {
     AXIS_LABELS,
     axisLabel,
-    CATEGORY_LABELS,
+    CLASS_GROUPS,
     type LibraryStore,
     RATING_SIGNS,
     type RatingRule,
@@ -73,12 +72,6 @@ are.
   }
 
   let { store, fonts }: Props = $props();
-
-  /** Open state and toggle of the section saved under `id`. */
-  const section = (id: string) => ({
-    open: !store.state.collapsed[id],
-    ontoggle: (open: boolean) => store.setCollapsed(id, !open),
-  });
 
   const filters = $derived(store.state.filters);
   const counts = $derived(store.facets.counts);
@@ -190,6 +183,12 @@ are.
     { value: "no", label: "No", hint: "Families without italics" },
   ];
 
+  const MONOSPACE: readonly Segment<Need>[] = [
+    { value: "any", label: "Any" },
+    { value: "yes", label: "Yes", hint: "Every character is one width" },
+    { value: "no", label: "No", hint: "Characters differ in width" },
+  ];
+
   /** Where a yes-or-no filter stands. */
   const need = (set: boolean | undefined): Need =>
     set === undefined ? "any" : set ? "yes" : "no";
@@ -235,6 +234,30 @@ are.
   }
 
   // -------------------------------------------------------------------
+  // Classes
+  // -------------------------------------------------------------------
+
+  /** The chips of each group: its classes, then the fonts without. */
+  const classGroups = $derived(
+    CLASS_GROUPS.map(({ label, has, rest }) => {
+      const classes = fonts.classes
+        .filter(({ branch }) => has(branch))
+        .map(({ id, name, definition }) => ({
+          value: id,
+          label: name,
+          hint: definition,
+        }));
+
+      const chips: Chip<string>[] = [...classes, ...rest].map((choice) => ({
+        ...choice,
+        count: count("classes", choice.value),
+      }));
+
+      return { label, chips };
+    }),
+  );
+
+  // -------------------------------------------------------------------
   // Axes and scripts
   // -------------------------------------------------------------------
 
@@ -265,17 +288,9 @@ are.
     })),
   );
 
-  const categoryChips = $derived<Chip<(typeof CATEGORIES)[number]>[]>(
-    CATEGORIES.map((category) => ({
-      value: category,
-      label: CATEGORY_LABELS[category],
-      count: count("categories", category),
-    })),
-  );
-
   /**
    * Families a set filter leaves out only because their source
-   * doesn't say: system fonts have no category, for one.
+   * doesn't say: system fonts list no scripts, for one.
    */
   const unknown = (...ids: FilterId[]): number =>
     ids
@@ -350,7 +365,7 @@ are.
   </div>
 {/snippet}
 
-<PanelSection title="Sources" {...section("sources")}>
+<PanelSection title="Sources" {...store.section("sources")}>
   <div class="nav">
     <NavItem
       icon={IconAllFonts}
@@ -390,7 +405,7 @@ are.
 <PanelSection
   title="Rating"
   summary={sectionSummary("rating")}
-  {...section("rating")}
+  {...store.section("rating")}
 >
   {#snippet actions()}
     <IconButton
@@ -415,7 +430,7 @@ are.
   </div>
 </PanelSection>
 
-<PanelSection title="Lists" {...section("lists")}>
+<PanelSection title="Lists" {...store.section("lists")}>
   {#snippet actions()}
     <IconButton
       icon={IconAdd}
@@ -474,77 +489,94 @@ are.
 <PanelSection
   title="Preview"
   summary={previewSummary}
-  {...section("preview")}
+  {...store.section("preview")}
 >
   <Preview {store} />
 </PanelSection>
 
 <PanelSection
-  title="Category"
-  summary={sectionSummary("categories")}
-  {...section("categories")}
+  title="Class"
+  summary={store.summarize("classes")}
+  {...store.section("classes")}
 >
-  <Chips
-    label="Category"
-    chips={categoryChips}
-    value={filters.categories ?? []}
-    onchange={(categories) => store.setFilter("categories", categories)}
-  />
+  {#each classGroups as { label, chips } (label)}
+    <div class="group">
+      <span class="caption">{label}</span>
+
+      <!-- Every group holds the whole pick, and changes its own part -->
+      <Chips
+        label="{label} classes"
+        {chips}
+        value={filters.classes ?? []}
+        onchange={(classes) => store.setFilter("classes", classes)}
+      />
+    </div>
+  {/each}
 </PanelSection>
 
 <PanelSection
   title="Styles"
-  summary={sectionSummary("variable", "italic", "weights")}
-  {...section("styles")}
+  summary={sectionSummary("variable", "italic", "monospace", "weights")}
+  {...store.section("styles")}
 >
   <!-- One grid: every style filter is a caption and its control -->
-  <div class="needs">
-    <span class="caption">Variable</span>
-    <Segmented
-      label="Variable"
-      segments={VARIABLE}
-      value={need(filters.variable)}
-      onchange={(value) => store.setFilter("variable", needed(value))}
-    />
+  <div class="styles">
+    <div class="needs">
+      <span class="caption">Variable</span>
+      <Segmented
+        label="Variable"
+        segments={VARIABLE}
+        value={need(filters.variable)}
+        onchange={(value) => store.setFilter("variable", needed(value))}
+      />
 
-    <span class="caption">Italics</span>
-    <Segmented
-      label="Italics"
-      segments={ITALICS}
-      value={need(filters.italic)}
-      onchange={(value) => store.setFilter("italic", needed(value))}
-    />
+      <span class="caption">Italics</span>
+      <Segmented
+        label="Italics"
+        segments={ITALICS}
+        value={need(filters.italic)}
+        onchange={(value) => store.setFilter("italic", needed(value))}
+      />
 
-    <span class="caption">Lightest</span>
-    <Select
-      label="Lightest weight, at least as light as"
-      choices={LIGHTEST}
-      value={String(filters.weights?.lightest ?? ANY)}
-      onchange={(value) => setWeight("lightest", value)}
-    />
+      <span class="caption">Monospace</span>
+      <Segmented
+        label="Monospace"
+        segments={MONOSPACE}
+        value={need(filters.monospace)}
+        onchange={(value) => store.setFilter("monospace", needed(value))}
+      />
 
-    <span class="caption">Boldest</span>
-    <Select
-      label="Boldest weight, at least as bold as"
-      choices={BOLDEST}
-      value={String(filters.weights?.boldest ?? ANY)}
-      onchange={(value) => setWeight("boldest", value)}
-    />
+      <span class="caption">Lightest</span>
+      <Select
+        label="Lightest weight, at least as light as"
+        choices={LIGHTEST}
+        value={String(filters.weights?.lightest ?? ANY)}
+        onchange={(value) => setWeight("lightest", value)}
+      />
 
-    <span class="caption">Weights</span>
-    <Select
-      label="Number of weights"
-      choices={AT_LEAST}
-      value={String(filters.weights?.count ?? ANY)}
-      onchange={(value) => setWeight("count", value)}
-    />
+      <span class="caption">Boldest</span>
+      <Select
+        label="Boldest weight, at least as bold as"
+        choices={BOLDEST}
+        value={String(filters.weights?.boldest ?? ANY)}
+        onchange={(value) => setWeight("boldest", value)}
+      />
+
+      <span class="caption">Weights</span>
+      <Select
+        label="Number of weights"
+        choices={AT_LEAST}
+        value={String(filters.weights?.count ?? ANY)}
+        onchange={(value) => setWeight("count", value)}
+      />
+    </div>
   </div>
 </PanelSection>
 
 <PanelSection
   title="Axes"
   summary={sectionSummary("axes")}
-  {...section("axes")}
+  {...store.section("axes")}
 >
   <Chips
     label="Variation axes"
@@ -558,7 +590,7 @@ are.
 <PanelSection
   title="Scripts"
   summary={sectionSummary("scripts")}
-  {...section("scripts")}
+  {...store.section("scripts")}
 >
   <Chips
     label="Scripts"
@@ -569,7 +601,7 @@ are.
   />
 </PanelSection>
 
-<PanelSection title="Storage" {...section("storage")}>
+<PanelSection title="Storage" {...store.section("storage")}>
   <Storage {fonts} />
 </PanelSection>
 
@@ -624,11 +656,28 @@ are.
     flex: none;
   }
 
+  .group {
+    display: grid;
+    gap: var(--space-xs);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .needs {
     display: grid;
     align-items: center;
     gap: var(--space-xs) var(--space-md);
     grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  /* Too narrow for both: each caption goes over its control */
+  .styles {
+    container-type: inline-size;
+  }
+
+  @container (width < 182px) {
+    .needs {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   .caption {

@@ -56,6 +56,7 @@ describe("openCatalog, offline", () => {
       userData: fakeDocument(),
       systemListing: fakeDocument(),
       fonts: new FakeCacheStorage(),
+      notes: new FakeCacheStorage(),
     };
 
     return async () => {

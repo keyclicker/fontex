@@ -1,8 +1,8 @@
 <!--
 @component
-The Library detail pane: one family up close. A specimen, what is
-known about it, the user's rating, note and lists, its layer slots,
-and the way into Font.
+The Library detail pane: one family up close. A specimen, where it
+comes from and what is like it, what is known about it, the user's
+rating, note and lists, its layer slots, and the way into Font.
 -->
 <script lang="ts">
   import { drawnStyle, type Family, styleName } from "../catalog";
@@ -22,6 +22,7 @@ and the way into Font.
     nearestNote,
   } from "./library.svelte";
   import ListChecks from "./ListChecks.svelte";
+  import NoteSections from "./NoteSections.svelte";
 
   interface Props {
     store: LibraryStore;
@@ -33,11 +34,19 @@ and the way into Font.
 
   let { store, fonts, family, onopen }: Props = $props();
 
-  /** Open state and toggle of the section saved under `id`. */
-  const section = (id: string) => ({
-    open: !store.state.collapsed[id],
-    ontoggle: (open: boolean) => store.setCollapsed(id, !open),
-  });
+  // -------------------------------------------------------------------
+  // Class and note
+  // -------------------------------------------------------------------
+
+  const fontClass = $derived(fonts.classOf(family));
+
+  /** The class with its finer style, e.g. `Slab serif · Typewriter`. */
+  const className = $derived(
+    [fontClass?.name, fonts.subStyleOf(family)].filter(Boolean).join(" · "),
+  );
+
+  /** What fontex-db says of the family, where someone wrote it up. */
+  const note = $derived(fonts.dbNote(family));
 
   // -------------------------------------------------------------------
   // Specimen
@@ -107,7 +116,11 @@ and the way into Font.
 
   <div class="tags">
     <Tag>{fonts.sourceLabel(family)}</Tag>
-    {#if family.category}<Tag>{CATEGORY_LABELS[family.category]}</Tag>{/if}
+    {#if fontClass}
+      <Tag hint={fontClass.definition}>{className}</Tag>
+    {:else if family.category}
+      <Tag>{CATEGORY_LABELS[family.category]}</Tag>
+    {/if}
     {#if family.axes?.length}<Tag tone="accent">Variable</Tag>{/if}
   </div>
 
@@ -128,7 +141,7 @@ and the way into Font.
 <PanelSection
   title="Specimen"
   summary={nearest?.label ?? styleName(drawnStyle(family, style))}
-  {...section("specimen")}
+  {...store.section("specimen")}
 >
   <div class="specimen">
     <FontSample
@@ -154,7 +167,14 @@ and the way into Font.
   {#if nearest}<p class="nearest">{nearest.hint}.</p>{/if}
 </PanelSection>
 
-<PanelSection title="About" {...section("about")}>
+{#if note}
+  <!-- Anew for each family: what was fetched for one is not another's -->
+  {#key family.id}
+    <NoteSections {store} {fonts} {family} {note} />
+  {/key}
+{/if}
+
+<PanelSection title="About" {...store.section("about")}>
   <dl class="facts">
     {#each facts as [label, value] (label)}
       <dt>{label}</dt>
@@ -163,7 +183,7 @@ and the way into Font.
   </dl>
 </PanelSection>
 
-<PanelSection title="Note" {...section("note")}>
+<PanelSection title="Note" {...store.section("note")}>
   <TextArea
     label="Note"
     placeholder="What you think of it, where it would fit…"
@@ -173,7 +193,7 @@ and the way into Font.
   />
 </PanelSection>
 
-<PanelSection title="Lists" {...section("font-lists")}>
+<PanelSection title="Lists" {...store.section("font-lists")}>
   <ListChecks {fonts} {family} anchor={ANCHOR.lists} />
 </PanelSection>
 

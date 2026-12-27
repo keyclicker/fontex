@@ -20,6 +20,9 @@ reader compiled to WebAssembly. Overview: `README.md`.
   `InspectStore` do.
 - After editing `src/catalog/registry-fonts.ts`:
   `npm run check:registry`.
+- `src/catalog/fontex-db.json` is written by `npm run sync:db`, at a
+  pinned commit of fontex-db. Correct a class or a note there, never
+  here.
 - `src/inspect/unicode-blocks.json` is written by
   `npm run sync:unicode`: run it after a new Unicode version.
 - `src/shell/wordmark.json`, the logo's outlines, is written by

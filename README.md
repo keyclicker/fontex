@@ -73,9 +73,12 @@ and settings stay in place.
 
 ## Explore the library
 
-Each family draws its own preview. Type a sample, filter for variable
-fonts and save your favorites to a list. Press <kbd>Z</kbd> on one
-family and <kbd>X</kbd> on another, then <kbd>E</kbd> to compare them.
+Each family draws its own preview. Type a sample, filter by class or for
+variable fonts, and save your favorites to a list. Press <kbd>Z</kbd> on
+one family and <kbd>X</kbd> on another, then <kbd>E</kbd> to compare them.
+
+For the most used families, the detail pane tells what a font is based
+on, which fonts are similar, and what to use it for.
 
 ## Shortcuts
 
@@ -208,6 +211,8 @@ font reader works, [known gaps](docs/reference.md#known-gaps) and
 [AGPL-3.0-only][license]. The UI uses Geist and Geist Mono. The wordmark uses
 Jost by Owen Earl. All three fonts use the SIL Open Font License 1.1.
 The icons come from [Lucide](https://lucide.dev) under the ISC license.
+Font classes and descriptions come from
+[fontex-db](https://github.com/keyclicker/fontex-db) under CC0 1.0.
 
 [license]: LICENSE
 

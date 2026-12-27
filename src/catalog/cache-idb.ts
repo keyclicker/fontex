@@ -2,7 +2,8 @@
 
 import type { CachedFamily, FontCacheStorage } from "./cache";
 
-const DATABASE = "fontex-fonts";
+/** The database of the font files. */
+const FONTS = "fontex-fonts";
 const DATABASE_VERSION = 1;
 
 // Records by family id; files by `[family id, URL]`
@@ -17,6 +18,11 @@ const FILES = "files";
  */
 export class IdbFontCacheStorage implements FontCacheStorage {
   private database: Promise<IDBDatabase> | undefined;
+
+  /**
+   * @param name - Of the database: each cache has one of its own.
+   */
+  constructor(private readonly name = FONTS) {}
 
   async list(): Promise<CachedFamily[]> {
     const { stores } = await this.begin("readonly");
@@ -61,7 +67,7 @@ export class IdbFontCacheStorage implements FontCacheStorage {
     stores: Record<string, IDBObjectStore>;
     done: Promise<void>;
   }> {
-    this.database ??= open();
+    this.database ??= open(this.name);
 
     const transaction = (await this.database).transaction(
       [FAMILIES, FILES],
@@ -84,8 +90,8 @@ export class IdbFontCacheStorage implements FontCacheStorage {
 }
 
 /** Open the database, creating its stores the first time. */
-async function open(): Promise<IDBDatabase> {
-  const request = indexedDB.open(DATABASE, DATABASE_VERSION);
+async function open(name: string): Promise<IDBDatabase> {
+  const request = indexedDB.open(name, DATABASE_VERSION);
 
   request.onupgradeneeded = () => {
     request.result.createObjectStore(FAMILIES, { keyPath: "id" });

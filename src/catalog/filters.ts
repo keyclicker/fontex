@@ -35,8 +35,12 @@ export interface Filters {
   /** Source ids to keep, e.g. `["google", "system"]`. */
   sources?: string[];
 
-  /** Any of these design classes. */
-  categories?: Category[];
+  /**
+   * Any of these classes of fontex-db, by id. A value of
+   * {@link UNCLASSED}, or {@link UNKNOWN} past those, stands for
+   * families without one.
+   */
+  classes?: string[];
 
   /**
    * `true`: families with at least one variation axis. `false`:
@@ -46,6 +50,9 @@ export interface Filters {
 
   /** `true`: families with italics. `false`: without. */
   italic?: boolean;
+
+  /** `true`: families whose characters are all one width. */
+  monospace?: boolean;
 
   weights?: WeightNeed;
 
@@ -67,9 +74,10 @@ export type FilterId = keyof Filters;
 
 export const FILTER_IDS = [
   "sources",
-  "categories",
+  "classes",
   "variable",
   "italic",
+  "monospace",
   "weights",
   "axes",
   "scripts",
@@ -79,17 +87,29 @@ export const FILTER_IDS = [
 
 /**
  * A family counts under this value of a filter when its source
- * doesn't say: system fonts have no category, for one. Such a family
- * fails the filter whenever it is set.
+ * doesn't say: system fonts list no scripts, for one. Such a family
+ * fails the filter whenever it is set. Classes are the exception: there
+ * it is a choice like the others, so that no family is out of reach.
  */
 export const UNKNOWN = "?";
+
+/**
+ * What families without a class are filed under in the class filter:
+ * their category, where that narrows anything. It is no class, and
+ * never the id of one.
+ */
+export const UNCLASSED = {
+  serif: "?serif",
+  sans: "?sans",
+  display: "?display",
+} as const satisfies Partial<Record<Category, string>>;
 
 /**
  * How many families each value of each filter would show, the other
  * filters as they are.
  *
  * @example
- * facets.counts.categories.get("serif"); // serifs among the rest
+ * facets.counts.classes.get("didone"); // didones among the rest
  * facets.counts.scripts.get(UNKNOWN); // families that list no scripts
  */
 export interface Facets {
@@ -139,6 +159,30 @@ export function scriptsOf(family: Family): string[] | undefined {
   return family.subsets?.filter((subset) => !subset.endsWith("-ext"));
 }
 
+/**
+ * The one choice of the class filter a family is under: its class, or
+ * what {@link UNCLASSED} has for its category. A symbol font's category
+ * says nothing about it: those are {@link UNKNOWN}, like the rest.
+ */
+function classChoice(family: Family): string {
+  const { category, symbols } = family;
+
+  if (family.class) return family.class;
+  if (!category || symbols) return UNKNOWN;
+
+  const filed: Partial<Record<Category, string>> = UNCLASSED;
+
+  return filed[category] ?? UNKNOWN;
+}
+
+/**
+ * Whether a family is monospaced: as fontex-db measured it, else by
+ * its category. `undefined` when neither says.
+ */
+function isMonospace({ monospaced, category }: Family): boolean | undefined {
+  return monospaced ?? (category ? category === "mono" : undefined);
+}
+
 /** The variation axes of a family that vary; `undefined` if unknown. */
 function axisTags(family: Family): string[] | undefined {
   return family.axes
@@ -177,8 +221,8 @@ export function filterTests(
   filters: Filters,
   user: UserFacts,
 ): Record<FilterId, FilterTest> {
-  const { sources, categories, variable, italic, weights } = filters;
-  const { axes, scripts, rating, list } = filters;
+  const { sources, classes, variable, italic, weights } = filters;
+  const { monospace, axes, scripts, rating, list } = filters;
 
   /** Families with no data for a filter count under {@link UNKNOWN}. */
   const known = <T>(
@@ -196,11 +240,10 @@ export function filterTests(
       values: (family) => [family.source],
     },
 
-    categories: {
-      active: !!categories?.length,
-      passes: (family) =>
-        !!family.category && categories!.includes(family.category),
-      values: (family) => known(family.category, (category) => [category]),
+    classes: {
+      active: !!classes?.length,
+      passes: (family) => classes!.includes(classChoice(family)),
+      values: (family) => [classChoice(family)],
     },
 
     variable: {
@@ -219,6 +262,15 @@ export function filterTests(
         hasStyles(family)
           ? [family.italics.length ? "italic" : "upright"]
           : [UNKNOWN],
+    },
+
+    monospace: {
+      active: monospace !== undefined,
+      passes: (family) => isMonospace(family) === monospace,
+      values: (family) =>
+        known(isMonospace(family), (mono) => [
+          mono ? "monospace" : "proportional",
+        ]),
     },
 
     weights: {

@@ -30,6 +30,7 @@
 import { FontCache, type FontCacheStorage } from "./cache";
 import { IdbFontCacheStorage } from "./cache-idb";
 import { Catalog } from "./catalog";
+import { FontDb } from "./db";
 import { GoogleSource } from "./google";
 import { FontMemory } from "./memory";
 import { RegistrySource } from "./registry";
@@ -54,6 +55,7 @@ export {
   type FilterId,
   type Filters,
   scriptsOf,
+  UNCLASSED,
   UNKNOWN,
   type WeightNeed,
   weightRange,
@@ -68,6 +70,17 @@ export {
   mergeInfo,
 } from "./info";
 export { Catalog, type Query } from "./catalog";
+export {
+  type Ancestor,
+  type Comparison,
+  type DbFacts,
+  type DbNote,
+  type DbText,
+  type FontClass,
+  FontDb,
+  TREE_DEPTH,
+  type Typeface,
+} from "./db";
 export { GoogleSource } from "./google";
 export {
   addMarks,
@@ -144,7 +157,13 @@ export interface CatalogStorage {
 
   /** Font files. */
   fonts: FontCacheStorage;
+
+  /** The notes of fontex-db that were read. */
+  notes: FontCacheStorage;
 }
+
+// Room for thousands of notes, a couple of kilobytes each
+const NOTES_BUDGET = 8 * 1024 * 1024;
 
 /** The browser's storage: `localStorage`, and IndexedDB for files. */
 function browserStorage(): CatalogStorage {
@@ -152,6 +171,7 @@ function browserStorage(): CatalogStorage {
     userData: new LocalDocumentStorage(USER_DATA_KEY),
     systemListing: new LocalDocumentStorage(SYSTEM_LISTING_KEY),
     fonts: new IdbFontCacheStorage(),
+    notes: new IdbFontCacheStorage("fontex-notes"),
   };
 }
 
@@ -164,7 +184,10 @@ function browserStorage(): CatalogStorage {
 export async function openCatalog(
   storage: CatalogStorage = browserStorage(),
 ): Promise<OpenCatalog> {
-  const userData = await UserData.open(storage.userData);
+  const [userData, db] = await Promise.all([
+    UserData.open(storage.userData),
+    FontDb.open(new FontCache(storage.notes, { budget: NOTES_BUDGET })),
+  ]);
   const memory = new FontMemory();
 
   // Not waited for: it opens its storage while the rest starts up
@@ -185,6 +208,7 @@ export async function openCatalog(
       user,
     ],
     userData,
+    db,
   );
 
   keepOffline(userData, catalog, cache);

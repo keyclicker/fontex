@@ -26,6 +26,7 @@ npm test                # catalog, stores, keymap and font reader tests
 npm run build:core      # the font core: Rust to WebAssembly
 npm run test:core       # the font core's own tests (cargo test)
 npm run sync:google     # refresh the Google Fonts snapshot
+npm run sync:db         # refresh the fontex-db snapshot
 npm run sync:keys       # rewrite the shortcut tables in README.md
 npm run sync:unicode    # refresh the Unicode block list
 npm run sync:wordmark   # redraw the wordmark from Jost (needs uv)
@@ -35,10 +36,10 @@ npm run check:registry  # fetch every registry font, check its axes
 
 Svelte 5, TypeScript, Vite; the font reader is Rust, compiled to
 WebAssembly. `dist/index.html` is the whole app: scripts, styles, the
-UI's own fonts, the font core and the Google Fonts listing are
-inlined. No font to explore is: every one comes from the catalog,
-fetched when a family is shown and stored once it is opened; see
-[Caching](#caching).
+UI's own fonts, the font core, the Google Fonts listing and the
+fontex-db snapshot are inlined. No font to explore is: every one comes
+from the catalog, fetched when a family is shown and stored once it is
+opened; see [Caching](#caching).
 
 `dev`, `check`, `build` and `test` build the font core first, so they
 need Rust: see [Font core](#font-core).
@@ -82,6 +83,33 @@ UI reaches a font.
   dropped. An entry for a family no source lists, such as a dropped
   file's, stays in it unseen.
 
+## Classes and notes
+
+What a family is beyond its files comes from
+[fontex-db](https://github.com/keyclicker/fontex-db): its class, what
+it is based on or inspired by, what is similar, and a note written by
+a model. `src/catalog/db.ts` reads it.
+
+- **Snapshot**: `npm run sync:db` rewrites `fontex-db.json` from the
+  newest commit of the database, or from the one given:
+  `npm run sync:db -- <commit>`. It holds every class, and of each
+  note its first line, its label, the family tree with the page behind
+  each link, and the names of similar families: about 250 bytes a
+  note, 75 gzipped.
+- **On demand**: the text of a note is fetched from jsDelivr once the
+  detail pane rests on its family, at the snapshot's own commit, and
+  stored in IndexedDB, `fontex-notes`, through a second `FontCache`.
+  Offline, a note never read says so and can be asked for again; the
+  tree and the names show anyway.
+- **Matching**: a family gets the record of its name, whatever source
+  lists it; a curated family that replaces a Google one takes that
+  one's. The catalog sets `Family.record` and the facts that come
+  with it: its class, whether it is monospaced or a symbol font.
+- **Family tree**: goes up four steps. A typeface reached twice is
+  explained once, where it stands closest, and nothing leads back to
+  where it started. One the catalog has is drawn in its own font and
+  opens on a click; any other is a name and a year.
+
 ## Real fonts only
 
 Text set in a family's font is drawn in that font or not at all: no
@@ -110,7 +138,7 @@ mechanism, in `src/catalog/marks.ts`.
 
 ## Caching
 
-Three things are held on to, each with its own bound. `src/catalog/`
+Four things are held on to, each with its own bound. `src/catalog/`
 has them: `memory.ts`, `cache.ts`, `system.ts`, and the one policy
 they share in `eviction.ts`.
 
@@ -119,6 +147,7 @@ they share in `eviction.ts`.
 | Loaded fonts | The page, as `FontFace`s  | 8 MB, and 400 preview faces |
 | Font files   | IndexedDB, `fontex-fonts` | 100 MB, kept fonts aside    |
 | System fonts | `localStorage`            | One record per family       |
+| Notes        | IndexedDB, `fontex-notes` | 8 MB: thousands of them     |
 
 - **In use is never released.** A view claims the families it shows:
   the layers in every mode, every row and the detail pane in the
@@ -140,9 +169,9 @@ they share in `eviction.ts`.
   read when it loads, which also notices one swapped under the same
   names.
 - **Storage**, at the foot of the Library sidebar, shows what is
-  stored and clears it: `Clear other` drops what isn't kept,
-  `Clear all` the kept files and the system listing too. Ratings,
-  notes and lists stay either way.
+  stored and clears it: `Clear other` drops what isn't kept, the
+  fontex-db notes among it, `Clear all` the kept files and the system
+  listing too. Ratings, lists and your own notes stay either way.
 - **Behind interfaces**: `FontCacheStorage` and `DocumentStorage`, so
   the desktop app can keep both on disk. No service worker: the app
   runs from one file.
@@ -243,22 +272,29 @@ selected font.
   `=`) and upright or italic (`I`). An empty preview text shows each
   family's name. Then sources with their state, `Rating` (`5 stars`,
   `4 and up`, `3 and up`, `2 and down`, `Unrated`), named lists, and
-  what the fonts are: `Category`,
-  `Styles` (variable or static, italics, the lightest and boldest
-  weight, how many weights), `Axes` and `Scripts`. `Storage` is last.
+  what the fonts are: `Class`,
+  `Styles` (variable or static, italics, monospace, the lightest and
+  boldest weight, how many weights), `Axes` and `Scripts`. `Storage` is last.
   Lists are made, renamed and deleted there.
 - **Filters combine**: a source, a rating, a list and the rest all
   apply at once. Click a source, rating or list again to drop it.
-  Categories add up (serif or sans); axes and scripts all have to be
+  Classes add up (garalde or didone); axes and scripts all have to be
   there. A variable family has every weight of its `wght` range and
   counts its hundreds as weights.
 - **Counts**: each choice shows how many fonts it would show, the
   other filters as they are; one pass over the catalog per change.
-- **Unknown data**: only Google Fonts lists scripts, system and own
-  fonts have no category, an unreadable system font has no axes, an
-  own font file lists no styles. Such a family drops out while that
-  filter is set, never in by guess; the section header says how many
-  it left out.
+- **Class**: the classes of fontex-db under `Serif`, `Sans` and
+  `Other`. A family without one is under what its source calls it,
+  `Other serif`, `Other sans` or `Display`, and else, like every
+  symbol font, under `Unclassified`: each family has one place, and
+  none is out of reach. Those four are no classes: the detail pane
+  tags such a font with its category.
+- **Monospace**: what fontex-db measured, where it knows the family,
+  else its category. It combines with every class.
+- **Unknown data**: only Google Fonts lists scripts, an unreadable
+  system font has no axes, an own font file lists no styles. Such a
+  family drops out while that filter is set, never in by guess; the
+  section header says how many it left out.
 - **Preview style**: rows and the specimen draw the weight and
   italic chosen. A family without them draws its nearest real style,
   never a faked one, and names it on its caption, e.g. `≈ Semibold`.
@@ -284,8 +320,9 @@ selected font.
   selected family. One or two stars dim the row. When a rating takes
   the selected family out of the list, as in `Unrated`, the selection
   moves to the row that took its place.
-- **Detail pane**: the rating, layer slots, specimen, facts, the
-  note, list membership, and `Open in Font`, like `Enter`. It is the
+- **Detail pane**: the rating, class, layer slots, specimen, family
+  tree, similar families, description, facts, your own note, list
+  membership, and `Open in Font`, like `Enter`. It is the
   Library's inspector; see [Shell](#shell).
 
 ## Font, Compare and Characters

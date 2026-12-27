@@ -3,11 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   Catalog,
   type Family,
+  FontDb,
   type Query,
   type Rating,
+  UNCLASSED,
+  UNKNOWN,
   UserData,
 } from "../../src/catalog";
-import { FakeSource, family } from "./fixtures";
+import { dbSnapshot, FakeSource, family } from "./fixtures";
 
 const WGHT = { tag: "wght", min: 100, default: 400, max: 900 };
 
@@ -22,6 +25,17 @@ const GOOGLE = [
   family("google", "Caacupé One", { category: "display", popularity: 900 }),
   family("google", "IBM Plex Mono", { category: "mono", popularity: 40 }),
 ];
+
+// Roboto Mono and Lato are classed, Caacupé One is still open
+const DB = new FontDb(
+  dbSnapshot([
+    { n: "Inter", c: "neo-grotesque" },
+    { n: "Roboto Mono", c: "neo-grotesque" },
+    { n: "Lato", c: "humanist-sans" },
+    { n: "Caacupé One" },
+    { n: "Ubuntu", c: "humanist-sans" },
+  ]),
+);
 
 const REGISTRY = [
   family("registry", "Inter", {
@@ -49,6 +63,7 @@ async function buildCatalog(userData?: UserData): Promise<Catalog> {
       new FakeSource("system", SYSTEM),
     ],
     userData,
+    DB,
   );
   await catalog.refresh();
 
@@ -174,7 +189,7 @@ describe("search", () => {
     );
   });
 
-  it("filters by source and category", async () => {
+  it("filters by source and class", async () => {
     const catalog = await buildCatalog();
 
     expect(ids(catalog.search({ sources: ["system"] }))).toEqual([
@@ -182,8 +197,106 @@ describe("search", () => {
       "system:ubuntu",
     ]);
     expect(
-      ids(catalog.search({ sources: ["google"], categories: ["mono"] })),
-    ).toEqual(["google:ibm-plex-mono", "google:roboto-mono"]);
+      ids(catalog.search({ sources: ["google"], classes: ["humanist-sans"] })),
+    ).toEqual(["google:lato"]);
+  });
+
+  it("files families without a class by their category", async () => {
+    const catalog = new Catalog(
+      [
+        new FakeSource("google", [
+          family("google", "Lato", { category: "sans" }),
+          family("google", "Dosis", { category: "sans" }),
+          family("google", "Domine", { category: "serif" }),
+          family("google", "Lobster", { category: "display" }),
+          family("google", "Kalam", { category: "handwriting" }),
+          family("google", "Share Mono", { category: "mono" }),
+          family("google", "Noto Emoji", { category: "sans" }),
+        ]),
+        new FakeSource("system", [family("system", "Ubuntu")]),
+      ],
+      undefined,
+      new FontDb(
+        dbSnapshot([
+          { n: "Lato", c: "humanist-sans" },
+          { n: "Dosis" },
+          { n: "Noto Emoji", x: 1 },
+        ]),
+      ),
+    );
+    await catalog.refresh();
+
+    const under = (...classes: string[]): string[] =>
+      catalog.search({ classes }).map(({ name }) => name);
+
+    // Lato has a class: it is no "other" sans
+    expect(under(UNCLASSED.sans)).toEqual(["Dosis"]);
+    expect(under(UNCLASSED.serif)).toEqual(["Domine"]);
+    expect(under(UNCLASSED.display)).toEqual(["Lobster"]);
+
+    // The category of a symbol font says nothing about it
+    expect(under(UNKNOWN)).toEqual([
+      "Kalam",
+      "Noto Emoji",
+      "Share Mono",
+      "Ubuntu",
+    ]);
+
+    expect(under("humanist-sans", UNCLASSED.sans)).toEqual(["Dosis", "Lato"]);
+  });
+
+  it("puts every family under one choice of the class filter", async () => {
+    const catalog = await buildCatalog();
+    const { total, counts } = catalog.facets();
+
+    const counted = [...counts.classes.values()].reduce((a, b) => a + b);
+    expect(counted).toBe(total);
+
+    for (const [value, n] of counts.classes) {
+      expect(catalog.search({ classes: [value] }), value).toHaveLength(n);
+    }
+  });
+
+  it("asks the database what is monospaced, then the category", async () => {
+    const catalog = new Catalog(
+      [
+        new FakeSource("google", [
+          family("google", "Cascadia Code", { category: "sans" }),
+          family("google", "Monofett", { category: "mono" }),
+          family("google", "Lato", { category: "sans" }),
+        ]),
+        new FakeSource("registry", [
+          family("registry", "Monaspace Neon", { category: "mono" }),
+        ]),
+        new FakeSource("system", [family("system", "Ubuntu")]),
+      ],
+      undefined,
+      new FontDb(
+        dbSnapshot([
+          { n: "Cascadia Code", c: "humanist-sans", m: 1 },
+          { n: "Monofett" },
+        ]),
+      ),
+    );
+    await catalog.refresh();
+
+    const names = (monospace: boolean, more: Query = {}): string[] =>
+      catalog.search({ ...more, monospace }).map(({ name }) => name);
+
+    expect(names(true)).toEqual(["Cascadia Code", "Monaspace Neon"]);
+    expect(names(false)).toEqual(["Lato", "Monofett"]);
+
+    // With a class too
+    expect(names(true, { classes: ["humanist-sans"] })).toEqual([
+      "Cascadia Code",
+    ]);
+
+    // Nothing says it of Ubuntu: counted apart
+    expect(Object.fromEntries(catalog.facets().counts.monospace)).toEqual({
+      monospace: 2,
+      proportional: 2,
+      [UNKNOWN]: 1,
+    });
   });
 
   it("filters variable and static, leaving unknown axes out", async () => {
@@ -204,12 +317,15 @@ describe("search", () => {
 
   it("sorts by popularity, unranked families last", async () => {
     const catalog = await buildCatalog();
-    const found = catalog.search({ sort: "popularity", categories: ["mono"] });
+    const found = ids(catalog.search({ sort: "popularity" }));
 
-    expect(ids(found)).toEqual([
+    expect(found.slice(2)).toEqual([
       "google:roboto-mono",
       "google:ibm-plex-mono",
+      "google:caacupe-one",
       "registry:monaspace-neon",
+      "system:noto-sans-cjk-jp",
+      "system:ubuntu",
     ]);
   });
 
@@ -221,8 +337,8 @@ describe("search", () => {
     expect(catalog.get("registry:inter")!.popularity).toBe(google.popularity);
 
     // So the registry's Inter is not left behind the ranked ones
-    const sans = catalog.search({ sort: "popularity", categories: ["sans"] });
-    expect(ids(sans)).toEqual(["registry:inter", "google:lato"]);
+    const ranked = catalog.search({ sort: "popularity" });
+    expect(ids(ranked).slice(0, 2)).toEqual(["registry:inter", "google:lato"]);
   });
 
   it("filters by rating and list", async () => {
@@ -281,21 +397,83 @@ describe("search", () => {
   it("filters 2,000 families fast enough for every keystroke", async () => {
     const many = Array.from({ length: 2000 }, (_, i) =>
       family("google", `Family ${i} Sans`, {
-        category: i % 2 ? "sans" : "serif",
         popularity: i,
       }),
     );
-    const catalog = new Catalog([new FakeSource("google", many)]);
+    const db = new FontDb(
+      dbSnapshot(
+        many.map(({ name }, i) => ({ n: name, c: i % 2 ? "didone" : "slab" })),
+      ),
+    );
+    const catalog = new Catalog(
+      [new FakeSource("google", many)],
+      undefined,
+      db,
+    );
     await catalog.refresh();
 
     const started = performance.now();
     for (const text of ["f", "fa", "fam", "family 1", "family 19 sans"]) {
-      catalog.search({ text, categories: ["sans"], sort: "popularity" });
+      catalog.search({ text, classes: ["didone"], sort: "popularity" });
     }
     const perSearch = (performance.now() - started) / 5;
 
     // A frame is 16 ms; leave most of it to rendering
     expect(perSearch).toBeLessThan(5);
+  });
+});
+
+describe("fontex-db", () => {
+  it("gives families their record and class, by name", async () => {
+    const catalog = await buildCatalog();
+
+    expect(catalog.get("google:caacupe-one")).toMatchObject({
+      record: "caacupe-one",
+      class: undefined,
+    });
+
+    // An installed font is the family of that name
+    expect(catalog.get("system:ubuntu")).toMatchObject({
+      record: "ubuntu",
+      class: "humanist-sans",
+    });
+
+    expect(catalog.get("registry:monaspace-neon")?.record).toBeUndefined();
+  });
+
+  it("finds the family shown for a record, not a replaced one", async () => {
+    const catalog = await buildCatalog();
+
+    expect(catalog.get("google:inter")?.record).toBe("inter");
+    expect(catalog.ofRecord("inter")?.id).toBe("registry:inter");
+    expect(catalog.ofRecord("helvetica")).toBeUndefined();
+  });
+
+  it("takes a curated family for the one it replaces", async () => {
+    const renamed = family("registry", "Inter Upstream", {
+      replaces: ["google:inter"],
+    });
+    const catalog = new Catalog(
+      [new FakeSource("registry", [renamed]), new FakeSource("google", GOOGLE)],
+      undefined,
+      DB,
+    );
+    await catalog.refresh();
+
+    expect(catalog.get(renamed.id)?.class).toBe("neo-grotesque");
+    expect(catalog.ofRecord("inter")?.id).toBe(renamed.id);
+  });
+
+  it("prefers the first source's family of a name", async () => {
+    const installed = family("system", "Lato");
+    const catalog = new Catalog(
+      [new FakeSource("google", GOOGLE), new FakeSource("system", [installed])],
+      undefined,
+      DB,
+    );
+    await catalog.refresh();
+
+    expect(catalog.ofRecord("lato")?.id).toBe("google:lato");
   });
 });
 

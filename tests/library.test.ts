@@ -4,9 +4,11 @@ import {
   Catalog,
   type Family,
   FontCache,
+  FontDb,
   FontMemory,
   RATINGS,
   SystemSource,
+  UNCLASSED,
   UNKNOWN,
   UserData,
   UserSource,
@@ -17,13 +19,14 @@ import {
   loadInspectState,
 } from "../src/inspect/inspect.svelte";
 import {
+  CLASS_GROUPS,
   LibraryStore,
   ratingRange,
   ratingRule,
   ratingStars,
   UNRATED,
 } from "../src/library/library.svelte";
-import { FakeSource, family } from "./catalog/fixtures";
+import { dbSnapshot, FakeSource, family } from "./catalog/fixtures";
 
 const WGHT = { tag: "wght", min: 100, default: 400, max: 900 };
 
@@ -32,27 +35,33 @@ const settle = (): Promise<void> => new Promise((done) => setTimeout(done));
 
 const GOOGLE = [
   family("google", "Lato", {
-    category: "sans",
     popularity: 9,
     weights: [100, 300, 400, 700, 900],
     italics: [100, 300, 400, 700, 900],
     subsets: ["latin", "latin-ext"],
   }),
   family("google", "Lora", {
-    category: "serif",
     axes: [WGHT],
     popularity: 3,
     italics: [400],
     subsets: ["cyrillic", "cyrillic-ext", "latin"],
   }),
   family("google", "Roboto Mono", {
-    category: "mono",
     axes: [WGHT],
     subsets: ["cyrillic", "greek", "latin"],
   }),
 ];
 
 const SYSTEM = [family("system", "Ubuntu", { axes: [WGHT] })];
+
+const DB = new FontDb(
+  dbSnapshot([
+    { n: "Lato", c: "humanist-sans" },
+    { n: "Lora", c: "didone" },
+    { n: "Roboto Mono", c: "slab", s: "typewriter", m: 1 },
+    { n: "Ubuntu" },
+  ]),
+);
 
 const noStorage = { read: async () => null, write: async () => {} };
 
@@ -70,6 +79,7 @@ async function openLibrary() {
   const catalog = new Catalog(
     [new FakeSource("google", GOOGLE), new FakeSource("system", SYSTEM)],
     userData,
+    DB,
   );
 
   const memory = new FontMemory();
@@ -174,17 +184,17 @@ describe("LibraryStore", () => {
     expect(names(store.results)).toEqual(["Roboto Mono"]);
   });
 
-  it("filters by search, category and variable only", async () => {
+  it("filters by search, class and variable only", async () => {
     const { store } = await openLibrary();
 
     store.setText("lo");
     expect(names(store.results)).toEqual(["Lora"]);
 
     store.setText("");
-    store.setFilter("categories", ["mono"]);
+    store.setFilter("classes", ["slab"]);
     expect(names(store.results)).toEqual(["Roboto Mono"]);
 
-    store.setFilter("categories", []);
+    store.setFilter("classes", []);
     store.setFilter("variable", true);
     expect(names(store.results)).toEqual(["Lora", "Roboto Mono", "Ubuntu"]);
     expect(store.filtered).toBe(true);
@@ -212,10 +222,10 @@ describe("LibraryStore", () => {
     store.setFilter("italic", true);
     expect(names(store.results)).toEqual(["Lora"]);
 
-    store.setFilter("categories", ["sans", "mono"]);
+    store.setFilter("classes", ["humanist-sans", "slab"]);
     expect(store.results).toEqual([]);
 
-    store.setFilter("categories", ["sans", "serif"]);
+    store.setFilter("classes", ["humanist-sans", "didone"]);
     expect(names(store.results)).toEqual(["Lora"]);
   });
 
@@ -265,8 +275,81 @@ describe("LibraryStore", () => {
     expect(counts.scripts.has("cyrillic-ext")).toBe(false);
 
     // Everything else counts within the result
-    expect(counts.categories.get("serif")).toBe(1);
+    expect(counts.classes.get("didone")).toBe(1);
     expect(counts.italic.get("italic")).toBe(1);
+  });
+
+  it("counts classes with the other filters, not with its own", async () => {
+    const { store } = await openLibrary();
+    const counts = (): Record<string, number> =>
+      Object.fromEntries(store.facets.counts.classes);
+
+    const every = {
+      "humanist-sans": 1,
+      didone: 1,
+      slab: 1,
+      [UNKNOWN]: 1,
+    };
+    expect(counts()).toEqual(every);
+
+    // A pick leaves the choices beside it as they were
+    store.setFilter("classes", ["didone"]);
+    expect(counts()).toEqual(every);
+
+    store.setFilter("scripts", ["cyrillic"]);
+    expect(counts()).toEqual({ didone: 1, slab: 1 });
+  });
+
+  it("names the classes picked, and drops them by their tag", async () => {
+    const { store } = await openLibrary();
+
+    store.setFilter("classes", ["slab", "didone", UNKNOWN]);
+
+    expect(names(store.results)).toEqual(["Lora", "Roboto Mono", "Ubuntu"]);
+    expect(store.narrowing).toEqual([
+      { id: "classes", label: "Slab serif, Didone, Unclassified" },
+    ]);
+
+    store.dropNarrowing("classes");
+    expect(store.state.filters).toEqual({});
+  });
+
+  it("names the fonts without a class by what is known of them", async () => {
+    const { store } = await openLibrary();
+
+    store.setFilter("classes", Object.values(UNCLASSED));
+
+    expect(store.summarize("classes")).toBe(
+      "Other serif, Other sans, Display",
+    );
+  });
+
+  it("offers every choice of the class filter in one group", async () => {
+    const { fonts } = await openLibrary();
+
+    for (const { id, branch } of fonts.classes) {
+      expect(CLASS_GROUPS.filter(({ has }) => has(branch)), id).toHaveLength(1);
+    }
+
+    const rest = CLASS_GROUPS.flatMap((group) => group.rest);
+    const values = rest.map(({ value }) => value);
+
+    expect(values).toEqual([...Object.values(UNCLASSED), UNKNOWN]);
+  });
+
+  it("filters by monospace, named in the results header", async () => {
+    const { store } = await openLibrary();
+
+    store.setFilter("monospace", true);
+    expect(names(store.results)).toEqual(["Roboto Mono"]);
+    expect(store.narrowing).toEqual([{ id: "monospace", label: "Monospace" }]);
+
+    store.setFilter("monospace", false);
+    expect(names(store.results)).toEqual(["Lora", "Lato", "Ubuntu"]);
+    expect(store.summarize("monospace")).toBe("Not monospace");
+
+    store.dropNarrowing("monospace");
+    expect(store.filtered).toBe(false);
   });
 
   it("sorts by name", async () => {
