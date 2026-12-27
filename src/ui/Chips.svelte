@@ -18,7 +18,7 @@ picked chip always shows.
 </script>
 
 <script lang="ts" generics="T extends string">
-  import { tooltip } from "./tooltip.svelte";
+  import { tooltip } from "./tips.svelte";
 
   interface Props {
     /** Names the group for screen readers. */

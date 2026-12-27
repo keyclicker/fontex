@@ -47,7 +47,7 @@ are.
   import Spinner from "../ui/Spinner.svelte";
   import Stars from "../ui/Stars.svelte";
   import TextField from "../ui/TextField.svelte";
-  import { tooltip } from "../ui/tooltip.svelte";
+  import { tooltip } from "../ui/tips.svelte";
   import {
     AXIS_LABELS,
     axisLabel,

@@ -3,7 +3,7 @@
 The way to the page that backs a statement, at the end of its row.
 -->
 <script lang="ts">
-  import { tooltip } from "../ui/tooltip.svelte";
+  import { tooltip } from "../ui/tips.svelte";
 
   interface Props {
     url: string;

@@ -6,7 +6,7 @@ last, so it also shows over an open `Popover`.
 -->
 <script lang="ts">
   import Kbd from "./Kbd.svelte";
-  import { tips } from "./tooltip.svelte";
+  import { tips } from "./tips.svelte";
 
   // Gap between anchor and tip, and between tip and viewport edge
   const GAP = 6;
