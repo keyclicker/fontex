@@ -1,8 +1,8 @@
 <!--
 @component
 Where the system fonts stand, and the way forward: a button to grant
-access, the progress of the first reading, or why they can't be had.
-Shows nothing once they are listed.
+access, the progress of the first reading, or why they can't be had,
+and another try. Shows nothing once they are listed.
 -->
 <script lang="ts">
   import { type Fonts, SYSTEM_STATUS_TEXT } from "../fonts/fonts.svelte";
@@ -28,6 +28,15 @@ Shows nothing once they are listed.
       ? `Reading system fonts: ${progress.done} of ${progress.total}`
       : "Reading system fonts…",
   );
+
+  /** What went wrong, where the fonts should be there but aren't. */
+  const missing = $derived.by(() => {
+    if (system?.status !== "ready" || system.count > 0) return undefined;
+
+    return system.failure
+      ? `Fontex couldn't list the installed fonts: ${system.failure}`
+      : "The system named no installed fonts.";
+  });
 </script>
 
 {#if system?.listing}
@@ -55,6 +64,17 @@ Shows nothing once they are listed.
 {:else if system && system.status !== "ready" && !compact}
   <div class="access">
     <span class="text">{SYSTEM_STATUS_TEXT[system.status]}</span>
+  </div>
+{:else if missing}
+  <div class="access" class:compact>
+    <span class="text">{compact ? "No system fonts" : missing}</span>
+
+    <Button
+      size={compact ? "sm" : "md"}
+      onclick={() => void fonts.connectSystem()}
+    >
+      Try again
+    </Button>
   </div>
 {/if}
 

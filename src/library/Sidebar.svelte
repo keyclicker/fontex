@@ -393,6 +393,10 @@ are.
             <span class="blocked" {@attach tooltip(blocked.hint)}>
               <Icon icon={blocked.icon} size="sm" />
             </span>
+          {:else if source.failure && source.count === 0}
+            <span class="blocked" {@attach tooltip("Couldn't be listed")}>
+              <Icon icon={IconUnavailable} size="sm" />
+            </span>
           {:else}
             {count("sources", source.id).toLocaleString()}
           {/if}
