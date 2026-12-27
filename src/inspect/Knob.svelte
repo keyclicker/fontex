@@ -10,7 +10,7 @@ under it says what a value can't deliver.
 
   import IconButton from "../ui/IconButton.svelte";
   import { IconLinked, IconUnlinked } from "../ui/icons";
-  import { tooltip } from "../ui/tooltip.svelte";
+  import { tooltip } from "../ui/tips.svelte";
   import type { InspectStore, LayerId } from "./inspect.svelte";
   import LayerBadge from "./LayerBadge.svelte";
 

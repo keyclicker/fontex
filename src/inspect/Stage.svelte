@@ -25,7 +25,7 @@ why.
   import { featureSettings, fontCss, type FontState } from "../catalog";
   import Empty from "../ui/Empty.svelte";
   import { IconHidden, IconUnavailable } from "../ui/icons";
-  import { tooltip } from "../ui/tooltip.svelte";
+  import { tooltip } from "../ui/tips.svelte";
   import { count } from "./about";
   import { cut, UNIT_LIMIT } from "./align";
   import Characters from "./Characters.svelte";

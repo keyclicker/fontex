@@ -8,7 +8,7 @@ toggle.
 
   import Icon from "./Icon.svelte";
   import type { IconComponent } from "./icons";
-  import { tooltip } from "./tooltip.svelte";
+  import { tooltip } from "./tips.svelte";
 
   interface Props {
     children: Snippet;

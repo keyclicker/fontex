@@ -16,7 +16,7 @@ they are set. A double click opens the family.
   import { IconAddToList, IconNote } from "../ui/icons";
   import Stars from "../ui/Stars.svelte";
   import Tag from "../ui/Tag.svelte";
-  import { tooltip } from "../ui/tooltip.svelte";
+  import { tooltip } from "../ui/tips.svelte";
   import {
     type LibraryStore,
     nearestNote,

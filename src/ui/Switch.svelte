@@ -5,7 +5,7 @@ whether the setting is on; its colour says whether that was chosen
 (`changed`) or is the default.
 -->
 <script lang="ts">
-  import { tooltip } from "./tooltip.svelte";
+  import { tooltip } from "./tips.svelte";
 
   interface Props {
     /** Names the switch for screen readers. */

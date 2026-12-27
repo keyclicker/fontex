@@ -11,7 +11,7 @@ its font is.
 -->
 <script lang="ts">
   import { slotShortcut } from "../keys/commands";
-  import { tooltip } from "../ui/tooltip.svelte";
+  import { tooltip } from "../ui/tips.svelte";
   import type { InspectStore, Slot } from "./inspect.svelte";
   import LayerBadge from "./LayerBadge.svelte";
 

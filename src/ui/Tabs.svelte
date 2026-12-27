@@ -17,7 +17,7 @@ Tabs that switch between views.
 
 <script lang="ts" generics="T extends string">
   import Icon from "./Icon.svelte";
-  import { tooltip } from "./tooltip.svelte";
+  import { tooltip } from "./tips.svelte";
 
   interface Props {
     /** Names the strip for screen readers. */
