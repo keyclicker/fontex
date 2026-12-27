@@ -47,12 +47,16 @@ const treeOf = (links: string[], beyond: SnapshotOutside[]): string =>
 
 describe("records", () => {
   const db = new FontDb(
-    dbSnapshot([
-      { n: "Caacupé One", c: "script" },
-      { n: "Renamed Sans", i: "first-name", c: "humanist-sans" },
-      { n: "Cutive Mono", c: "slab", s: "typewriter" },
-      { n: "Abel" },
-    ]),
+    dbSnapshot(
+      [
+        { n: "Caacupé One", c: "script" },
+        { n: "Renamed Sans", i: "first-name", c: "humanist-sans" },
+        { n: "Cutive Mono", c: "slab", s: "typewriter", m: 1 },
+        { n: "Noto Emoji", x: 1 },
+        { n: "Abel" },
+      ],
+      { outside: [{ n: "Arial" }] },
+    ),
   );
 
   it("are found by name, whatever its case and accents", () => {
@@ -64,16 +68,28 @@ describe("records", () => {
 
   it("keep their id through a rename", () => {
     expect(db.find("Renamed Sans")).toBe("first-name");
-    expect(db.classOf("first-name")).toBe("humanist-sans");
+    expect(db.facts("first-name").class).toBe("humanist-sans");
   });
 
   it("have a class and a finer style where they are settled", () => {
-    expect(db.classOf("cutive-mono")).toBe("slab");
+    expect(db.facts("cutive-mono").class).toBe("slab");
     expect(db.subStyleOf("cutive-mono")).toBe("Typewriter");
 
     expect(db.subStyleOf("caacupe-one")).toBeUndefined();
-    expect(db.classOf("abel")).toBeUndefined();
-    expect(db.classOf("no-such-record")).toBeUndefined();
+    expect(db.facts("abel").class).toBeUndefined();
+  });
+
+  it("say what is monospaced, and what is symbols", () => {
+    expect(db.facts("cutive-mono")).toMatchObject({
+      monospaced: true,
+      symbols: false,
+    });
+    expect(db.facts("noto-emoji").symbols).toBe(true);
+    expect(db.facts("abel").monospaced).toBe(false);
+
+    // Of a typeface outside nothing was measured: not even a no
+    expect(db.facts("arial")).toEqual({});
+    expect(db.facts("no-such-record")).toEqual({});
   });
 });
 

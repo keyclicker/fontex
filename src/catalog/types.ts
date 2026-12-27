@@ -69,6 +69,12 @@ export interface Family {
   /** Set by the catalog: its class there, once it is settled. */
   class?: string;
 
+  /** Set by the catalog: what its record says, if it has one. */
+  monospaced?: boolean;
+
+  /** Set by the catalog: it draws symbols, not letters. */
+  symbols?: boolean;
+
   /** Ids of the families this one supersedes; see {@link Catalog}. */
   replaces?: string[];
 

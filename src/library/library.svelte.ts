@@ -18,6 +18,7 @@ import {
   type Rating,
   type RatingRange,
   styleName,
+  UNCLASSED,
   UNKNOWN,
   type WeightNeed,
 } from "../catalog";
@@ -85,17 +86,62 @@ function describeRating(range: RatingRange): string {
   return `★ ${RATING_SIGNS[rule]} ${ratingStars(range, rule)}`;
 }
 
-/** What stands for the families without a class among the classes. */
-export const UNCLASSIFIED = "Unclassified";
+/** One choice of the class filter. */
+export interface ClassChoice {
+  value: string;
+  label: string;
+  /** What it means, in a sentence. */
+  hint: string;
+}
 
-/** The classes as the sidebar groups them: a name and its branches. */
+/** The classes as the sidebar groups them. */
 export const CLASS_GROUPS: readonly {
   label: string;
+  /** Whether the classes of a branch belong here. */
   has: (branch: FontClass["branch"]) => boolean;
+  /** What comes after them: fonts that have no class. */
+  rest: readonly ClassChoice[];
 }[] = [
-  { label: "Serif", has: (branch) => branch === "serif" },
-  { label: "Sans", has: (branch) => branch === "lineal" },
-  { label: "Other", has: (branch) => !["serif", "lineal"].includes(branch) },
+  {
+    label: "Serif",
+    has: (branch) => branch === "serif",
+    rest: [
+      {
+        value: UNCLASSED.serif,
+        label: "Other serif",
+        hint: "Serif fonts that have no class yet",
+      },
+    ],
+  },
+  {
+    label: "Sans",
+    has: (branch) => branch === "lineal",
+    rest: [
+      {
+        value: UNCLASSED.sans,
+        label: "Other sans",
+        hint: "Sans serif fonts that have no class yet",
+      },
+    ],
+  },
+  {
+    label: "Other",
+    has: (branch) => !["serif", "lineal"].includes(branch),
+    rest: [
+      {
+        value: UNCLASSED.display,
+        label: "Display",
+        hint: "Display fonts that have no class yet",
+      },
+      {
+        value: UNKNOWN,
+        label: "Unclassified",
+        hint:
+          "All other fonts that have no class yet: handwriting, " +
+          "monospace, symbols, and fonts we know too little about",
+      },
+    ],
+  },
 ];
 
 /** Names of the categories a source files fonts under. */
@@ -161,7 +207,7 @@ export interface Narrowing {
 function describeFilters(filters: Filters, fonts: Fonts): FilterWords {
   const words: FilterWords = {};
   const { sources, rating, list, classes, variable } = filters;
-  const { italic, weights, axes, scripts } = filters;
+  const { italic, monospace, weights, axes, scripts } = filters;
 
   if (sources) {
     words.sources = sources
@@ -185,6 +231,10 @@ function describeFilters(filters: Filters, fonts: Fonts): FilterWords {
     words.italic = italic ? "Italics" : "No italics";
   }
 
+  if (monospace !== undefined) {
+    words.monospace = monospace ? "Monospace" : "Not monospace";
+  }
+
   if (weights) words.weights = describeWeights(weights);
   if (axes) words.axes = axes.map(axisLabel).join(", ");
   if (scripts) words.scripts = scripts.map(scriptLabel).join(", ");
@@ -192,11 +242,15 @@ function describeFilters(filters: Filters, fonts: Fonts): FilterWords {
   return words;
 }
 
-/** A class by name, from its id; {@link UNKNOWN} has one too. */
-function classLabel(id: string, fonts: Fonts): string {
-  if (id === UNKNOWN) return UNCLASSIFIED;
+/** The name of a choice of the class filter: a class, or fonts without. */
+function classLabel(value: string, fonts: Fonts): string {
+  const rest = CLASS_GROUPS.flatMap((group) => group.rest);
 
-  return fonts.classes.find((one) => one.id === id)?.name ?? id;
+  return (
+    fonts.classes.find(({ id }) => id === value)?.name ??
+    rest.find((choice) => choice.value === value)?.label ??
+    value
+  );
 }
 
 /** `Light 300 to Black 900, 4+ weights`: what the weights must reach. */

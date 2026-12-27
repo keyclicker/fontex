@@ -55,6 +55,7 @@ export {
   type FilterId,
   type Filters,
   scriptsOf,
+  UNCLASSED,
   UNKNOWN,
   type WeightNeed,
   weightRange,
@@ -72,6 +73,7 @@ export { Catalog, type Query } from "./catalog";
 export {
   type Ancestor,
   type Comparison,
+  type DbFacts,
   type DbNote,
   type DbText,
   type FontClass,

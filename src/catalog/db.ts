@@ -15,9 +15,11 @@ import type {
   SnapshotLink,
   SnapshotOutside,
   SnapshotRecord,
+  SnapshotTypeface,
 } from "./db-snapshot";
 import { slugify } from "./names";
 import { Once } from "./once";
+import type { Family } from "./types";
 
 const JSDELIVR = "https://cdn.jsdelivr.net/gh/keyclicker/fontex-db";
 
@@ -37,6 +39,9 @@ export interface FontClass {
   branch: string;
   definition: string;
 }
+
+/** What the catalog takes over into a {@link Family}. */
+export type DbFacts = Pick<Family, "class" | "monospaced" | "symbols">;
 
 /** A typeface as a note names it: a family's, or one outside. */
 export interface Typeface {
@@ -133,7 +138,7 @@ const EMPTY: DbSnapshot = {
  * const db = await FontDb.open(new FontCache());
  * const id = db.find("Inter")!;
  *
- * db.classOf(id); // "neo-grotesque"
+ * db.facts(id).class; // "neo-grotesque"
  * db.tree(id).map(({ name }) => name); // ["San Francisco", "Helvetica"]
  * (await db.read(id)).origin; // "Begun by Rasmus Andersson in …"
  */
@@ -141,8 +146,11 @@ export class FontDb {
   /** The classes that have families, in the classification's order. */
   readonly classes: readonly FontClass[];
 
-  /** Record id → its row. */
-  private readonly rows = new Map<string, SnapshotRecord & SnapshotOutside>();
+  /** Record id → the row of a family. */
+  private readonly families = new Map<string, SnapshotRecord>();
+
+  /** Record id → the row of a typeface outside the catalog. */
+  private readonly outside = new Map<string, SnapshotOutside>();
 
   /** Slug of a name → id of the record with that name. */
   private readonly names = new Map<string, string>();
@@ -160,12 +168,12 @@ export class FontDb {
   ) {
     this.classes = snapshot.classes;
 
-    for (const row of [...snapshot.families, ...snapshot.outside]) {
-      const slug = slugify(row.n);
-      const id = row.i ?? slug;
+    for (const row of snapshot.families) {
+      this.families.set(this.index(row), row);
+    }
 
-      this.rows.set(id, row);
-      this.names.set(slug, id);
+    for (const row of snapshot.outside) {
+      this.outside.set(this.index(row), row);
     }
   }
 
@@ -181,14 +189,17 @@ export class FontDb {
     return this.names.get(slugify(name));
   }
 
-  /** Id of a record's class, once the database settled on one. */
-  classOf(id: string): string | undefined {
-    return this.rows.get(id)?.c;
+  /** What is known of a family; nothing of a typeface outside. */
+  facts(id: string): DbFacts {
+    const row = this.families.get(id);
+    if (!row) return {};
+
+    return { class: row.c, monospaced: row.m === 1, symbols: row.x === 1 };
   }
 
   /** Name of the finer style within a record's class. */
   subStyleOf(id: string): string | undefined {
-    const { c, s } = this.rows.get(id) ?? {};
+    const { c, s } = this.families.get(id) ?? {};
     const { subs } = this.snapshot.classes.find((one) => one.id === c) ?? {};
 
     return s && subs?.[s];
@@ -196,7 +207,7 @@ export class FontDb {
 
   /** The note on a record; `undefined` while nobody has written one. */
   note(id: string): DbNote | undefined {
-    const { t: summary, w: label, k: similar } = this.rows.get(id) ?? {};
+    const { t: summary, w: label, k: similar } = this.families.get(id) ?? {};
     if (summary === undefined || label === undefined) return undefined;
 
     const [writer, written] = this.snapshot.labels[label];
@@ -230,7 +241,7 @@ export class FontDb {
       const next: typeof level = [];
 
       for (const { id, from, above } of level) {
-        for (const { i, r, u } of this.rows.get(id)?.f ?? []) {
+        for (const { i, r, u } of this.links(id)) {
           if (above.includes(i)) continue;
 
           const ancestor: Ancestor = {
@@ -278,8 +289,26 @@ export class FontDb {
     return this.files.clear(true);
   }
 
+  /** Index a row by its name. @returns The id of its record. */
+  private index({ n, i }: SnapshotTypeface): string {
+    const slug = slugify(n);
+    const id = i ?? slug;
+
+    this.names.set(slug, id);
+
+    return id;
+  }
+
+  /** What a record comes from, one step up. */
+  private links(id: string): readonly SnapshotLink[] {
+    return (this.families.get(id) ?? this.outside.get(id))?.f ?? [];
+  }
+
   private typeface(id: string): Typeface {
-    const { n, y, a } = this.rows.get(id) ?? { n: id };
+    const family = this.families.get(id);
+    if (family) return { name: family.n, record: id };
+
+    const { n, y, a } = this.outside.get(id) ?? { n: id };
 
     return { name: n, record: id, year: y, circa: a === 1 };
   }

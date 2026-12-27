@@ -443,7 +443,7 @@ export class Catalog {
       }
     }
 
-    this.classify(families);
+    this.applyFacts(families);
 
     this.entries = families
       .map((family) => ({ family, key: searchKey(family.name) }))
@@ -452,15 +452,15 @@ export class Catalog {
     this.changes.emit();
   }
 
-  /** Give every family with a record its class, and index the records. */
-  private classify(families: readonly Family[]): void {
+  /** Give every family with a record its facts, and index the records. */
+  private applyFacts(families: readonly Family[]): void {
     this.byRecord = new Map();
 
     for (const family of families) {
       const { record, replacedBy } = family;
       if (record === undefined) continue;
 
-      family.class = this.db.classOf(record);
+      Object.assign(family, this.db.facts(record));
 
       if (!replacedBy && !this.byRecord.has(record)) {
         this.byRecord.set(record, family);

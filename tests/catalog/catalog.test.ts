@@ -6,6 +6,7 @@ import {
   FontDb,
   type Query,
   type Rating,
+  UNCLASSED,
   UNKNOWN,
   UserData,
 } from "../../src/catalog";
@@ -200,22 +201,102 @@ describe("search", () => {
     ).toEqual(["google:lato"]);
   });
 
-  it("offers the families without a class as a choice", async () => {
-    const catalog = await buildCatalog();
+  it("files families without a class by their category", async () => {
+    const catalog = new Catalog(
+      [
+        new FakeSource("google", [
+          family("google", "Lato", { category: "sans" }),
+          family("google", "Dosis", { category: "sans" }),
+          family("google", "Domine", { category: "serif" }),
+          family("google", "Lobster", { category: "display" }),
+          family("google", "Kalam", { category: "handwriting" }),
+          family("google", "Share Mono", { category: "mono" }),
+          family("google", "Noto Emoji", { category: "sans" }),
+        ]),
+        new FakeSource("system", [family("system", "Ubuntu")]),
+      ],
+      undefined,
+      new FontDb(
+        dbSnapshot([
+          { n: "Lato", c: "humanist-sans" },
+          { n: "Dosis" },
+          { n: "Noto Emoji", x: 1 },
+        ]),
+      ),
+    );
+    await catalog.refresh();
 
-    // Still open, not in the database, or a font of the system's
-    expect(ids(catalog.search({ classes: [UNKNOWN] }))).toEqual([
-      "google:caacupe-one",
-      "google:ibm-plex-mono",
-      "registry:monaspace-neon",
-      "system:noto-sans-cjk-jp",
+    const under = (...classes: string[]): string[] =>
+      catalog.search({ classes }).map(({ name }) => name);
+
+    // Lato has a class: it is no "other" sans
+    expect(under(UNCLASSED.sans)).toEqual(["Dosis"]);
+    expect(under(UNCLASSED.serif)).toEqual(["Domine"]);
+    expect(under(UNCLASSED.display)).toEqual(["Lobster"]);
+
+    // The category of a symbol font says nothing about it
+    expect(under(UNKNOWN)).toEqual([
+      "Kalam",
+      "Noto Emoji",
+      "Share Mono",
+      "Ubuntu",
     ]);
 
-    // Every family is under some choice, and under one alone
-    const { total, counts } = catalog.facets();
-    const counted = [...counts.classes.values()].reduce((a, b) => a + b);
+    expect(under("humanist-sans", UNCLASSED.sans)).toEqual(["Dosis", "Lato"]);
+  });
 
+  it("puts every family under one choice of the class filter", async () => {
+    const catalog = await buildCatalog();
+    const { total, counts } = catalog.facets();
+
+    const counted = [...counts.classes.values()].reduce((a, b) => a + b);
     expect(counted).toBe(total);
+
+    for (const [value, n] of counts.classes) {
+      expect(catalog.search({ classes: [value] }), value).toHaveLength(n);
+    }
+  });
+
+  it("asks the database what is monospaced, then the category", async () => {
+    const catalog = new Catalog(
+      [
+        new FakeSource("google", [
+          family("google", "Cascadia Code", { category: "sans" }),
+          family("google", "Monofett", { category: "mono" }),
+          family("google", "Lato", { category: "sans" }),
+        ]),
+        new FakeSource("registry", [
+          family("registry", "Monaspace Neon", { category: "mono" }),
+        ]),
+        new FakeSource("system", [family("system", "Ubuntu")]),
+      ],
+      undefined,
+      new FontDb(
+        dbSnapshot([
+          { n: "Cascadia Code", c: "humanist-sans", m: 1 },
+          { n: "Monofett" },
+        ]),
+      ),
+    );
+    await catalog.refresh();
+
+    const names = (monospace: boolean, more: Query = {}): string[] =>
+      catalog.search({ ...more, monospace }).map(({ name }) => name);
+
+    expect(names(true)).toEqual(["Cascadia Code", "Monaspace Neon"]);
+    expect(names(false)).toEqual(["Lato", "Monofett"]);
+
+    // With a class too
+    expect(names(true, { classes: ["humanist-sans"] })).toEqual([
+      "Cascadia Code",
+    ]);
+
+    // Nothing says it of Ubuntu: counted apart
+    expect(Object.fromEntries(catalog.facets().counts.monospace)).toEqual({
+      monospace: 2,
+      proportional: 2,
+      [UNKNOWN]: 1,
+    });
   });
 
   it("filters variable and static, leaving unknown axes out", async () => {

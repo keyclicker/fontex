@@ -103,7 +103,8 @@ a model. `src/catalog/db.ts` reads it.
   tree and the names show anyway.
 - **Matching**: a family gets the record of its name, whatever source
   lists it; a curated family that replaces a Google one takes that
-  one's. The catalog sets `Family.record` and `Family.class`.
+  one's. The catalog sets `Family.record` and the facts that come
+  with it: its class, whether it is monospaced or a symbol font.
 - **Family tree**: goes up four steps. A typeface reached twice is
   explained once, where it stands closest, and nothing leads back to
   where it started. One the catalog has is drawn in its own font and
@@ -272,8 +273,8 @@ selected font.
   family's name. Then sources with their state, `Rating` (`5 stars`,
   `4 and up`, `3 and up`, `2 and down`, `Unrated`), named lists, and
   what the fonts are: `Class`,
-  `Styles` (variable or static, italics, the lightest and boldest
-  weight, how many weights), `Axes` and `Scripts`. `Storage` is last.
+  `Styles` (variable or static, italics, monospace, the lightest and
+  boldest weight, how many weights), `Axes` and `Scripts`. `Storage` is last.
   Lists are made, renamed and deleted there.
 - **Filters combine**: a source, a rating, a list and the rest all
   apply at once. Click a source, rating or list again to drop it.
@@ -283,10 +284,13 @@ selected font.
 - **Counts**: each choice shows how many fonts it would show, the
   other filters as they are; one pass over the catalog per change.
 - **Class**: the classes of fontex-db under `Serif`, `Sans` and
-  `Other`; a family is counted under one. `Unclassified`, the last,
-  holds the rest, so no font is out of reach: classes still open,
-  symbol fonts, and fonts the database doesn't know. The detail pane
-  shows such a font's Google category instead of a class.
+  `Other`. A family without one is under what its source calls it,
+  `Other serif`, `Other sans` or `Display`, and else, like every
+  symbol font, under `Unclassified`: each family has one place, and
+  none is out of reach. Those four are no classes: the detail pane
+  tags such a font with its category.
+- **Monospace**: what fontex-db measured, where it knows the family,
+  else its category. It combines with every class.
 - **Unknown data**: only Google Fonts lists scripts, an unreadable
   system font has no axes, an own font file lists no styles. Such a
   family drops out while that filter is set, never in by guess; the

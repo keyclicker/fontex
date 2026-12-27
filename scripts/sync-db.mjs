@@ -40,7 +40,8 @@ const RELATIONS = { "based-on": "b", "inspired-by": "i" };
  *
  * @typedef {object} DbIndex
  * @property {DbFacet[]} facets
- * @property {{ id: string, name: string,
+ * @property {{ id: string, name: string, intent?: string,
+ *   traits?: string[],
  *   class: { primary?: string, sub?: string } }[]} families
  */
 
@@ -242,7 +243,10 @@ function encodeLabel({ written, revisions = [] }) {
  * @param {Map<string, SnapshotLink[]>} links
  * @returns {SnapshotRecord}
  */
-function encodeFamily({ id, name, class: { primary, sub } }, links) {
+function encodeFamily(family, links) {
+  const { id, name, intent, traits } = family;
+  const { primary, sub } = family.class;
+
   /** @type {SnapshotRecord} */
   const row = encodeName(id, name);
   const note = notes[id];
@@ -250,6 +254,8 @@ function encodeFamily({ id, name, class: { primary, sub } }, links) {
 
   if (primary) row.c = primary;
   if (sub) row.s = sub;
+  if (traits?.includes("monospaced")) row.m = 1;
+  if (intent === "symbols") row.x = 1;
   if (!note) return row;
 
   row.t = note.summary;

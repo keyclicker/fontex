@@ -60,7 +60,6 @@ are.
     ratingStars,
     sameRange,
     scriptLabel,
-    UNCLASSIFIED,
     UNRATED,
     weightLabel,
   } from "./library.svelte";
@@ -184,6 +183,12 @@ are.
     { value: "no", label: "No", hint: "Families without italics" },
   ];
 
+  const MONOSPACE: readonly Segment<Need>[] = [
+    { value: "any", label: "Any" },
+    { value: "yes", label: "Yes", hint: "Every character is one width" },
+    { value: "no", label: "No", hint: "Characters differ in width" },
+  ];
+
   /** Where a yes-or-no filter stands. */
   const need = (set: boolean | undefined): Need =>
     set === undefined ? "any" : set ? "yes" : "no";
@@ -232,28 +237,21 @@ are.
   // Classes
   // -------------------------------------------------------------------
 
-  /** The classes of each group; the last takes the fonts without one. */
+  /** The chips of each group: its classes, then the fonts without. */
   const classGroups = $derived(
-    CLASS_GROUPS.map(({ label, has }, i) => {
-      const chips = fonts.classes
+    CLASS_GROUPS.map(({ label, has, rest }) => {
+      const classes = fonts.classes
         .filter(({ branch }) => has(branch))
-        .map<Chip<string>>(({ id, name, definition }) => ({
+        .map(({ id, name, definition }) => ({
           value: id,
           label: name,
-          count: count("classes", id),
           hint: definition,
         }));
 
-      if (i === CLASS_GROUPS.length - 1) {
-        chips.push({
-          value: UNKNOWN,
-          label: UNCLASSIFIED,
-          count: count("classes", UNKNOWN),
-          hint:
-            "Fonts whose class isn't settled yet, symbol fonts, and " +
-            "fonts of yours that aren't in the database",
-        });
-      }
+      const chips: Chip<string>[] = [...classes, ...rest].map((choice) => ({
+        ...choice,
+        count: count("classes", choice.value),
+      }));
 
       return { label, chips };
     }),
@@ -518,50 +516,60 @@ are.
 
 <PanelSection
   title="Styles"
-  summary={sectionSummary("variable", "italic", "weights")}
+  summary={sectionSummary("variable", "italic", "monospace", "weights")}
   {...store.section("styles")}
 >
   <!-- One grid: every style filter is a caption and its control -->
-  <div class="needs">
-    <span class="caption">Variable</span>
-    <Segmented
-      label="Variable"
-      segments={VARIABLE}
-      value={need(filters.variable)}
-      onchange={(value) => store.setFilter("variable", needed(value))}
-    />
+  <div class="styles">
+    <div class="needs">
+      <span class="caption">Variable</span>
+      <Segmented
+        label="Variable"
+        segments={VARIABLE}
+        value={need(filters.variable)}
+        onchange={(value) => store.setFilter("variable", needed(value))}
+      />
 
-    <span class="caption">Italics</span>
-    <Segmented
-      label="Italics"
-      segments={ITALICS}
-      value={need(filters.italic)}
-      onchange={(value) => store.setFilter("italic", needed(value))}
-    />
+      <span class="caption">Italics</span>
+      <Segmented
+        label="Italics"
+        segments={ITALICS}
+        value={need(filters.italic)}
+        onchange={(value) => store.setFilter("italic", needed(value))}
+      />
 
-    <span class="caption">Lightest</span>
-    <Select
-      label="Lightest weight, at least as light as"
-      choices={LIGHTEST}
-      value={String(filters.weights?.lightest ?? ANY)}
-      onchange={(value) => setWeight("lightest", value)}
-    />
+      <span class="caption">Monospace</span>
+      <Segmented
+        label="Monospace"
+        segments={MONOSPACE}
+        value={need(filters.monospace)}
+        onchange={(value) => store.setFilter("monospace", needed(value))}
+      />
 
-    <span class="caption">Boldest</span>
-    <Select
-      label="Boldest weight, at least as bold as"
-      choices={BOLDEST}
-      value={String(filters.weights?.boldest ?? ANY)}
-      onchange={(value) => setWeight("boldest", value)}
-    />
+      <span class="caption">Lightest</span>
+      <Select
+        label="Lightest weight, at least as light as"
+        choices={LIGHTEST}
+        value={String(filters.weights?.lightest ?? ANY)}
+        onchange={(value) => setWeight("lightest", value)}
+      />
 
-    <span class="caption">Weights</span>
-    <Select
-      label="Number of weights"
-      choices={AT_LEAST}
-      value={String(filters.weights?.count ?? ANY)}
-      onchange={(value) => setWeight("count", value)}
-    />
+      <span class="caption">Boldest</span>
+      <Select
+        label="Boldest weight, at least as bold as"
+        choices={BOLDEST}
+        value={String(filters.weights?.boldest ?? ANY)}
+        onchange={(value) => setWeight("boldest", value)}
+      />
+
+      <span class="caption">Weights</span>
+      <Select
+        label="Number of weights"
+        choices={AT_LEAST}
+        value={String(filters.weights?.count ?? ANY)}
+        onchange={(value) => setWeight("count", value)}
+      />
+    </div>
   </div>
 </PanelSection>
 
@@ -659,6 +667,17 @@ are.
     align-items: center;
     gap: var(--space-xs) var(--space-md);
     grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  /* Too narrow for both: each caption goes over its control */
+  .styles {
+    container-type: inline-size;
+  }
+
+  @container (width < 182px) {
+    .needs {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   .caption {

@@ -72,13 +72,19 @@ export interface SnapshotOutside extends SnapshotTypeface {
   a?: 1;
 }
 
-/** One family; without a note it has no more than its class. */
+/** One family; without a note it has no more than its facts. */
 export interface SnapshotRecord extends SnapshotTypeface {
   /** Class id. */
   c?: string;
 
   /** Sub-style id. */
   s?: string;
+
+  /** `1` when it is monospaced. */
+  m?: 1;
+
+  /** `1` when it draws symbols, not letters. */
+  x?: 1;
 
   /** The note in one line. */
   t?: string;

@@ -8,6 +8,7 @@ import {
   FontMemory,
   RATINGS,
   SystemSource,
+  UNCLASSED,
   UNKNOWN,
   UserData,
   UserSource,
@@ -57,7 +58,7 @@ const DB = new FontDb(
   dbSnapshot([
     { n: "Lato", c: "humanist-sans" },
     { n: "Lora", c: "didone" },
-    { n: "Roboto Mono", c: "slab", s: "typewriter" },
+    { n: "Roboto Mono", c: "slab", s: "typewriter", m: 1 },
     { n: "Ubuntu" },
   ]),
 );
@@ -313,12 +314,42 @@ describe("LibraryStore", () => {
     expect(store.state.filters).toEqual({});
   });
 
-  it("puts every class in one group of the sidebar", async () => {
+  it("names the fonts without a class by what is known of them", async () => {
+    const { store } = await openLibrary();
+
+    store.setFilter("classes", Object.values(UNCLASSED));
+
+    expect(store.summarize("classes")).toBe(
+      "Other serif, Other sans, Display",
+    );
+  });
+
+  it("offers every choice of the class filter in one group", async () => {
     const { fonts } = await openLibrary();
 
     for (const { id, branch } of fonts.classes) {
       expect(CLASS_GROUPS.filter(({ has }) => has(branch)), id).toHaveLength(1);
     }
+
+    const rest = CLASS_GROUPS.flatMap((group) => group.rest);
+    const values = rest.map(({ value }) => value);
+
+    expect(values).toEqual([...Object.values(UNCLASSED), UNKNOWN]);
+  });
+
+  it("filters by monospace, named in the results header", async () => {
+    const { store } = await openLibrary();
+
+    store.setFilter("monospace", true);
+    expect(names(store.results)).toEqual(["Roboto Mono"]);
+    expect(store.narrowing).toEqual([{ id: "monospace", label: "Monospace" }]);
+
+    store.setFilter("monospace", false);
+    expect(names(store.results)).toEqual(["Lora", "Lato", "Ubuntu"]);
+    expect(store.summarize("monospace")).toBe("Not monospace");
+
+    store.dropNarrowing("monospace");
+    expect(store.filtered).toBe(false);
   });
 
   it("sorts by name", async () => {
