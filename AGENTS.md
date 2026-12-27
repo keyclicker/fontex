@@ -62,7 +62,7 @@ Electron. Overview: `README.md`.
 - No Chromium switch that touches how text is drawn; any other needs a
   measured effect and a line that says it.
 - `desktop/icons/` is written by `npm run sync:icons` from `icon.svg`.
-- `~/public/fontex` links to the main checkout's `dist/`. Rebuild
+- The main checkout's `dist/` is what the owner opens. Rebuild it
   there after a merge.
 
 ## Releasing
