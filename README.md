@@ -26,8 +26,9 @@
   <a href="#shortcuts">Shortcuts</a>
 </p>
 
-fontex is a browser-based variable font explorer. Browse over 2,000 font
-families, inspect OpenType features, and compare up to four fonts at once.
+fontex is a variable font explorer for macOS, Windows and Linux. Browse
+nearly 2,000 font families and the fonts installed on your computer,
+inspect OpenType features, and compare up to four fonts at once.
 
 Load your own fonts and vary the weight or optical size to see how each
 letter changes.
