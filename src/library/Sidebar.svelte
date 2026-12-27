@@ -3,7 +3,7 @@
 The Library sidebar: how the list draws its fonts on top, then
 everything that narrows it, and it all combines: the sources, the
 user's own groupings (by rating, and named lists, made, renamed and
-deleted here), and what the fonts are: category, styles, axes and
+deleted here), and what the fonts are: class, styles, axes and
 scripts. Last, what the font cache holds. The search is above the
 list.
 
@@ -12,7 +12,6 @@ are.
 -->
 <script lang="ts">
   import {
-    CATEGORIES,
     type FilterId,
     type Filters,
     type Rating,
@@ -52,7 +51,7 @@ are.
   import {
     AXIS_LABELS,
     axisLabel,
-    CATEGORY_LABELS,
+    CLASS_GROUPS,
     type LibraryStore,
     RATING_SIGNS,
     type RatingRule,
@@ -61,6 +60,7 @@ are.
     ratingStars,
     sameRange,
     scriptLabel,
+    UNCLASSIFIED,
     UNRATED,
     weightLabel,
   } from "./library.svelte";
@@ -73,12 +73,6 @@ are.
   }
 
   let { store, fonts }: Props = $props();
-
-  /** Open state and toggle of the section saved under `id`. */
-  const section = (id: string) => ({
-    open: !store.state.collapsed[id],
-    ontoggle: (open: boolean) => store.setCollapsed(id, !open),
-  });
 
   const filters = $derived(store.state.filters);
   const counts = $derived(store.facets.counts);
@@ -235,6 +229,37 @@ are.
   }
 
   // -------------------------------------------------------------------
+  // Classes
+  // -------------------------------------------------------------------
+
+  /** The classes of each group; the last takes the fonts without one. */
+  const classGroups = $derived(
+    CLASS_GROUPS.map(({ label, has }, i) => {
+      const chips = fonts.classes
+        .filter(({ branch }) => has(branch))
+        .map<Chip<string>>(({ id, name, definition }) => ({
+          value: id,
+          label: name,
+          count: count("classes", id),
+          hint: definition,
+        }));
+
+      if (i === CLASS_GROUPS.length - 1) {
+        chips.push({
+          value: UNKNOWN,
+          label: UNCLASSIFIED,
+          count: count("classes", UNKNOWN),
+          hint:
+            "Fonts whose class isn't settled yet, symbol fonts, and " +
+            "fonts of yours that aren't in the database",
+        });
+      }
+
+      return { label, chips };
+    }),
+  );
+
+  // -------------------------------------------------------------------
   // Axes and scripts
   // -------------------------------------------------------------------
 
@@ -265,17 +290,9 @@ are.
     })),
   );
 
-  const categoryChips = $derived<Chip<(typeof CATEGORIES)[number]>[]>(
-    CATEGORIES.map((category) => ({
-      value: category,
-      label: CATEGORY_LABELS[category],
-      count: count("categories", category),
-    })),
-  );
-
   /**
    * Families a set filter leaves out only because their source
-   * doesn't say: system fonts have no category, for one.
+   * doesn't say: system fonts list no scripts, for one.
    */
   const unknown = (...ids: FilterId[]): number =>
     ids
@@ -350,7 +367,7 @@ are.
   </div>
 {/snippet}
 
-<PanelSection title="Sources" {...section("sources")}>
+<PanelSection title="Sources" {...store.section("sources")}>
   <div class="nav">
     <NavItem
       icon={IconAllFonts}
@@ -390,7 +407,7 @@ are.
 <PanelSection
   title="Rating"
   summary={sectionSummary("rating")}
-  {...section("rating")}
+  {...store.section("rating")}
 >
   {#snippet actions()}
     <IconButton
@@ -415,7 +432,7 @@ are.
   </div>
 </PanelSection>
 
-<PanelSection title="Lists" {...section("lists")}>
+<PanelSection title="Lists" {...store.section("lists")}>
   {#snippet actions()}
     <IconButton
       icon={IconAdd}
@@ -474,28 +491,35 @@ are.
 <PanelSection
   title="Preview"
   summary={previewSummary}
-  {...section("preview")}
+  {...store.section("preview")}
 >
   <Preview {store} />
 </PanelSection>
 
 <PanelSection
-  title="Category"
-  summary={sectionSummary("categories")}
-  {...section("categories")}
+  title="Class"
+  summary={store.summarize("classes")}
+  {...store.section("classes")}
 >
-  <Chips
-    label="Category"
-    chips={categoryChips}
-    value={filters.categories ?? []}
-    onchange={(categories) => store.setFilter("categories", categories)}
-  />
+  {#each classGroups as { label, chips } (label)}
+    <div class="group">
+      <span class="caption">{label}</span>
+
+      <!-- Every group holds the whole pick, and changes its own part -->
+      <Chips
+        label="{label} classes"
+        {chips}
+        value={filters.classes ?? []}
+        onchange={(classes) => store.setFilter("classes", classes)}
+      />
+    </div>
+  {/each}
 </PanelSection>
 
 <PanelSection
   title="Styles"
   summary={sectionSummary("variable", "italic", "weights")}
-  {...section("styles")}
+  {...store.section("styles")}
 >
   <!-- One grid: every style filter is a caption and its control -->
   <div class="needs">
@@ -544,7 +568,7 @@ are.
 <PanelSection
   title="Axes"
   summary={sectionSummary("axes")}
-  {...section("axes")}
+  {...store.section("axes")}
 >
   <Chips
     label="Variation axes"
@@ -558,7 +582,7 @@ are.
 <PanelSection
   title="Scripts"
   summary={sectionSummary("scripts")}
-  {...section("scripts")}
+  {...store.section("scripts")}
 >
   <Chips
     label="Scripts"
@@ -569,7 +593,7 @@ are.
   />
 </PanelSection>
 
-<PanelSection title="Storage" {...section("storage")}>
+<PanelSection title="Storage" {...store.section("storage")}>
   <Storage {fonts} />
 </PanelSection>
 
@@ -622,6 +646,12 @@ are.
   /* The rule is as wide as its three signs, not the row */
   .rating :global(.segmented) {
     flex: none;
+  }
+
+  .group {
+    display: grid;
+    gap: var(--space-xs);
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .needs {

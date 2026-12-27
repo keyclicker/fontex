@@ -10,13 +10,17 @@ import { createSubscriber } from "svelte/reactivity";
 
 import {
   addMarks,
+  type Ancestor,
   type CacheUsage,
   type Catalog,
+  type DbNote,
+  type DbText,
   type FaceInfo,
   type FaceQuery,
   type Facets,
   type FaceStyle,
   type Family,
+  type FontClass,
   type FontList,
   type FontState,
   type ListingProgress,
@@ -28,6 +32,7 @@ import {
   type PreviewStyle,
   type Query,
   type SourceStatus,
+  type Typeface,
   type UserData,
 } from "../catalog";
 import { createSaver, loadSaved } from "../persist";
@@ -237,6 +242,46 @@ export class Fonts {
     return this.opened.catalog.source(family.source)?.label ?? family.source;
   }
 
+  /** Every class a family may have, in the classification's order. */
+  get classes(): readonly FontClass[] {
+    return this.opened.catalog.db.classes;
+  }
+
+  /** The class of a family, once fontex-db settled on one. */
+  classOf(family: Family): FontClass | undefined {
+    return this.classes.find(({ id }) => id === family.class);
+  }
+
+  /** Name of the finer style within a family's class. */
+  subStyleOf({ record }: Family): string | undefined {
+    return record && this.opened.catalog.db.subStyleOf(record);
+  }
+
+  /** What fontex-db says of a family; see {@link FontDb.note}. */
+  dbNote({ record }: Family): DbNote | undefined {
+    return record ? this.opened.catalog.db.note(record) : undefined;
+  }
+
+  /** The family of a typeface a note names, if the catalog has it. */
+  familyOf({ record }: Typeface): Family | undefined {
+    return record ? this.catalog.ofRecord(record) : undefined;
+  }
+
+  /** What a family comes from; see {@link FontDb.tree}. */
+  ancestors({ record }: Family): Ancestor[] {
+    return record ? this.opened.catalog.db.tree(record) : [];
+  }
+
+  /**
+   * The rest of a family's note; see {@link FontDb.read}. It is
+   * fetched, once: ask when the family is opened.
+   */
+  async readDbNote({ name, record }: Family): Promise<DbText> {
+    if (!record) throw new Error(`Not in fontex-db: ${name}`);
+
+    return this.opened.catalog.db.read(record);
+  }
+
   /** See {@link SystemSource.progress}. */
   get systemProgress(): ListingProgress | undefined {
     this.watchProgress();
@@ -363,17 +408,18 @@ export class Fonts {
   }
 
   /**
-   * Drop stored font files, and release every font nothing shows.
-   * Ratings, notes and lists are never touched.
+   * Drop stored font files and the texts of fontex-db, and release
+   * every font nothing shows. Ratings, lists and the user's own notes
+   * are never touched.
    *
    * @param all - Also the files of kept families, and what is
    *   remembered about the system fonts. Otherwise only the rest.
    */
   async clearCache(all = false): Promise<void> {
-    const { cache, memory, system } = this.opened;
+    const { catalog, cache, memory, system } = this.opened;
 
     memory.release();
-    await cache.clear(all);
+    await Promise.all([cache.clear(all), catalog.db.forget()]);
 
     if (all) await system.forget();
   }

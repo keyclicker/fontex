@@ -6,16 +6,16 @@
 import type { Axis, FontInfo } from "../core";
 import type { FontState } from "./marks";
 
-/** Broad design class, where the source knows it. */
-export type Category = "sans" | "serif" | "mono" | "display" | "handwriting";
-
-export const CATEGORIES: readonly Category[] = [
+export const CATEGORIES = [
   "sans",
   "serif",
   "mono",
   "display",
   "handwriting",
-];
+] as const;
+
+/** What a source files a family under, where it does. */
+export type Category = (typeof CATEGORIES)[number];
 
 /**
  * A variation axis as a listing knows it: its range, without the
@@ -62,6 +62,12 @@ export interface Family {
 
   /** Rank at the source: lower is more used. Approximate, with ties. */
   popularity?: number;
+
+  /** Set by the catalog: its record in fontex-db; see {@link FontDb}. */
+  record?: string;
+
+  /** Set by the catalog: its class there, once it is settled. */
+  class?: string;
 
   /** Ids of the families this one supersedes; see {@link Catalog}. */
   replaces?: string[];

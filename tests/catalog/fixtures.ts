@@ -1,7 +1,7 @@
 /**
- * Shared test fixtures: family records, font files and their
- * descriptions, a scriptable source, and fakes of the page's font set
- * and of the font cache's storage.
+ * Shared test fixtures: family records, a small fontex-db, font files
+ * and their descriptions, a scriptable source, and fakes of the page's
+ * font set and of the font cache's storage.
  */
 
 import { readFileSync } from "node:fs";
@@ -20,6 +20,10 @@ import type {
   PreviewFont,
 } from "../../src/catalog";
 import { knobAxes, mergeInfo } from "../../src/catalog";
+import type {
+  DbSnapshot,
+  SnapshotRecord,
+} from "../../src/catalog/db-snapshot";
 import { familyId, slugify } from "../../src/catalog/names";
 import type { Feature, FontInfo } from "../../src/core";
 
@@ -48,6 +52,38 @@ export function family(
     axes: [],
     weights: [400],
     italics: [],
+    ...more,
+  };
+}
+
+/** A fontex-db of a few classes and these families. */
+export function dbSnapshot(
+  families: SnapshotRecord[],
+  more: Partial<DbSnapshot> = {},
+): DbSnapshot {
+  /** A class whose definition nobody reads. */
+  const one = (id: string, name: string, branch: string) => ({
+    id,
+    name,
+    branch,
+    definition: `${name}, defined`,
+  });
+
+  return {
+    commit: "c0ffee",
+    classes: [
+      one("didone", "Didone", "serif"),
+      {
+        ...one("slab", "Slab serif", "serif"),
+        subs: { typewriter: "Typewriter" },
+      },
+      one("neo-grotesque", "Neo-grotesque", "lineal"),
+      one("humanist-sans", "Humanist sans", "lineal"),
+      one("script", "Script", "script"),
+    ],
+    labels: [["Opus 5.6", "2026-12-27"]],
+    outside: [],
+    families,
     ...more,
   };
 }

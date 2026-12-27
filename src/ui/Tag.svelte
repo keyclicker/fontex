@@ -9,21 +9,35 @@ e.g. a filter in force.
 
   import Icon from "./Icon.svelte";
   import { IconClear } from "./icons";
+  import { tooltip } from "./tooltip.svelte";
 
   interface Props {
     children: Snippet;
     /** `accent` marks the one that deserves a second look. */
     tone?: "plain" | "accent";
+    /** Tooltip text. */
+    hint?: string;
     /** Adds a button that drops what the tag stands for. */
     onremove?: () => void;
     /** Names that button, e.g. `Remove the filter Serif`. */
     removeLabel?: string;
   }
 
-  let { children, tone = "plain", onremove, removeLabel }: Props = $props();
+  let {
+    children,
+    tone = "plain",
+    hint,
+    onremove,
+    removeLabel,
+  }: Props = $props();
 </script>
 
-<span class="tag" data-tone={tone} class:removable={onremove}>
+<span
+  class="tag"
+  class:removable={onremove}
+  data-tone={tone}
+  {@attach hint ? tooltip(hint) : undefined}
+>
   {@render children()}
 
   {#if onremove}

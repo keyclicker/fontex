@@ -5,7 +5,7 @@
  */
 
 import { namedWeights } from "./style";
-import type { Category, Family } from "./types";
+import type { Family } from "./types";
 import type { Rating, RatingRange } from "./userdata";
 
 // ---------------------------------------------------------------------
@@ -35,8 +35,11 @@ export interface Filters {
   /** Source ids to keep, e.g. `["google", "system"]`. */
   sources?: string[];
 
-  /** Any of these design classes. */
-  categories?: Category[];
+  /**
+   * Any of these classes of fontex-db, by id. {@link UNKNOWN} stands
+   * for the families without one.
+   */
+  classes?: string[];
 
   /**
    * `true`: families with at least one variation axis. `false`:
@@ -67,7 +70,7 @@ export type FilterId = keyof Filters;
 
 export const FILTER_IDS = [
   "sources",
-  "categories",
+  "classes",
   "variable",
   "italic",
   "weights",
@@ -79,8 +82,9 @@ export const FILTER_IDS = [
 
 /**
  * A family counts under this value of a filter when its source
- * doesn't say: system fonts have no category, for one. Such a family
- * fails the filter whenever it is set.
+ * doesn't say: system fonts list no scripts, for one. Such a family
+ * fails the filter whenever it is set. Classes are the exception: there
+ * it is a choice like the others, so that no family is out of reach.
  */
 export const UNKNOWN = "?";
 
@@ -89,7 +93,7 @@ export const UNKNOWN = "?";
  * filters as they are.
  *
  * @example
- * facets.counts.categories.get("serif"); // serifs among the rest
+ * facets.counts.classes.get("didone"); // didones among the rest
  * facets.counts.scripts.get(UNKNOWN); // families that list no scripts
  */
 export interface Facets {
@@ -177,7 +181,7 @@ export function filterTests(
   filters: Filters,
   user: UserFacts,
 ): Record<FilterId, FilterTest> {
-  const { sources, categories, variable, italic, weights } = filters;
+  const { sources, classes, variable, italic, weights } = filters;
   const { axes, scripts, rating, list } = filters;
 
   /** Families with no data for a filter count under {@link UNKNOWN}. */
@@ -196,11 +200,10 @@ export function filterTests(
       values: (family) => [family.source],
     },
 
-    categories: {
-      active: !!categories?.length,
-      passes: (family) =>
-        !!family.category && categories!.includes(family.category),
-      values: (family) => known(family.category, (category) => [category]),
+    classes: {
+      active: !!classes?.length,
+      passes: (family) => classes!.includes(family.class ?? UNKNOWN),
+      values: (family) => [family.class ?? UNKNOWN],
     },
 
     variable: {

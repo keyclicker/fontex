@@ -3,6 +3,7 @@
  * library.
  */
 
+import { FontDb } from "./db";
 import { Emitter } from "./emitter";
 import {
   type Facets,
@@ -84,6 +85,9 @@ export class Catalog {
   private entries: Entry[] = [];
   private byId = new Map<string, Family>();
 
+  /** fontex-db record → the family it is about. */
+  private byRecord = new Map<string, Family>();
+
   /**
    * `<family id>|<face>|<whole>` → the face's description, for the
    * ones asked for last; the first key is the oldest.
@@ -97,10 +101,12 @@ export class Catalog {
    *   name, the earlier source's is listed first.
    * @param userData - Needed for the `rating` and `list` filters, and
    *   to sort by rating.
+   * @param db - Gives families their class; it knows none by default.
    */
   constructor(
     readonly sources: readonly FontSource[],
     private readonly userData?: UserData,
+    readonly db: FontDb = new FontDb(),
   ) {
     for (const source of sources) {
       source.subscribe?.(() => {
@@ -154,6 +160,14 @@ export class Catalog {
   /** Look a family up, replaced ones included. */
   get(id: string): Family | undefined {
     return this.byId.get(id);
+  }
+
+  /**
+   * The family a fontex-db record is about. Of several with its name,
+   * the one the first source lists.
+   */
+  ofRecord(record: string): Family | undefined {
+    return this.byRecord.get(record);
   }
 
   /**
@@ -409,10 +423,10 @@ export class Catalog {
 
   /** Rebuild the merged view from what the sources listed. */
   private merge(): void {
-    // Copies: `replacedBy` is ours to write, the records are not
-    const families = this.sources
+    // Copies: what the catalog sets is ours to write, the records are not
+    const families: Family[] = this.sources
       .flatMap((source) => this.listed.get(source.id) ?? [])
-      .map((family) => ({ ...family }));
+      .map((family) => ({ ...family, record: this.db.find(family.name) }));
 
     this.byId = new Map(families.map((family) => [family.id, family]));
 
@@ -425,14 +439,33 @@ export class Catalog {
 
         // Unranked by its own source, it stands where that one stood
         family.popularity ??= replaced.popularity;
+        family.record ??= replaced.record;
       }
     }
+
+    this.classify(families);
 
     this.entries = families
       .map((family) => ({ family, key: searchKey(family.name) }))
       .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 
     this.changes.emit();
+  }
+
+  /** Give every family with a record its class, and index the records. */
+  private classify(families: readonly Family[]): void {
+    this.byRecord = new Map();
+
+    for (const family of families) {
+      const { record, replacedBy } = family;
+      if (record === undefined) continue;
+
+      family.class = this.db.classOf(record);
+
+      if (!replacedBy && !this.byRecord.has(record)) {
+        this.byRecord.set(record, family);
+      }
+    }
   }
 }
 

@@ -12,11 +12,13 @@ import {
   type Family,
   type FilterId,
   type Filters,
+  type FontClass,
   type PreviewStyle,
   type Query,
   type Rating,
   type RatingRange,
   styleName,
+  UNKNOWN,
   type WeightNeed,
 } from "../catalog";
 import type { Fonts } from "../fonts/fonts.svelte";
@@ -83,7 +85,20 @@ function describeRating(range: RatingRange): string {
   return `★ ${RATING_SIGNS[rule]} ${ratingStars(range, rule)}`;
 }
 
-/** Names of the design classes, as the UI spells them. */
+/** What stands for the families without a class among the classes. */
+export const UNCLASSIFIED = "Unclassified";
+
+/** The classes as the sidebar groups them: a name and its branches. */
+export const CLASS_GROUPS: readonly {
+  label: string;
+  has: (branch: FontClass["branch"]) => boolean;
+}[] = [
+  { label: "Serif", has: (branch) => branch === "serif" },
+  { label: "Sans", has: (branch) => branch === "lineal" },
+  { label: "Other", has: (branch) => !["serif", "lineal"].includes(branch) },
+];
+
+/** Names of the categories a source files fonts under. */
 export const CATEGORY_LABELS: Record<Category, string> = {
   sans: "Sans serif",
   serif: "Serif",
@@ -138,14 +153,14 @@ const SEARCH = "search";
 /** One thing that narrows the list: the search, or a set filter. */
 export interface Narrowing {
   id: FilterId | typeof SEARCH;
-  /** In a few words, e.g. `Sans serif, Serif`. */
+  /** In a few words, e.g. `Garalde, Didone`. */
   label: string;
 }
 
 /** Each set filter of `filters` in a few words. */
 function describeFilters(filters: Filters, fonts: Fonts): FilterWords {
   const words: FilterWords = {};
-  const { sources, rating, list, categories, variable } = filters;
+  const { sources, rating, list, classes, variable } = filters;
   const { italic, weights, axes, scripts } = filters;
 
   if (sources) {
@@ -158,8 +173,8 @@ function describeFilters(filters: Filters, fonts: Fonts): FilterWords {
 
   if (list) words.list = fonts.userData.list(list)?.name ?? "A list";
 
-  if (categories) {
-    words.categories = categories.map((c) => CATEGORY_LABELS[c]).join(", ");
+  if (classes) {
+    words.classes = classes.map((id) => classLabel(id, fonts)).join(", ");
   }
 
   if (variable !== undefined) {
@@ -175,6 +190,13 @@ function describeFilters(filters: Filters, fonts: Fonts): FilterWords {
   if (scripts) words.scripts = scripts.map(scriptLabel).join(", ");
 
   return words;
+}
+
+/** A class by name, from its id; {@link UNKNOWN} has one too. */
+function classLabel(id: string, fonts: Fonts): string {
+  if (id === UNKNOWN) return UNCLASSIFIED;
+
+  return fonts.classes.find((one) => one.id === id)?.name ?? id;
 }
 
 /** `Light 300 to Black 900, 4+ weights`: what the weights must reach. */
@@ -212,7 +234,7 @@ export interface LibraryState {
   collapsed: Record<string, boolean>;
 }
 
-const STATE_VERSION = 5;
+const STATE_VERSION = 6;
 const STORAGE_KEY = "fontex:library";
 
 export const PREVIEW_SIZE_LIMITS = { min: 12, max: 96 } as const;
@@ -504,6 +526,14 @@ export class LibraryStore {
   setCollapsed(section: string, collapsed: boolean): void {
     this.state.collapsed[section] = collapsed;
     this.save();
+  }
+
+  /** Open state and toggle of the section saved under `id`. */
+  section(id: string): { open: boolean; ontoggle: (open: boolean) => void } {
+    return {
+      open: !this.state.collapsed[id],
+      ontoggle: (open) => this.setCollapsed(id, !open),
+    };
   }
 
   // --- Lists ---------------------------------------------------------
