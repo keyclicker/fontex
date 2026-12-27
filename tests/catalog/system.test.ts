@@ -199,6 +199,30 @@ describe("groupLocalFonts", () => {
     expect(noto.weights).toEqual([400]);
   });
 
+  it("lists the rest when a font's file can't be had", async () => {
+    const locked: LocalFont = {
+      ...face("Locked", "Bold", fontFile([])),
+      blob: async () => {
+        throw new TypeError("The font Locked-Bold could not be accessed.");
+      },
+    };
+
+    const families = await familiesOf([
+      face("Hack", "Regular", fontFile([], 100)),
+      locked,
+      face("Lato", "Regular", fontFile([], 101)),
+    ]);
+
+    expect(families.map(({ name }) => name)).toEqual([
+      "Hack",
+      "Locked",
+      "Lato",
+    ]);
+
+    // Drawn by name, as installed: only its axes stay unknown
+    expect(families[1]).toMatchObject({ axes: undefined, weights: [700] });
+  });
+
   it("reads each face of a collection, for the family it belongs to", async () => {
     const file = collectionFile();
 
@@ -296,6 +320,8 @@ describe("groupLocalFonts", () => {
 });
 
 describe("SystemSource", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
   it("is unavailable where the API doesn't exist", async () => {
     const source = new SystemSource({ permission: async () => "prompt" });
 
@@ -364,6 +390,42 @@ describe("SystemSource", () => {
 
     expect(await source.connect()).toBe("denied");
     expect(await source.list()).toEqual([]);
+  });
+
+  it("says why when the browser refuses the list", async () => {
+    const source = new SystemSource({
+      query: async () => {
+        throw new DOMException("Page needs to be visible.", "SecurityError");
+      },
+      permission: async () => "granted",
+    });
+
+    await expect(source.list()).rejects.toThrow("Page needs to be visible.");
+    expect(source.progress).toBeUndefined();
+  });
+
+  it("waits for a page out of sight before it asks", async () => {
+    const page = Object.assign(new EventTarget(), {
+      visibilityState: "hidden",
+    });
+    const query = vi.fn(async () => [face("Hack", "Regular", fontFile([]))]);
+
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("queryLocalFonts", query);
+    vi.stubGlobal("navigator", {
+      permissions: { query: async () => ({ state: "granted" }) },
+    });
+
+    const source = new SystemSource(undefined, undefined, fakeStorage());
+    const listing = source.list();
+
+    await new Promise((soon) => setTimeout(soon));
+    expect(query).not.toHaveBeenCalled();
+
+    page.visibilityState = "visible";
+    page.dispatchEvent(new Event("visibilitychange"));
+
+    expect((await listing).map(({ name }) => name)).toEqual(["Hack"]);
   });
 
   it("renders a static family under its own name", async () => {

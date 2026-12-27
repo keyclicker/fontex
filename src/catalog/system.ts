@@ -78,8 +78,11 @@ export interface LocalFontsApi {
 function browserApi(): LocalFontsApi {
   const scope = globalThis as { queryLocalFonts?: () => Promise<LocalFont[]> };
 
+  const query = scope.queryLocalFonts?.bind(scope);
+
   return {
-    query: scope.queryLocalFonts?.bind(scope),
+    // A page out of sight is refused the list, permission or not
+    query: query && (() => pageVisible().then(query)),
 
     permission: async () => {
       const name = "local-fonts" as PermissionName;
@@ -87,6 +90,15 @@ function browserApi(): LocalFontsApi {
       return (await navigator.permissions.query({ name })).state;
     },
   };
+}
+
+/** Settles once the page is in sight: at once, if it is already. */
+async function pageVisible(): Promise<void> {
+  while (document.visibilityState !== "visible") {
+    await new Promise((change) =>
+      document.addEventListener("visibilitychange", change, { once: true }),
+    );
+  }
 }
 
 /**
@@ -140,8 +152,16 @@ export class LocalFiles {
     const named = this.byName.get(font.postscriptName);
     if (named) return named;
 
-    const blob = await font.blob();
-    const key = await fileKey(blob);
+    // A font may be listed whose file the browser can't open: it must
+    // not take the rest of the listing down with it
+    let blob: Blob;
+    let key: string;
+    try {
+      blob = await font.blob();
+      key = await fileKey(blob);
+    } catch {
+      return { key: `unreadable:${font.postscriptName}` };
+    }
 
     const known = this.byKey.get(key);
     if (known) return known;
@@ -479,6 +499,10 @@ export class SystemSource implements FontSource {
     return status;
   }
 
+  /**
+   * Rejects when the browser doesn't hand out the list. A font whose
+   * file can't be read is listed all the same, without its axes.
+   */
   async list(): Promise<Family[]> {
     if (!this.api.query || (await this.status()) !== "ready") return [];
 
@@ -491,8 +515,6 @@ export class SystemSource implements FontSource {
         known,
         (progress) => this.report(progress),
       );
-    } catch {
-      return [];
     } finally {
       this.report(undefined);
     }

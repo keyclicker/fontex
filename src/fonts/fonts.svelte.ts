@@ -52,6 +52,9 @@ export interface SourceState {
 
   /** Families it lists right now. */
   count: number;
+
+  /** Why its last listing failed; `undefined` if it didn't. */
+  failure?: string;
 }
 
 /** What survives a reload, beside the user data. */
@@ -96,6 +99,13 @@ export const SYSTEM_STATUS_TEXT: Record<SourceStatus, string> = {
     "This browser can't list installed fonts. It takes a Chromium " +
     "browser, on HTTPS or localhost.",
 };
+
+/** What an error says, for the user to pass on. */
+function reason(error: unknown): string | undefined {
+  if (error === undefined) return undefined;
+
+  return error instanceof Error ? error.message : String(error);
+}
 
 // ---------------------------------------------------------------------
 // Store
@@ -148,6 +158,7 @@ export class Fonts {
       status: this.statuses[id] ?? "ready",
       listing: catalog.listing(id),
       count: catalog.search({ sources: [id] }).length,
+      failure: reason(catalog.failure(id)),
     }));
   });
 
@@ -424,7 +435,10 @@ export class Fonts {
     if (all) await system.forget();
   }
 
-  /** Ask for the system fonts. Call it from a click handler. */
+  /**
+   * Ask for the system fonts, or once more after a failure. Call it
+   * from a click handler.
+   */
   async connectSystem(): Promise<void> {
     await this.opened.system.connect();
     await this.probe();

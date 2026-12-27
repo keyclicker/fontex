@@ -69,6 +69,7 @@ UI reaches a font.
 - **System fonts** need the desktop app; or Chromium, HTTPS or
   localhost, and a click on `Grant access`. The first listing reads
   every font file: seconds, with a progress bar. Later ones don't.
+  A file that can't be read costs its font the axes, not the listing.
 - **Previews**: a list row asks for a subset holding only the
   characters it shows, in the one style it draws, batched per
   stylesheet. A row that scrolls past asks for nothing, and a style
