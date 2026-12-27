@@ -153,8 +153,16 @@ describe("groupLocalFonts", () => {
       italics: [400, 700],
     });
     expect(ubuntu.files).toMatchObject([
-      { blob: roman, italic: false, weights: [100, 400, 800] },
-      { blob: italic, italic: true, weights: [400, 700] },
+      {
+        font: { postscriptName: "UbuntuSans-Thin" },
+        italic: false,
+        weights: [100, 400, 800],
+      },
+      {
+        font: { postscriptName: "UbuntuSans-Italic" },
+        italic: true,
+        weights: [400, 700],
+      },
     ]);
   });
 
@@ -237,6 +245,24 @@ describe("groupLocalFonts", () => {
     ]);
 
     expect(reads).toBe(1);
+  });
+
+  it("asks once for a file whose faces it knows by name", async () => {
+    const reads = { count: 0 };
+    const file = collectionFile();
+
+    const named = (postscriptName: string, family: string): LocalFont => ({
+      ...countedFace(family, "Regular", file, reads),
+      postscriptName,
+    });
+
+    const families = await familiesOf([
+      named("FontexTest-Thin", "Fontex Test"),
+      named("FontexTestCFF-Bold", "Fontex Test CFF"),
+    ]);
+
+    expect(reads.count).toBe(1);
+    expect(families.map(({ axes }) => axes?.length)).toEqual([2, 0]);
   });
 
   it("reads only the families an earlier listing doesn't know", async () => {
@@ -542,9 +568,9 @@ describe("SystemSource, between sessions", () => {
     const loaded = await source.load(ubuntu);
     await source.load(ubuntu);
 
-    // One file behind both faces, registered once
+    // One file behind both faces: asked for by each, then registered
     expect(loaded.family).toBe("fontex-system-ubuntu-sans");
-    expect(reads.count).toBe(2);
+    expect(reads.count).toBe(3);
     expect(page.size).toBe(1);
     expect(memory.families.size).toBe(UBUNTU.size);
 

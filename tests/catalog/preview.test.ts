@@ -7,7 +7,12 @@ import { FakeCacheStorage, type FakeFace, fakePage, family } from "./fixtures";
 /** Let queued microtasks and the fake fetches run. */
 const settle = (): Promise<void> => new Promise((done) => setTimeout(done));
 
+/** Whether a request is for a font file, not a stylesheet. */
+const isFile = (url: string): boolean => url.startsWith(FILES);
+const FILES = "https://fonts.test/";
+
 describe("GoogleSource.preview", () => {
+  /** The stylesheets asked for. */
   let requests: URL[];
   let page: Set<FakeFace>;
   let online: boolean;
@@ -19,6 +24,8 @@ describe("GoogleSource.preview", () => {
 
     // Answer like the CSS API: one rule per family asked for
     vi.stubGlobal("fetch", async (url: string) => {
+      if (isFile(url)) return new Response(new ArrayBuffer(8));
+
       requests.push(new URL(url));
       if (!online) throw new TypeError("Failed to fetch");
 
@@ -27,7 +34,7 @@ describe("GoogleSource.preview", () => {
 
         return (
           `@font-face { font-family: '${name}'; ` +
-          `src: url(https://fonts.test/${name}.woff2); }`
+          `src: url(${FILES}${name}.woff2); }`
         );
       });
 
@@ -136,15 +143,54 @@ describe("GoogleSource.preview", () => {
     ]);
   });
 
-  it("leaves the font files to the browser", async () => {
+  it("hands the browser the bytes, not the address", async () => {
     source().preview(family("google", "Lato"));
     await settle();
 
     const [face] = page;
 
-    // Fetched when a row draws with it, not before
-    expect(face.source).toBe('url("https://fonts.test/Lato.woff2")');
-    expect(face.status).toBe("unloaded");
+    // Chromium never lets go of a file it fetched for a face itself
+    expect(face.source).toBeInstanceOf(ArrayBuffer);
+    expect(face.status).toBe("loaded");
+  });
+
+  it("is loading until its font file came in", async () => {
+    const google = source();
+    const lato = family("google", "Lato");
+
+    const { fetch } = globalThis;
+    let answer = (): void => {};
+
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (isFile(url)) await new Promise<void>((done) => (answer = done));
+
+      return fetch(url);
+    });
+
+    google.preview(lato);
+    await settle();
+    expect(google.preview(lato).state).toBe("loading");
+
+    answer();
+    await settle();
+    expect(google.preview(lato).state).toBe("ready");
+  });
+
+  it("fails a family whose font file can't be had", async () => {
+    const google = source();
+    const lato = family("google", "Lato");
+
+    const { fetch } = globalThis;
+
+    vi.stubGlobal("fetch", async (url: string) =>
+      isFile(url) ? new Response(null, { status: 404 }) : fetch(url),
+    );
+
+    google.preview(lato);
+    await settle();
+
+    expect(google.preview(lato).state).toBe("failed");
+    expect(page.size).toBe(0);
   });
 
   it("splits a long list into batches", async () => {

@@ -129,7 +129,7 @@ describe("WebFonts", () => {
       },
     );
 
-    await expect(load()).rejects.toThrow("The browser rejected this font");
+    await expect(load()).rejects.toThrow("This font can't be drawn");
 
     expect(page.size).toBe(0);
     expect(memory.families.count).toBe(0);

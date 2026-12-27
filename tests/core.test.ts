@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { FontReadError, preloadCore, readFont } from "../src/core";
+import startCore from "../src/core/pkg/fontex_core.js";
 import { interFile } from "./catalog/fixtures";
 
 // ---------------------------------------------------------------------
@@ -348,5 +349,25 @@ describe("loading", () => {
       "woff2",
       "otf",
     ]);
+  });
+
+  it("gives back the memory a large file took", async () => {
+    vi.useFakeTimers();
+
+    // Asked to start again, the glue hands out the live core instead
+    const size = async (): Promise<number> =>
+      (await startCore({ module_or_path: "" })).memory.buffer.byteLength;
+
+    const large = new Uint8Array(8 * 1024 * 1024);
+    large.set(fixture("static.otf"));
+
+    await readFont(large);
+    expect(await size()).toBeGreaterThan(large.length);
+
+    vi.runAllTimers();
+    vi.useRealTimers();
+    expect(await size()).toBeLessThan(large.length);
+
+    expect((await readFont(fixture("static.otf"))).names.style).toBe("Bold");
   });
 });
