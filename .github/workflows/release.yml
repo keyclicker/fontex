@@ -1,0 +1,212 @@
+# Checks, packages and tests fontex, then drafts its release. This is
+# all the CI there is: it runs for a `v*` tag, or by hand as a dry run,
+# which stops short of the release and leaves the packages as artifacts.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+# No caches: a release is too rare to find one, and starts clean
+jobs:
+  check:
+    name: Check
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+
+      - name: The tag is the version of package.json
+        if: github.ref_type == 'tag'
+        run: test "$GITHUB_REF_NAME" = "v$(npm pkg get version | tr -d '"')"
+
+      - name: Install the tools
+        env:
+          RELEASES: https://github.com/wasm-bindgen/wasm-bindgen/releases
+        run: |
+          rustup target add wasm32-unknown-unknown
+
+          # The CLI has to be the version the core is locked to
+          version=$(cargo pkgid --manifest-path core/Cargo.toml wasm-bindgen)
+          version=${version##*@}
+          name=wasm-bindgen-$version-x86_64-unknown-linux-musl
+
+          curl -sSfL "$RELEASES/download/$version/$name.tar.gz" |
+            tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
+
+          npm ci
+
+      - name: Types, and the web build
+        run: npm run build
+
+      - name: Tests
+        run: npm test
+
+      - name: Core tests
+        run: npm run test:core
+
+      - name: Core format and lints
+        working-directory: core
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+
+      # The same files on every system: the packages only wrap them
+      - name: Bundle the desktop app
+        run: npm run bundle:desktop
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bundle
+          path: desktop/dist
+          if-no-files-found: error
+          retention-days: 1
+
+  # Each package is made and tried on a machine of its own kind
+  package:
+    name: Package for ${{ matrix.system }}
+    needs: check
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+
+    strategy:
+      matrix:
+        include:
+          - { system: mac-arm64, runner: macos-26 }
+          - { system: mac-x64, runner: macos-26-intel }
+          - { system: win-x64, runner: windows-2025 }
+          - { system: win-arm64, runner: windows-11-arm }
+          - { system: linux-x64, runner: ubuntu-26.04 }
+          - { system: linux-arm64, runner: ubuntu-26.04-arm }
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24 }
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: bundle, path: desktop/dist }
+
+      - run: npm ci
+
+      # Without its `pre` script: the bundle is there already
+      - name: Package
+        run: npm run --ignore-scripts package:desktop
+
+      # As a user would: from the disk image, and past Gatekeeper only
+      # because nothing marks the copy as downloaded
+      - name: Try it on macOS
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -quiet -nobrowse -mountpoint dmg desktop/release/*.dmg
+          ditto dmg/Fontex.app from-dmg/Fontex.app
+          ditto -x -k desktop/release/*.zip from-zip
+
+          for app in from-dmg/Fontex.app from-zip/Fontex.app; do
+            codesign --verify --deep --strict --verbose=2 "$app"
+          done
+
+          node scripts/desktop/smoke.mjs from-dmg/Fontex.app/Contents/MacOS/Fontex
+
+      # `rejected` alone is an unknown developer's app, which the user can
+      # let through. With a broken signature, macOS would name the flaw
+      # here and call the app damaged, with no way past it
+      - name: Gatekeeper finds it unknown, not damaged
+        if: runner.os == 'macOS'
+        run: |
+          app=from-zip/Fontex.app
+          xattr -rw com.apple.quarantine "0081;00000000;Safari;" $app
+
+          verdict=$(spctl --assess --type execute -vv $app 2>&1 || true)
+          echo "$verdict"
+          test "$verdict" = "$app: rejected"
+
+      - name: Try it on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $setup = Get-Item desktop/release/*.exe
+          Start-Process -Wait $setup -ArgumentList /S, /currentuser, /D=C:\Fontex
+          node scripts/desktop/smoke.mjs C:\Fontex\Fontex.exe
+
+      # The runner has libraries that a new Ubuntu lacks
+      - name: The deb asks for every library it needs
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm --volume "$PWD/desktop/release:/packages:ro" \
+            ubuntu:24.04 bash -e -o pipefail -c '
+              apt-get update -qq
+              apt-get install -qq -y /packages/*.deb > /dev/null
+              ldd /opt/Fontex/fontex | tee /dev/stderr | (! grep "not found")
+            '
+
+      # Ubuntu keeps user namespaces, which Chromium's sandbox needs, to
+      # the programs that have an AppArmor profile: the deb brings one
+      - name: Try it on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y xvfb ./desktop/release/*.deb
+
+          xvfb-run -a node scripts/desktop/smoke.mjs fontex
+          xvfb-run -a node scripts/desktop/smoke.mjs desktop/release/*.AppImage
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fontex-${{ matrix.system }}
+          path: |
+            desktop/release/fontex-*
+            !desktop/release/*.blockmap
+          if-no-files-found: error
+
+          # They are compressed already
+          compression-level: 0
+
+  release:
+    name: Draft the release
+    needs: package
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    permissions: { contents: write }
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { pattern: fontex-*, path: packages, merge-multiple: true }
+
+      - name: Sum them up
+        working-directory: packages
+        run: |
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" .
+
+          ls -l
+          cat SHA256SUMS
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: SHA256SUMS, path: packages/SHA256SUMS }
+
+      # Whoever publishes it writes what is new on top of the notes
+      - name: Draft the release
+        if: github.ref_type == 'tag'
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          gh release create "$GITHUB_REF_NAME" packages/* \
+            --draft --verify-tag \
+            --title "$GITHUB_REF_NAME" \
+            --notes-file desktop/release-notes.md

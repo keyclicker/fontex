@@ -44,6 +44,30 @@ letter changes.
 
 ## Installation
 
+Download the app from the [latest release][release]. It lists the fonts
+installed on your computer from the start.
+
+| System | File |
+| --- | --- |
+| macOS | `mac-arm64.dmg` for Apple silicon, `mac-x64.dmg` for Intel |
+| Windows | `win-x64.exe`, or `win-arm64.exe` for ARM |
+| Ubuntu, Debian | `linux-amd64.deb`, or `linux-arm64.deb` for ARM |
+| Other Linux | `linux-x86_64.AppImage`, or `linux-arm64.AppImage` for ARM |
+
+The app isn't signed yet, so the system warns you the first time:
+
+- **macOS**: drag the app to Applications, open it, and click **Done**
+  in the warning. Then go to **System Settings › Privacy & Security**,
+  scroll down and click **Open Anyway**.
+- **Windows**: in the SmartScreen window, click **More info**, then
+  **Run anyway**.
+- **AppImage**: allow it to run first, with `chmod +x`. On Ubuntu, take
+  the deb: there Chromium's sandbox works only in the installed app.
+
+[release]: https://github.com/keyclicker/fontex/releases/latest
+
+### From the sources
+
 You'll need Node.js, Rust with the `wasm32-unknown-unknown` target, and
 the `wasm-bindgen` CLI version pinned in `core/Cargo.lock`. See the
 [font core setup](docs/reference.md#font-core) for details.
@@ -59,8 +83,7 @@ Open the local URL printed by Vite. To build a standalone page, run
 `npm run build` and open `dist/index.html`. The page fetches catalog
 fonts as you view them.
 
-`npm run desktop` starts fontex as a desktop app, which lists the fonts
-installed on your computer from the start. See
+`npm run desktop` starts the desktop app instead. See
 [Desktop app](docs/reference.md#desktop-app).
 
 ## Quick start

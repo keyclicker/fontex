@@ -39,6 +39,10 @@ mac:
   target: [dmg, zip]
   category: public.app-category.graphics-design
 
+  # Ad-hoc: enough for Apple silicon to run it, not for Gatekeeper to
+  # trust it. With a Developer ID, take this out and add `notarize`
+  identity: "-"
+
 win:
   target: [nsis]
 
@@ -56,6 +60,20 @@ linux:
 
 deb:
   packageCategory: graphics
+
+  # electron-builder's own list, and the sound library: Chromium won't
+  # start without it, and the list leaves it out
+  depends:
+    - libasound2t64 | libasound2
+    - libatspi2.0-0
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libsecret-1-0
+    - libuuid1
+    - libxss1
+    - libxtst6
+    - xdg-utils
 
 toolsets:
   # Needs no FUSE 2 on the system, and keeps Chromium's sandbox on

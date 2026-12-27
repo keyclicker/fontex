@@ -20,10 +20,10 @@
 // @ts-check
 
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { builtApp, DesktopApp } from "./app.mjs";
+import { family, kindOf } from "./processes.mjs";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -94,7 +94,7 @@ async function session() {
 
 /** Scroll the Library from top to bottom, a screen at a time. */
 async function scrollLibrary() {
-  await press("KeyQ");
+  await app.press("KeyQ");
   await app.until(`${LIST}?.querySelector("[role=option]") != null`);
 
   while (await scrollOn()) await sleep(SCROLL_PAUSE_MS);
@@ -118,14 +118,14 @@ function scrollOn() {
 
 /** Open the most popular fonts in Font, one after the other. */
 async function openFonts() {
-  await press("Home");
+  await app.press("Home");
 
   for (let i = 0; i < OPENED_FONTS; i++) {
-    await press("ArrowDown");
-    await press("Enter");
+    await app.press("ArrowDown");
+    await app.press("Enter");
     await drawn();
 
-    await press("KeyQ");
+    await app.press("KeyQ");
   }
 }
 
@@ -137,11 +137,11 @@ async function compareFonts() {
       `${LIST}.querySelector(".name")?.textContent === ${JSON.stringify(name)}`,
     );
 
-    await press("Home");
-    await press(["KeyZ", "KeyX", "KeyC", "KeyV"][i]);
+    await app.press("Home");
+    await app.press(["KeyZ", "KeyX", "KeyC", "KeyV"][i]);
   }
 
-  await press("KeyE");
+  await app.press("KeyE");
   await type(`[aria-label="Sample text"]`, COMPARED_TEXT.repeat(10));
   await drawn();
 }
@@ -149,27 +149,6 @@ async function compareFonts() {
 // ---------------------------------------------------------------------
 // The page
 // ---------------------------------------------------------------------
-
-/**
- * Press a key outside any field.
- *
- * @param {string} code
- */
-async function press(code) {
-  await app.evaluate(`(() => {
-    document.activeElement?.blur();
-    document.body.dispatchEvent(
-      new KeyboardEvent("keydown", {
-        code: "${code}",
-        key: "${code}",
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-  })()`);
-
-  await sleep(100);
-}
 
 /**
  * Replace what a field holds.
@@ -220,50 +199,6 @@ async function report(scenario) {
   const cells = [scenario, ...sizes.map((size) => size.toFixed(0))];
 
   console.log(cells.map(cell).join(""));
-}
-
-/**
- * A process and everything it started.
- *
- * @param {number} root
- * @returns {number[]}
- */
-function family(root) {
-  const children = Map.groupBy(
-    readdirSync("/proc").filter((name) => /^\d+$/.test(name)),
-    (pid) => parentOf(pid),
-  );
-
-  /** @type {(pid: number) => number[]} */
-  const tree = (pid) => [
-    pid,
-    ...(children.get(pid) ?? []).flatMap((child) => tree(Number(child))),
-  ];
-
-  return tree(root);
-}
-
-/** @param {string} pid */
-function parentOf(pid) {
-  try {
-    // The name before it is in brackets, and may hold anything
-    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
-
-    return Number(stat.slice(stat.lastIndexOf(")")).split(" ")[2]);
-  } catch {
-    // Gone since it was listed
-    return undefined;
-  }
-}
-
-/** @param {number} pid */
-function kindOf(pid) {
-  const command = readFileSync(`/proc/${pid}/cmdline`, "utf8");
-
-  // The sandbox helper only waits for the zygote it started
-  if (command.includes("chrome-sandbox")) return "zygote";
-
-  return /--type=([\w-]+)/.exec(command)?.[1] ?? "browser";
 }
 
 /**
