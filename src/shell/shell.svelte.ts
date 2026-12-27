@@ -13,6 +13,7 @@ import {
   IconFont,
   IconLibrary,
 } from "../ui/icons";
+import { dressWindow } from "./native-window";
 
 // ---------------------------------------------------------------------
 // Model
@@ -150,9 +151,15 @@ export class Shell {
     this.save();
   }
 
-  /** Put the theme on the root, for the tokens to pick up. */
+  /**
+   * Put the theme on the root, for the tokens to pick up, and on the
+   * window around the page.
+   */
   private paint(): void {
     document.documentElement.dataset.theme = this.state.theme;
+
+    // A constant in a build, which leaves the native side off the web
+    if (import.meta.env.MODE === "tauri") dressWindow(this.state.theme);
   }
 }
 

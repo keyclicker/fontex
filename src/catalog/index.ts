@@ -33,6 +33,7 @@ import { Catalog } from "./catalog";
 import { FontDb } from "./db";
 import { GoogleSource } from "./google";
 import { FontMemory } from "./memory";
+import { nativeApi } from "./native-fonts";
 import { RegistrySource } from "./registry";
 import { type DocumentStorage, LocalDocumentStorage } from "./storage";
 import { SYSTEM_LISTING_KEY, SystemSource } from "./system";
@@ -197,7 +198,12 @@ export async function openCatalog(
   });
 
   const web = new WebFonts(cache, memory);
-  const system = new SystemSource(undefined, memory, storage.systemListing);
+  const system = new SystemSource(
+    // A constant in a build, which leaves the native side off the web
+    import.meta.env.MODE === "tauri" ? nativeApi() : undefined,
+    memory,
+    storage.systemListing,
+  );
   const user = new UserSource();
 
   const catalog = new Catalog(

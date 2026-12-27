@@ -40,6 +40,9 @@ reader compiled to WebAssembly. Overview: `README.md`.
 - After editing `core/`: `npm run test:core`, `cargo fmt` and
   `cargo clippy --all-targets` in `core/`. New test fonts come from
   `core/tests/fixtures/make.py`, not from the web.
+- `src-tauri/` is the desktop app. After editing it: `cargo fmt` and
+  `cargo clippy --all-targets` there. Reach its commands through
+  `src/catalog/native-fonts.ts` and `src/shell/native-window.ts` only.
 - Every npm script builds the core first (`scripts/build-core.mjs`):
   it needs `cargo` with the `wasm32-unknown-unknown` target, and
   `wasm-bindgen` at the version `core/Cargo.lock` pins (`PATH` or

@@ -166,6 +166,38 @@ describe("groupLocalFonts", () => {
     ]);
   });
 
+  it("reads no file the native backend has read", async () => {
+    const reads = { count: 0 };
+    const native = {
+      file: "/fonts/collection.ttc",
+      axes: [WGHT],
+      info: async () => Promise.reject(new Error("Not asked for")),
+    };
+
+    const noto = await readFamily("Noto Sans", [
+      {
+        ...countedFace("Noto Sans", "Thin", damagedFile(), reads),
+        native: { ...native, face: 0 },
+      },
+      {
+        ...countedFace("Noto Sans", "Bold", damagedFile(), reads),
+        native: { ...native, face: 0 },
+      },
+      {
+        ...countedFace("Noto Sans", "Bold Italic", damagedFile(), reads),
+        native: { ...native, face: 1 },
+      },
+    ]);
+
+    expect(reads.count).toBe(0);
+    expect(noto.family).toMatchObject({
+      axes: [WGHT],
+      weights: [100, 700],
+      italics: [700],
+    });
+    expect(noto.files).toMatchObject([{ face: 0 }, { face: 1 }]);
+  });
+
   it("tells files of the same size apart", async () => {
     const [plain] = await familiesOf([
       face("Plain", "Bold", fontFile([], 100, 1)),

@@ -1,0 +1,29 @@
+[package]
+name = "fontex"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+license = "AGPL-3.0-only"
+description = "The Fontex desktop app: a native window around the web UI"
+publish = false
+
+[dependencies]
+fontex-core = { path = "../core" }
+
+tauri = { version = "2.13", default-features = false, features = ["common-controls-v6", "compression", "wry", "x11"] }
+tauri-plugin-single-instance = "2.5"
+tauri-plugin-window-state = "2.5"
+
+fontdb = "0.24"
+open = "5"
+serde = { version = "1", features = ["derive"] }
+
+[build-dependencies]
+tauri-build = { version = "2.8", features = [] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

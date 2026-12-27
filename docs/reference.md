@@ -23,6 +23,8 @@ npm run dev             # dev server
 npm run check           # svelte-check: types of .svelte and .ts
 npm run build           # check, then write dist/index.html
 npm test                # catalog, stores, keymap and font reader tests
+npm run desktop         # the desktop app, on the dev server
+npm run build:desktop   # the desktop app, packaged for this system
 npm run build:core      # the font core: Rust to WebAssembly
 npm run test:core       # the font core's own tests (cargo test)
 npm run sync:google     # refresh the Google Fonts snapshot
@@ -55,7 +57,7 @@ UI reaches a font.
 | ------------ | -------------------------------------------------- |
 | Curated      | `registry-fonts.ts`: full upstream builds          |
 | Google Fonts | 1,961 families from `google-fonts.json`            |
-| System       | Installed fonts, via the Local Font Access API     |
+| System       | Installed: Local Font Access API, or the desktop's |
 | My fonts     | Files (session only) and URLs (fetched on reload)  |
 
 - **Curated wins**: a registry family replaces the Google one it
@@ -227,6 +229,36 @@ and writes `src/core/pkg/` (not committed). The test fonts in
 `core/tests/fixtures/` are made by `make.py` there. Tests that need a
 real web font read Inter's subsets from `@fontsource-variable/inter`,
 a package for tests alone.
+
+## Desktop app
+
+`src-tauri/` puts the same UI in a native window with
+[Tauri](https://tauri.app). The page runs in the system's own web
+view: WebKit on macOS and Linux, Chromium's WebView2 on Windows.
+`vite build --mode tauri` builds the UI into `src-tauri/dist/`, a
+folder of files instead of the web's one, and Tauri compiles it into
+the executable. The web build stays as it is: what is the desktop's
+own sits behind `import.meta.env.MODE === "tauri"`, a constant.
+
+| File                         | What                                   |
+| ---------------------------- | -------------------------------------- |
+| `src/main.rs`                | Plugins, commands, a single instance   |
+| `src/window.rs`              | The window; shown once its page loaded |
+| `src/fonts.rs`               | Installed fonts: list, read, describe  |
+| `capabilities/main.json`     | All the page may ask: four commands    |
+| `tauri.conf.json`            | Window, content policy, packages       |
+
+- **System fonts** need no permission and no click. `fontdb` finds
+  them, `fontex_core` reads them natively: a few hundred fonts take
+  some 50 ms, and no file reaches the page until its family loads.
+  The page can only read a file that a listing named.
+- **Links** open in the system's browser; no other address opens in
+  the window.
+- **The frame** follows the page's theme.
+
+Building it needs a Rust toolchain and, on Linux, the WebKitGTK 4.1
+headers: see Tauri's
+[prerequisites](https://tauri.app/start/prerequisites/).
 
 ## Font information
 

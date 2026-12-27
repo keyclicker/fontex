@@ -1,5 +1,6 @@
 /**
- * System fonts, through Chromium's Local Font Access API.
+ * System fonts: through Chromium's Local Font Access API in a browser,
+ * through the native backend in the desktop app (`native-fonts.ts`).
  *
  * The API hands out one entry per face, and one per named instance of
  * a variable font. Faces are grouped into families by name; axes come
@@ -18,10 +19,8 @@
  * Learning a family's axes means reading its files, so a listing is
  * remembered between sessions: only families whose faces changed are
  * read again. The files of a variable family are read when it loads,
- * and let go with it.
- *
- * The desktop backend replaces this class later, behind the same
- * interface.
+ * and let go with it. The native backend lists the axes itself, so
+ * there a listing reads no file here.
  */
 
 import { type FontInfo, readFaces } from "../core";
@@ -60,9 +59,25 @@ export interface LocalFont {
 
   /** The face's whole file. */
   blob(): Promise<Blob>;
+
+  /** What the native backend read from the file; absent in a browser. */
+  native?: NativeFace;
 }
 
-/** The parts of the browser the source needs; tests fake them. */
+/** A face the native backend has read, so the page doesn't have to. */
+export interface NativeFace {
+  /** Tells its file from the others. */
+  file: string;
+
+  /** Index of the face in its file: above 0 only in a collection. */
+  face: number;
+  axes: AxisRange[];
+
+  /** Describe the face in full. */
+  info(): Promise<FontInfo>;
+}
+
+/** The parts of the platform the source needs; tests fake them. */
 export interface LocalFontsApi {
   /** Absent where the API doesn't exist. May prompt the user. */
   query?: () => Promise<LocalFont[]>;
@@ -321,10 +336,9 @@ async function readFiles(
   for (const font of fonts) {
     const style = parseStyleName(font.style);
 
-    const file = await reader.read(font);
-    const face = faceIndex(file.faces ?? [], font);
+    const { file, face, axes } = font.native ?? (await locate(font, reader));
 
-    const key = `${file.key}#${face}`;
+    const key = `${file}#${face}`;
     const known = files.get(key);
 
     // A named instance of a face we have: only its style is news
@@ -340,11 +354,31 @@ async function readFiles(
       face,
       italic: style.italic,
       weights: [style.weight],
-      axes: file.faces && axisRanges(file.faces[face].axes),
+      axes,
     });
   }
 
   return [...files.values()];
+}
+
+/**
+ * Find a font's face by reading its file, where the platform doesn't
+ * say.
+ *
+ * @returns No axes when the file can't be read.
+ */
+async function locate(
+  font: LocalFont,
+  reader: LocalFiles,
+): Promise<Pick<NativeFace, "file"> & Pick<LocalFile, "face" | "axes">> {
+  const { key, faces } = await reader.read(font);
+  const face = faceIndex(faces ?? [], font);
+
+  return {
+    file: key,
+    face,
+    axes: faces && axisRanges(faces[face].axes),
+  };
 }
 
 /**
@@ -573,6 +607,9 @@ export class SystemSource implements FontSource {
       slanted.find(({ weight }) => weight === (style.weight ?? weight)) ??
       styled[0];
     if (!match) throw new Error(`Not installed: ${family.name}`);
+
+    const { native } = match.font;
+    if (native) return mergeInfo([await native.info()]);
 
     const file = await match.font.blob();
     const faces = await readFaces(await file.arrayBuffer());

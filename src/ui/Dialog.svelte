@@ -37,6 +37,16 @@ returns to where it was. On opening, the focus goes to the content's
       // Escape, which the browser handles itself
       on(box, "close", onclose),
 
+      // But WebKit keeps it from the box when a search field has the
+      // focus, even one with nothing left to clear
+      on(box, "keydown", (event) => {
+        const { value } = event.target as Partial<HTMLInputElement>;
+        if (event.key !== "Escape" || event.defaultPrevented || value) return;
+
+        event.preventDefault();
+        onclose();
+      }),
+
       // The veil is the box's own backdrop: a press there hits the box
       on(box, "pointerdown", (event) => {
         if (event.target === box) onclose();
