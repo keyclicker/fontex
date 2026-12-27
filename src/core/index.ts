@@ -98,6 +98,8 @@ export async function readFont(
   const core = await loadCore();
   const file = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
 
+  if (file.length > LARGE_FILE) shrinkAfterReads(core);
+
   let outcome: ReadOutcome;
 
   try {
@@ -174,10 +176,41 @@ async function instantiate(): Promise<Core> {
     import("./pkg/fontex_core_bg.wasm?inline"),
   ]);
 
-  await glue.default({ module_or_path: decodeDataUrl(wasm.default) });
+  // Not by the glue's own async start: that one holds on to the first
+  // instance for good, and to its memory; see `shrinkAfterReads`
+  glue.initSync({
+    module: await WebAssembly.compile(decodeDataUrl(wasm.default)),
+  });
 
   return glue;
 }
+
+// ---------------------------------------------------------------------
+// Memory
+// ---------------------------------------------------------------------
+
+// WebAssembly memory only grows, and a file is read in there whole. A
+// file past this size leaves more behind than a new core costs
+const LARGE_FILE = 1024 * 1024;
+
+// Files are read in runs, as when the installed fonts are listed: the
+// memory they share goes once a run is over
+const SHRINK_DELAY_MS = 1000;
+
+let shrinking: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Start the core over with fresh memory, once no large file has been
+ * read for a moment. Nothing is lost: it keeps no state.
+ */
+function shrinkAfterReads(core: Core): void {
+  clearTimeout(shrinking);
+  shrinking = setTimeout(() => core.__wbg_reset_state(), SHRINK_DELAY_MS);
+}
+
+// ---------------------------------------------------------------------
+// Encoding
+// ---------------------------------------------------------------------
 
 /** The bytes of a base64 `data:` URL. */
 function decodeDataUrl(url: string): Uint8Array<ArrayBuffer> {

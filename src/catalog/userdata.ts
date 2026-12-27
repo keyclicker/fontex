@@ -2,8 +2,8 @@
  * User data: what the user thinks of each font. A rating, a note,
  * and named lists, all keyed by family id.
  *
- * Storage sits behind {@link DocumentStorage}: `localStorage` in the
- * browser now, a file on disk in the desktop app later.
+ * Storage sits behind {@link DocumentStorage}: `localStorage`, on the
+ * web and in the desktop app alike.
  */
 
 import { Emitter } from "./emitter";

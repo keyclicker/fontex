@@ -110,12 +110,10 @@ export class RegistrySource implements FontSource {
     const row = this.web.row(id, fetch, () => this.load(family), preview);
     if (row) return row;
 
-    if (fetch) this.show(family);
+    // Not while the row is being drawn: new faces make it draw again
+    if (fetch) queueMicrotask(() => this.show(family));
 
-    return {
-      family: previewFamily(id),
-      state: this.previewed.has(id) ? "ready" : "loading",
-    };
+    return preview ?? { family: previewFamily(id), state: "loading" };
   }
 
   private entry(family: Family): RegistryEntry | undefined {

@@ -1,0 +1,63 @@
+# Packages the desktop app: `npm run package:desktop`.
+# yaml-language-server: $schema=../node_modules/app-builder-lib/scheme.json
+
+appId: io.github.keyclicker.fontex
+copyright: Copyright © 2026 keyclicker
+
+directories:
+  buildResources: desktop/icons
+  output: desktop/release
+
+# The bundles hold all there is: no dependency is needed at run time
+files:
+  - package.json
+  - desktop/dist/**
+  - desktop/icons/icon.png
+  - "!node_modules/**"
+
+extraResources: [LICENSE]
+
+# There is no native module to build
+npmRebuild: false
+
+artifactName: ${name}-${version}-${os}-${arch}.${ext}
+
+# The UI is in English alone
+electronLanguages: [en-US]
+
+# What Electron can do that this app never needs: run as plain Node,
+# take debugger flags or code from outside its own, checked archive
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+
+mac:
+  target: [dmg, zip]
+  category: public.app-category.graphics-design
+
+win:
+  target: [nsis]
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+
+linux:
+  # Ties the window to its launcher: `desktopName` of package.json
+  syncDesktopName: true
+  target: [AppImage, deb]
+  category: Graphics
+  synopsis: Variable font explorer
+  maintainer: keyclicker <keyclicker@users.noreply.github.com>
+
+deb:
+  packageCategory: graphics
+
+toolsets:
+  # Needs no FUSE 2 on the system, and keeps Chromium's sandbox on
+  # where the kernel lets it
+  appimage: 1.0.3

@@ -68,6 +68,8 @@ function bind() {
     "--omit-default-module-path",
     "--remove-name-section",
     "--remove-producers-section",
+    // Lets the app give the core's memory back; see `src/core/`
+    "--experimental-reset-state-function",
     "--out-dir",
     OUTPUT,
     BUILT,

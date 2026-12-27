@@ -10,7 +10,7 @@ when a control inside it is reached by its anchor.
   import { on } from "svelte/events";
 
   import { REVEAL } from "./anchors";
-  import { tooltip } from "./tooltip.svelte";
+  import { tooltip } from "./tips.svelte";
 
   interface Props {
     /** Names the panel for screen readers. */

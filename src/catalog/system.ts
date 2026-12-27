@@ -20,8 +20,8 @@
  * read again. The files of a variable family are read when it loads,
  * and let go with it.
  *
- * The desktop backend replaces this class later, behind the same
- * interface.
+ * The desktop app grants the permission itself: there the fonts are
+ * listed from the start.
  */
 
 import { type FontInfo, readFaces } from "../core";
@@ -95,7 +95,11 @@ function browserApi(): LocalFontsApi {
  * face.
  */
 export interface LocalFile {
-  blob: Blob;
+  /**
+   * A listed font that hands out the file. Not the file itself: a
+   * blob keeps every byte of it in memory.
+   */
+  font: LocalFont;
 
   /** Index of the face in its file: above 0 only in a collection. */
   face: number;
@@ -110,33 +114,60 @@ export interface LocalFile {
   axes?: AxisRange[];
 }
 
+/** What the faces of one font file say. */
+interface ReadFile {
+  /** Tells the file from another. */
+  key: string;
+
+  /** Every face in it; `undefined` when the file can't be read. */
+  faces?: FontInfo[];
+}
+
 /**
  * Reads font files, each once. The faces of a collection belong to
  * several families, so a listing meets the file once per family.
  */
 export class LocalFiles {
-  /** File key → the faces in it. */
-  private readonly read = new Map<string, Promise<FontInfo[] | undefined>>();
+  private readonly byKey = new Map<string, ReadFile>();
 
-  /**
-   * @returns What tells the file from another, and every face in it;
-   *   no faces when the file can't be read.
-   */
-  async faces(blob: Blob): Promise<{ key: string; faces?: FontInfo[] }> {
+  /** PostScript name of a face or a named instance → its file. */
+  private readonly byName = new Map<string, ReadFile>();
+
+  /** What the file of a listed font says. */
+  async read(font: LocalFont): Promise<ReadFile> {
+    // Known by name, the file isn't asked for: the browser would copy
+    // it whole, for each of its styles
+    const named = this.byName.get(font.postscriptName);
+    if (named) return named;
+
+    const blob = await font.blob();
     const key = await fileKey(blob);
-    let faces = this.read.get(key);
 
-    if (!faces) {
-      faces = blob
-        .arrayBuffer()
-        .then(readFaces)
-        .catch(() => undefined);
+    const known = this.byKey.get(key);
+    if (known) return known;
 
-      this.read.set(key, faces);
+    const faces = await blob
+      .arrayBuffer()
+      .then(readFaces)
+      .catch(() => undefined);
+
+    const file = { key, faces };
+    this.byKey.set(key, file);
+
+    for (const name of faces?.flatMap(postscriptNames) ?? []) {
+      this.byName.set(name, file);
     }
 
-    return { key, faces: await faces };
+    return file;
   }
+}
+
+/** The names a face goes by: its own, and its named instances'. */
+function postscriptNames({ names, instances }: FontInfo): string[] {
+  return [
+    names.postscriptName,
+    ...instances.map((instance) => instance.postscriptName),
+  ].filter((name) => name !== null);
 }
 
 /** How far a listing has got, in families. */
@@ -288,13 +319,12 @@ async function readFiles(
   const files = new Map<string, LocalFile>();
 
   for (const font of fonts) {
-    const blob = await font.blob();
     const style = parseStyleName(font.style);
 
-    const read = await reader.faces(blob);
-    const face = faceIndex(read.faces ?? [], font);
+    const file = await reader.read(font);
+    const face = faceIndex(file.faces ?? [], font);
 
-    const key = `${read.key}#${face}`;
+    const key = `${file.key}#${face}`;
     const known = files.get(key);
 
     // A named instance of a face we have: only its style is news
@@ -306,11 +336,11 @@ async function readFiles(
 
     // Unreadable, the family may still be static
     files.set(key, {
-      blob,
+      font,
       face,
       italic: style.italic,
       weights: [style.weight],
-      axes: read.faces && axisRanges(read.faces[face].axes),
+      axes: file.faces && axisRanges(file.faces[face].axes),
     });
   }
 
@@ -327,12 +357,8 @@ async function readFiles(
 function faceIndex(faces: FontInfo[], font: LocalFont): number {
   if (faces.length < 2) return 0;
 
-  const named = faces.findIndex(
-    ({ names, instances }) =>
-      names.postscriptName === font.postscriptName ||
-      instances.some(
-        (instance) => instance.postscriptName === font.postscriptName,
-      ),
+  const named = faces.findIndex((face) =>
+    postscriptNames(face).includes(font.postscriptName),
   );
   if (named >= 0) return named;
 
@@ -502,16 +528,19 @@ export class SystemSource implements FontSource {
       const files = fresh.files.filter(registrable);
       if (files.length === 0) throw new Error(`Not installed: ${family.name}`);
 
+      let size = 0;
+
       const added = await Promise.all(
-        files.map(async ({ blob, italic, weights, axes = [] }) =>
-          addFace(name, await blob.arrayBuffer(), {
+        files.map(async ({ font, italic, weights, axes = [] }) => {
+          const blob = await font.blob();
+          size += blob.size;
+
+          return addFace(name, await blob.arrayBuffer(), {
             style: italic ? "italic" : "normal",
             weight: weightDescriptor(axes, weights[0]),
-          }),
-        ),
+          });
+        }),
       );
-
-      const size = files.reduce((sum, { blob }) => sum + blob.size, 0);
 
       this.memory.families.put(family.id, size, () => {
         removeFaces(added);

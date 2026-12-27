@@ -1,7 +1,8 @@
 # Fontex
 
 Variable font explorer: Svelte 5, TypeScript, Vite, and a Rust font
-reader compiled to WebAssembly. Overview: `README.md`.
+reader compiled to WebAssembly. The desktop app wraps the same UI in
+Electron. Overview: `README.md`.
 
 ## Workflow
 
@@ -48,5 +49,17 @@ reader compiled to WebAssembly. Overview: `README.md`.
 - A new action gets a command in `src/keys/commands.ts`, never a key
   listener of its own; its control shows `shortcut(id)`. Then
   `npm run sync:keys` for the README tables.
+- A font face that comes and goes is registered from its bytes
+  (`fetchFace`), not its URL: Chromium keeps the file otherwise.
+- `src/` stays free of Electron, and `desktop/` small: a feature goes
+  into the UI, for the web and the desktop alike.
+- After editing `desktop/` or what it relies on: `npm run desktop`,
+  in both themes. A change that may hold memory: `npm run
+  measure:memory`, before and after.
+- Never change the desktop app's origin (`app://fontex`), its
+  `productName` or `appId`: the user's data hangs on them.
+- No Chromium switch that touches how text is drawn; any other needs a
+  measured effect and a line that says it.
+- `desktop/icons/` is written by `npm run sync:icons` from `icon.svg`.
 - `~/public/fontex` links to the main checkout's `dist/`. Rebuild
   there after a merge.

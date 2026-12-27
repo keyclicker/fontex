@@ -9,7 +9,7 @@ e.g. a filter in force.
 
   import Icon from "./Icon.svelte";
   import { IconClear } from "./icons";
-  import { tooltip } from "./tooltip.svelte";
+  import { tooltip } from "./tips.svelte";
 
   interface Props {
     children: Snippet;

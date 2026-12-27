@@ -12,7 +12,7 @@ glance, and an unrated one stays clean.
   import { type Rating, RATINGS } from "../catalog";
   import Icon from "./Icon.svelte";
   import { IconStar } from "./icons";
-  import { tooltip } from "./tooltip.svelte";
+  import { tooltip } from "./tips.svelte";
 
   interface Props {
     value: Rating;

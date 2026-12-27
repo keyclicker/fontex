@@ -6,8 +6,8 @@
  * preview never does. Families the user holds on to stay for good. The
  * rest share a size budget and go least recently used first.
  *
- * Storage sits behind {@link FontCacheStorage}: IndexedDB in the
- * browser now, a folder on disk in the desktop app later.
+ * Storage sits behind {@link FontCacheStorage}: IndexedDB, on the web
+ * and in the desktop app alike.
  */
 
 import { Emitter } from "./emitter";

@@ -16,7 +16,7 @@ once the user moved it off the font's default.
   import PanelSection from "../ui/PanelSection.svelte";
   import Switch from "../ui/Switch.svelte";
   import TextField from "../ui/TextField.svelte";
-  import { tooltip } from "../ui/tooltip.svelte";
+  import { tooltip } from "../ui/tips.svelte";
   import { count } from "./about";
   import {
     describeChoice,

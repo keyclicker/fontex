@@ -25,7 +25,7 @@ why.
   import { featureSettings, fontCss, type FontState } from "../catalog";
   import Empty from "../ui/Empty.svelte";
   import { IconHidden, IconUnavailable } from "../ui/icons";
-  import { tooltip } from "../ui/tooltip.svelte";
+  import { tooltip } from "../ui/tips.svelte";
   import { count } from "./about";
   import { cut, UNIT_LIMIT } from "./align";
   import Characters from "./Characters.svelte";
@@ -85,7 +85,7 @@ why.
     return {
       icon: IconUnavailable,
       title: "No font to show",
-      text: `${why} Pick another font, or reload to try again.`.trim(),
+      text: `${why} Pick another font, or the same one to try again.`.trim(),
     };
   });
 

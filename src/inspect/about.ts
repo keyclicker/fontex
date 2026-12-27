@@ -153,7 +153,7 @@ export function describeFace(info: FaceInfo): FactGroup[] {
   const { line, lineSource } = metrics;
 
   if (line && lineSource) {
-    const hint = `From ${lineSource}: what this browser sets lines with.`;
+    const hint = `From ${lineSource}: what lines are set with here.`;
 
     facts.add("Ascender", units(line.ascender), { hint });
     facts.add("Descender", units(line.descender), { hint });

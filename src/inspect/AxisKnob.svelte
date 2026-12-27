@@ -99,7 +99,7 @@ browser.
             <Button
               size="sm"
               pressed={auto}
-              hint="Let the browser pick optical size from the font size"
+              hint="Let optical size follow the font size"
               onclick={() => store.setAutoOpsz(id, !auto)}
             >
               Auto

@@ -4,3 +4,6 @@ dist/
 # Built by `npm run build:core`
 core/target/
 src/core/pkg/
+
+# Written by `npm run package:desktop`
+desktop/release/

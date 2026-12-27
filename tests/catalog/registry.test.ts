@@ -115,7 +115,7 @@ describe("RegistrySource.preview", () => {
     faces: [{ url: "https://fonts.test/Draft.woff2" }],
   } as RegistryEntry;
 
-  it("is loading until its faces are on the page, then ready", () => {
+  it("is loading until its faces are on the page, then ready", async () => {
     const page = fakePage();
     const source = new RegistrySource([entry]);
     const draft = registryFamily(entry);
@@ -126,8 +126,13 @@ describe("RegistrySource.preview", () => {
     });
     expect(page.size).toBe(0);
 
+    // A row asks while it is drawn: the page must not change under it
+    expect(source.preview(draft).state).toBe("loading");
+    expect(page.size).toBe(0);
+    await Promise.resolve();
+
     // Registered: the page tells whether the file has come
-    expect(source.preview(draft).state).toBe("ready");
     expect(page.size).toBe(1);
+    expect(source.preview(draft).state).toBe("ready");
   });
 });

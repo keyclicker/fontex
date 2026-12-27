@@ -181,8 +181,8 @@ export type SourceStatus =
 
 /**
  * A place fonts come from. The catalog only talks to this interface,
- * so a new origin (Adobe Fonts, the desktop backend) is a new class
- * and one line where the catalog is built.
+ * so a new origin, such as Adobe Fonts, is a new class and one line
+ * where the catalog is built.
  */
 export interface FontSource {
   /** Prefix of every family id it lists, e.g. `google`. */

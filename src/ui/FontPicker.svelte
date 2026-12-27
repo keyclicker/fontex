@@ -38,7 +38,7 @@ search field; Escape closes.
   import Stars from "./Stars.svelte";
   import SystemAccess from "./SystemAccess.svelte";
   import TextField from "./TextField.svelte";
-  import { tooltip } from "./tooltip.svelte";
+  import { tooltip } from "./tips.svelte";
   import VirtualList from "./VirtualList.svelte";
 
   interface Props {

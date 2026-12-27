@@ -7,7 +7,7 @@ named instances are actions: picking one moves the axis knobs.
 <script lang="ts">
   import PanelSection from "../ui/PanelSection.svelte";
   import Select from "../ui/Select.svelte";
-  import { tooltip } from "../ui/tooltip.svelte";
+  import { tooltip } from "../ui/tips.svelte";
   import {
     alignFacts,
     describeFace,
