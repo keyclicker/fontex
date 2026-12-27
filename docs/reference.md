@@ -509,14 +509,15 @@ npm run measure:memory   # memory through a long session (Linux)
 npm run sync:icons       # redraw the icons from icon.svg (needs uv)
 ```
 
-| Part             | What                                              |
-| ---------------- | ------------------------------------------------- |
-| `main.ts`        | Start, single instance, quit                      |
-| `scheme.ts`      | `app://fontex/`: serves the built UI, with a CSP  |
-| `guard.ts`       | Permissions, navigation, links to the web         |
-| `window.ts`      | The one window; `placement.ts` remembers where    |
-| `menu.ts`        | The menu bar of macOS                             |
-| `builder.yml`    | Packages, fuses, metadata (electron-builder)      |
+| Part               | What                                             |
+| ------------------ | ------------------------------------------------ |
+| `main.ts`          | Start, single instance, quit                     |
+| `scheme.ts`        | `app://fontex/`: serves the built UI, with a CSP |
+| `guard.ts`         | Permissions, navigation, links to the web        |
+| `window.ts`        | The one window; `placement.ts` remembers where   |
+| `menu.ts`          | The menu bar of macOS                            |
+| `builder.yml`      | Packages, fuses, metadata (electron-builder)     |
+| `release-notes.md` | What every release says; see `AGENTS.md`         |
 
 - **Built apart**: `vite build --mode desktop` leaves the UI in
   files. The page then loads the UI fonts and the font core when it
